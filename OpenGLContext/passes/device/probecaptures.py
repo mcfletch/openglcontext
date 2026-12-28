@@ -1,11 +1,13 @@
-"""The captures a light-probe grid kept fresh asks of a WebGPU or Vulkan pass: the targets they are drawn into and read from.
+"""The captures a light-probe grid kept fresh asks of a WebGPU or Vulkan pass: the targets they are drawn into and read
+from.
 
-:class:`~OpenGLContext.passes.probegridstate.ProbeGridState` asks :meth:`ProbeCaptures.request` for a capture from a point.
-Each frame the pass draws the faces :meth:`ProbeCaptures.due` names into the :class:`FaceTarget` of each, a cube of six
-:data:`~OpenGLContext.passes.probegridbake.SIZE` square faces, as a device pass draws the cube of a generated texture.
-After the sixth, the light and the depth of the faces are copied into one texture, which :meth:`ProbeCaptures.collect` reads
-in the next frame and gives to the request, as :func:`~OpenGLContext.passes.mirrorprobecapture.serve` gives the GL pass's.
-The pass draws the faces; this module holds no scene.
+:class:`~OpenGLContext.passes.probegridstate.ProbeGridState` asks :meth:`ProbeCaptures.request` for a capture from a
+point. Each frame the pass draws the faces :meth:`ProbeCaptures.due` names into the :class:`FaceTarget` of each, a cube
+of six :data:`~OpenGLContext.passes.probegridbake.SIZE` square faces, as a device pass draws the cube of a generated
+texture. After the sixth, the light and the depth of the faces are copied into one texture, which
+:meth:`ProbeCaptures.collect` reads in the next frame and gives to the request, as
+:func:`~OpenGLContext.passes.mirrorprobecapture.serve` gives the GL pass's. The pass draws the faces; this module holds
+no scene.
 """
 from __future__ import annotations
 
@@ -23,7 +25,8 @@ from OpenGLContext.passes.device.shadowlayers import inside_frusta
 from OpenGLContext.passes.zoneprobes import DepthCapture
 from OpenGLContext.render import slang
 from OpenGLContext.render.device import (
-    BindingKind, BindingLayout, Device, Frame, Pipeline, ShaderStages, Texture, TextureBinding, TextureFormat, TextureUsage,
+    BindingKind, BindingLayout, Device, Frame, Pipeline, ShaderStages, Texture, TextureBinding, TextureFormat,
+    TextureUsage,
 )
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.scenegraph import boundingvolume
@@ -47,7 +50,8 @@ def supported(device: Device) -> bool:
 
 
 def shapes_in_view(shapes: Sequence[tuple[Any, Any]], mode: Any, views: Sequence[Any], projection: Any) -> np.ndarray:
-    """Which of ``shapes``, ``(shape, path)`` pairs, each of ``views`` sees through ``projection``: ``(len(views), len(shapes))``.
+    """Which of ``shapes``, ``(shape, path)`` pairs, each of ``views`` sees through ``projection``: ``(len(views),
+    len(shapes))``.
 
     A shape with no bounding box (``mode`` is what its volume is asked with) is seen by every view.
     """
@@ -67,18 +71,24 @@ def shapes_in_view(shapes: Sequence[tuple[Any, Any]], mode: Any, views: Sequence
 
 
 class _Cube:
-    """The six faces of one capture: their light in an array, a depth buffer each, and the texture both are read back from."""
+    """The six faces of one capture: their light in an array, a depth buffer each, and the texture both are read back
+    from.
+    """
 
     def __init__(self, device: Device, size: int) -> None:
         self.size = size
-        self.color = device.create_texture(size, size, COLOR_FORMAT, TextureUsage.RENDER | TextureUsage.SAMPLED, layers=6)
-        self.depths = [device.create_texture(size, size, DEPTH_FORMAT, TextureUsage.RENDER | TextureUsage.SAMPLED) for _face in range(6)]
+        self.color = device.create_texture(size, size, COLOR_FORMAT, TextureUsage.RENDER | TextureUsage.SAMPLED,
+                                           layers=6)
+        self.depths = [device.create_texture(size, size, DEPTH_FORMAT, TextureUsage.RENDER | TextureUsage.SAMPLED)
+                       for _face in range(6)]
         self.packed = device.create_texture(size, 6 * size, _PACKED_FORMAT, TextureUsage.RENDER | TextureUsage.COPY_SRC)
         self.groups: list[Any] = []
 
 
 class FaceTarget(NamedTuple):
-    """One face of a capture, as the target of a plan: :attr:`color` is drawn at the face's layer and :attr:`depth` is its own."""
+    """One face of a capture, as the target of a plan: :attr:`color` is drawn at the face's layer and :attr:`depth` is
+    its own.
+    """
 
     captures: 'ProbeCaptures'
     held: '_Pending'
@@ -118,8 +128,11 @@ class ProbeCaptures:
         return len(self._pending)
 
     def request(self, centre: Any, faces_per_serve: int = 6, glow_cutoff: float = 0.0) -> ProbeRequest:
-        """A capture from ``centre``, drawn ``faces_per_serve`` faces a frame; its faces and depth are set when it has been read."""
-        made = ProbeRequest((float(centre[0]), float(centre[1]), float(centre[2])), probegridbake.SIZE, wants_depth=True,
+        """A capture from ``centre``, drawn ``faces_per_serve`` faces a frame; its faces and depth are set when it has
+        been read.
+        """
+        made = ProbeRequest((float(centre[0]), float(centre[1]), float(centre[2])), probegridbake.SIZE,
+                            wants_depth=True,
                             faces_per_serve=max(1, int(faces_per_serve)), glow_cutoff=glow_cutoff)
         cube = self._free.pop() if self._free else _Cube(self.device, probegridbake.SIZE)
         self._pending.append(_Pending(made, cube))
@@ -135,9 +148,10 @@ class ProbeCaptures:
                                          for face in range(start, stop)]))
         return found
 
-    def drawn(self, request: ProbeRequest, faces: int, planes: tuple[float, float], exposure: float, seconds: float) -> None:
-        """Say the pass has planned ``faces`` more of ``request``, in ``seconds``, with the near and far ``planes`` and the
-        ``exposure`` its light is written with."""
+    def drawn(self, request: ProbeRequest, faces: int, planes: tuple[float, float], exposure: float,
+              seconds: float) -> None:
+        """Say the pass has planned ``faces`` more of ``request``, in ``seconds``, with the near and far ``planes`` and
+        the ``exposure`` its light is written with."""
         held = next(each for each in self._pending if each.request is request)
         held.planes, held.exposure = planes, max(exposure, 1e-6)
         request.drawn += faces
@@ -163,11 +177,16 @@ class ProbeCaptures:
         cube = held.cube
         if self._pipeline is None:
             self._pipeline = self.device.create_pipeline(pipelines.description(
-                PipelineState(), program=slang.module_program(self.device, 'generated', vertex='face_vertex', fragment='probe_pack_fragment'),
+                PipelineState(), program=slang.module_program(self.device, 'generated', vertex='face_vertex',
+                                                              fragment='probe_pack_fragment'),
                 bind_groups=(_PACK_GROUP,), color_format=_PACKED_FORMAT))
         if not cube.groups:
-            cube.groups = [self.device.create_bind_group(self._pipeline, 0, [TextureBinding(0, cube.color), TextureBinding(2, depth)])
-                           for depth in cube.depths]
+            cube.groups = [
+                self.device.create_bind_group(
+                    self._pipeline, 0, [TextureBinding(0, cube.color), TextureBinding(2, depth)]
+                )
+                for depth in cube.depths
+            ]
         size = cube.size
         for face, group in enumerate(cube.groups):
             # The rectangle is counted from the target's lower left, and face 0 is at the top.

@@ -29,7 +29,8 @@ FIRST_TEXTURE_BINDING = 4
 #: The bytes of one ``Light`` of ``volume.wgsl``.
 LIGHT_BYTES = 96
 
-#: The members the WebGPU block has before those of the GL block: the clip matrix of the vertex stage and the target's size.
+#: The members the WebGPU block has before those of the GL block: the clip matrix of the vertex stage and the target's
+#: size.
 _LEADING = (UniformField('uClip', UniformType.MAT4), UniformField('uTarget', UniformType.VEC4))
 
 _SCALAR = {UniformType.FLOAT: 'f32', UniformType.INT: 'i32', UniformType.UINT: 'u32', UniformType.BOOL: 'u32'}
@@ -42,7 +43,8 @@ _WEIGHTS = {
     'CONSTANT': 'volume.s%d_weight%d', 'ALPHA1': 'c.a', 'ALPHA2': 'blend.a',
     'ONE_MINUS_ALPHA1': '(1.0 - c.a)', 'ONE_MINUS_ALPHA2': '(1.0 - blend.a)',
 }
-#: How a voxel's components (in its first one to four places) are read from the sampled colour, by the number of channels.
+#: How a voxel's components (in its first one to four places) are read from the sampled colour, by the number of
+#: channels.
 _RAW = {1: 'vec4<f32>(%s.r, 0.0, 0.0, 0.0)', 2: 'vec4<f32>(%s.r, %s.a, 0.0, 0.0)', 3: 'vec4<f32>(%s.rgb, 0.0)', 4: '%s'}
 _MODES = {'composite': 0, 'projection': 1, 'isosurface': 2}
 
@@ -64,13 +66,17 @@ def _member(field: UniformField) -> str:
 def block_declaration(plan: Any) -> str:
     """The ``VolumeBlock`` struct of ``plan``, and ``volume``, the binding it is read through."""
     members = '\n'.join(_member(field) for field in block_layout(plan).fields)
-    return ('struct VolumeBlock {\n%s\n    display: LayerDisplay,\n    // x: the lights in use, y: the bits of the lights that do not light this volume\n'
-            '    lights_info: vec4<u32>,\n    lights: array<Light, MAX_LIGHTS>,\n}\n\n'
-            '@group(0) @binding(0) var<uniform> volume: VolumeBlock;\n' % (members,))
+    return (
+        'struct VolumeBlock {\n%s\n    display: LayerDisplay,\n'
+        '    // x: the lights in use, y: the bits of the lights that do not light this volume\n'
+        '    lights_info: vec4<u32>,\n    lights: array<Light, MAX_LIGHTS>,\n}\n\n'
+        '@group(0) @binding(0) var<uniform> volume: VolumeBlock;\n' % (members,)
+    )
 
 
 def texture_bindings(plan: Any) -> list[tuple[str, int, int]]:
-    """``(name, texture binding, sampler binding)`` of each texture ``plan`` samples, in the order of ``plan.textures``."""
+    """``(name, texture binding, sampler binding)`` of each texture ``plan`` samples, in the order of ``plan.textures``.
+    """
     return [(slot.name, FIRST_TEXTURE_BINDING + 2 * index, FIRST_TEXTURE_BINDING + 2 * index + 1)
             for index, slot in enumerate(plan.textures)]
 
@@ -126,7 +132,10 @@ def _function(plan: Any, index: int) -> str:
         else:
             body = ['    return textureSampleLevel(%s, %s_smp, vec3<f32>(%s.xy, 0.5), 0.0);' % (table, table, raw)]
     elif kind == 'boundary':
-        body = ['    return vec4<f32>(c.rgb, c.a * (%sretained + %sboundary * pow(max(s.gradient, 1e-6), %sexponent)));' % (p, p, p)]
+        body = [
+            '    return vec4<f32>(c.rgb, c.a * (%sretained + %sboundary * pow(max(s.gradient, 1e-6), %sexponent)));'
+            % (p, p, p)
+        ]
     elif kind == 'cartoon':
         body = [_normal(step, index),
                 '    let facing = dot(n, s.V);',
@@ -145,9 +154,12 @@ def _function(plan: Any, index: int) -> str:
                 '    if (facing >= %sthreshold) { return c; }' % (p,),
                 '    return vec4<f32>(c.rgb * facing + %scolor * (1.0 - facing), c.a);' % (p,)]
     elif kind == 'silhouette':
-        body = [_normal(step, index),
-                '    let facing = abs(dot(n, s.V));',
-                '    return vec4<f32>(c.rgb, c.a * (%sretained + %sboundary * pow(max(1.0 - facing, 1e-6), %ssharpness)));' % (p, p, p)]
+        body = [
+            _normal(step, index),
+            '    let facing = abs(dot(n, s.V));',
+            '    return vec4<f32>(c.rgb, c.a * (%sretained + %sboundary * pow(max(1.0 - facing, 1e-6), %ssharpness)));'
+            % (p, p, p),
+        ]
     elif kind == 'tone':
         body = [_normal(step, index),
                 '    return vec4<f32>(tone_mapped(n, s.position, %swarm, %scool), c.a);' % (p, p)]
@@ -158,9 +170,12 @@ def _function(plan: Any, index: int) -> str:
         if not lit:
             body.append('    return vec4<f32>(%s, opacity);' % (diffuse,))
         else:
-            body += [_normal(step, index),
-                     '    let lit = shaded_lights(n, s, %s, %sambient * %s, %sspecular, %sshininess);' % (diffuse, p, diffuse, p, p),
-                     '    return vec4<f32>(clamp(%semissive + lit, vec3<f32>(0.0), vec3<f32>(1.0)), opacity);' % (p,)]
+            body += [
+                _normal(step, index),
+                '    let lit = shaded_lights(n, s, %s, %sambient * %s, %sspecular, %sshininess);'
+                % (diffuse, p, diffuse, p, p),
+                '    return vec4<f32>(clamp(%semissive + lit, vec3<f32>(0.0), vec3<f32>(1.0)), opacity);' % (p,),
+            ]
     elif kind == 'blended':
         body = _blended(plan, step, index)
     else:  # pragma: no cover - every kind the plan makes has WGSL
@@ -200,7 +215,10 @@ def _top(plan: Any) -> str:
     else:
         body = ['    let c = vec4<f32>(s.voxel.rgb, %s.x);' % (_raw('s.voxel', plan.channels),)]
         if plan.segmented:
-            body.append('    if ((volume.segmentsOff[s.segment >> 5].x & (1u << u32(s.segment & 31))) != 0u) { return vec4<f32>(0.0); }')
+            body.append(
+                '    if ((volume.segmentsOff[s.segment >> 5].x & (1u << u32(s.segment & 31))) != 0u) { return '
+                'vec4<f32>(0.0); }'
+            )
         for index, root in enumerate(plan.roots):
             if root >= 0:
                 body.append('    if (s.segment == %d) { return style%d(c, s); }' % (index, root))
@@ -209,7 +227,9 @@ def _top(plan: Any) -> str:
 
 
 def styles(plan: Any) -> str:
-    """The WGSL of a plan's styles: a ``style<n>(c, s)`` for each step, and ``volume_style(s)``, one sample's colour and opacity."""
+    """The WGSL of a plan's styles: a ``style<n>(c, s)`` for each step, and ``volume_style(s)``, one sample's colour and
+    opacity.
+    """
     lines = [_function(plan, index) for index in range(len(plan.steps) - 1, -1, -1)]
     lines.append(_top(plan))
     return '\n'.join(lines) + '\n'
@@ -224,7 +244,8 @@ def _fill(text: str, marker: str, replacement: str) -> str:
 
 
 def source(plan: Any, scene_depth: bool = True) -> str:
-    """The WGSL module that draws ``plan``: the vertex entry ``volume_vertex`` and the fragment entry ``volume_fragment``.
+    """The WGSL module that draws ``plan``: the vertex entry ``volume_vertex`` and the fragment entry
+    ``volume_fragment``.
 
     With ``scene_depth`` false the module declares no depth texture and its march is not stopped by opaque surfaces,
     for a device that cannot read a depth texture texel by texel.

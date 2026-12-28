@@ -139,7 +139,8 @@ class MirrorProbePictures:
         texels[..., :3] = picture
         with cls._on_unit():
             texture = resources.create_texture(TextureDescription(
-                width, height, TextureFormat.RGBA16_FLOAT, TextureUsage.SAMPLED, mip_levels=max(width, height).bit_length()))
+                width, height, TextureFormat.RGBA16_FLOAT, TextureUsage.SAMPLED,
+                mip_levels=max(width, height).bit_length()))
             try:
                 texture.write(texels)
                 texture.set_sampling(SamplerDescription(

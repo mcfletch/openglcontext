@@ -148,7 +148,8 @@ def disable_object_id_blend() -> None:
 #: The state a frame's opaque shapes are drawn in.
 FRAME_STATE = PipelineState(
     cull=CullMode.BACK, front_face=FrontFace.CCW, depth=DepthState(True, CompareFunction.LESS))
-#: Transparent shapes write no depth and pass at equal depth; the opaque state after them keeps the equal-depth function.
+#: Transparent shapes write no depth and pass at equal depth; the opaque state after them keeps the equal-depth
+#: function.
 TRANSPARENT_DEPTH = DepthState(False, CompareFunction.LESS_EQUAL)
 OPAQUE_DEPTH = DepthState(True, CompareFunction.LESS_EQUAL)
 
@@ -156,8 +157,8 @@ OPAQUE_DEPTH = DepthState(True, CompareFunction.LESS_EQUAL)
 def background_matrix(view: Any, path: Any) -> Any:
     """The modelview the background at the end of ``path`` is drawn with, from ``view``, the camera's rotation alone.
 
-    Row vectors: the background is turned as the Transforms it is in turn it, then seen by the camera.  It moves with the camera,
-    wherever those Transforms put it.
+    Row vectors: the background is turned as the Transforms it is in turn it, then seen by the camera.  It moves with
+    the camera, wherever those Transforms put it.
     """
     return dot(path.transformMatrix(translate=0, scale=0, rotate=1), view)
 
@@ -287,7 +288,8 @@ def presentFrame( context: Any ) -> Any:
     return context.SwapBuffers()
 
 
-class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, LayeringPassMixin, MultiviewPassMixin,
+class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, LayeringPassMixin,
+               MultiviewPassMixin,
                 ProbeGridMixin, ZonesMixin, ClipPlanesMixin,
                 GeneratedTexturesMixin, ProjectorsMixin, SelectionMixin, SGObserver ):
     """Flat rendering pass with a single function to render scenegraph
@@ -372,14 +374,16 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
             found = self._recordSets = RecordSets()
         return found
 
-    #: The lights of the scene's glowing shapes (``lights.emissive``), under a group walked beside the scene; None until the option is on.
+    #: The lights of the scene's glowing shapes (``lights.emissive``), under a group walked beside the scene; None until
+    #: the option is on.
     _glowLights: Optional[glowlights.GlowLights] = None
 
     def placeGlowLights( self, context: Any ) -> None:
-        """Have the lights of the scene's glowing shapes walked with its own lights, where ``lights.emissive`` is on; once a frame
+        """Have the lights of the scene's glowing shapes walked with its own lights, where ``lights.emissive`` is on;
+        once a frame
 
-        The lights are made again where a path was added or removed, or a shape's state or volume was cleared, since the frame
-        before; the walk of their own group counts as neither.
+        The lights are made again where a path was added or removed, or a shape's state or volume was cleared, since the
+        frame before; the walk of their own group counts as neither.
         """
         threshold = glowlights.lamp_threshold( context )
         held = self._glowLights
@@ -392,14 +396,15 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
             held = self._glowLights = glowlights.GlowLights()
             self.integrate( held.group )
         budget = self.glowShadowBudget()
-        if held.update( self.paths.get( nodetypes.Rendering, () ), threshold, (self._pathGeneration, shapestate.generation()), budget ):
+        if held.update( self.paths.get( nodetypes.Rendering, () ), threshold,
+                       (self._pathGeneration, shapestate.generation()), budget ):
             self._walkAgain( held.group )
             self.purge()
             held.keep( (self._pathGeneration, shapestate.generation()), threshold )
 
     def glowShadowBudget( self ) -> int:
-        """The shadow maps left for the lights of glowing shapes once the scene's own casting lights have theirs; 0 for no limit,
-        where no shadows are drawn or none is left"""
+        """The shadow maps left for the lights of glowing shapes once the scene's own casting lights have theirs; 0 for
+        no limit, where no shadows are drawn or none is left"""
         if not getattr( self, 'use_shadows', False ):
             return 0
         own = sum( 1 for path in self.paths.get( nodetypes.Light, () )
@@ -432,7 +437,9 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
 
     @property
     def uploads(self) -> 'UploadBudget':
-        """The time this frame has spent making GL objects, against what it may spend (:mod:`OpenGLContext.passes.uploadbudget`)"""
+        """The time this frame has spent making GL objects, against what it may spend
+        (:mod:`OpenGLContext.passes.uploadbudget`)
+        """
         if self._uploads is None:
             from OpenGLContext.passes.uploadbudget import UploadBudget
             self._uploads = UploadBudget()
@@ -496,7 +503,9 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
     _gl_renderer: str = ''
 
     def prepareShadowReads(self, shader: Any) -> None:  # noqa: ARG002 the shadow mixin says how the program reads shadow maps
-        """Have the lit program read shadow maps in the order the context names (mixin override); the base pass has no shadows"""
+        """Have the lit program read shadow maps in the order the context names (mixin override); the base pass has no
+        shadows
+        """
 
     def renderShadowMaps(self, toRender: list[Any]) -> None:
         """Render shadow depth maps before the lit passes (mixin override)."""
@@ -685,7 +694,8 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
                 light_count += 1
             shader.set_num_lights(light_count)
 
-    #: The view, the lights and the ceiling the last :meth:`sceneLamps` chose among more lights than the ceiling for, and the indices of what it chose.
+    #: The view, the lights and the ceiling the last :meth:`sceneLamps` chose among more lights than the ceiling for,
+    #: and the indices of what it chose.
     _nearestLamps: Optional[tuple[tuple[Any, ...], Any]] = None
 
     def sceneLamps(self, matrix: Any, ceiling: int) -> list[tuple[Any, Any, Any]]:
@@ -705,7 +715,8 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         if len(paths) <= ceiling:
             return [(path[-1], path, dot(path.transformMatrix(), matrix)) for path in paths]
         # The frame asks several times with the same view and the same lights: the nearest are worked out once.
-        stamp = (id(lights), None if lights is None else lights.revision, ceiling, numpy.asarray(matrix, dtype='d').tobytes())
+        stamp = (id(lights), None if lights is None else lights.revision, ceiling,
+                 numpy.asarray(matrix, dtype='d').tobytes())
         held = getattr(self, '_nearestLamps', None)
         if lights is not None and held is not None and held[0] == stamp:
             chosen = held[1]
@@ -791,7 +802,9 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         return 0
 
     def beginPrepassTrial(self) -> Any:
-        """Start timing the opaque draws of this frame, for a pass that chooses its depth pre-pass by timing; this pass has none"""
+        """Start timing the opaque draws of this frame, for a pass that chooses its depth pre-pass by timing; this pass
+        has none
+        """
         return None
 
     def endPrepassTrial(self, stretch: Any) -> None:
@@ -818,7 +831,8 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
             self.endPrepassTrial(stretch)
 
     @staticmethod
-    def _arranged(arranging: Optional[tuple[Any, ...]], selection: Any, groups: list, single_recs: list) -> tuple[list, list]:
+    def _arranged(arranging: Optional[tuple[Any, ...]], selection: Any, groups: list,
+                  single_recs: list) -> tuple[list, list]:
         """The instanced ``groups`` and the ``(None, record)`` pairs of ``single_recs`` in the order they are drawn in
 
         Batching puts what it leaves alone first; a shape with its own blend or depth state is still drawn after
@@ -1042,10 +1056,12 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
                             apply_mirror(shader, record, prog)
                         else:
                             if zoned:
-                                # Each shape is handed the zones that reach it, which the run before it may not have been.
+                                # Each shape is handed the zones that reach it, which the run before it may not have
+                                # been.
                                 self.applyZones(shader, path, tmatrix, bvolume, prog)
                             if reflecting:
-                                # A mirror drawn since left its reflection set, which a shape that is not one reads none of.
+                                # A mirror drawn since left its reflection set, which a shape that is not one reads none
+                                # of.
                                 apply_mirror(shader, record, prog)
                         stop = run_ends.get(index)
                         if stop is None:
@@ -1123,7 +1139,9 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         shader.unuse()
 
     def drawRunsOn(self, shader: Any, id_map: Optional[dict]) -> bool:  # noqa: ARG002 passes that draw runs ask the shader and the pick
-        """Whether the opaque loop draws neighbouring meshes of a pool with one call (:mod:`~OpenGLContext.passes.drawruns`); this pass does not"""
+        """Whether the opaque loop draws neighbouring meshes of a pool with one call
+        (:mod:`~OpenGLContext.passes.drawruns`); this pass does not
+        """
         return False
 
     def formDrawRuns(self, planned: list, singles: list, records: Any) -> dict[int, int]:  # noqa: ARG002 passes that draw runs use them
@@ -1138,7 +1156,9 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         return False
 
     def appendDrawRecords(self, packed: Any) -> Optional[int]:  # noqa: ARG002 passes that draw runs keep the records
-        """Put draw records where the next call reads them: the place of the first, None where they cannot be kept; this pass keeps none"""
+        """Put draw records where the next call reads them: the place of the first, None where they cannot be kept; this
+        pass keeps none
+        """
         return None
 
     def shaderRenderTransparent(self, toRender: list, id_map: Optional[dict] = None) -> None:
@@ -1185,8 +1205,8 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         prog = shader.program
 
         self.refreshZones([record for _obj_index, record in transparent])
-        # Each blended shape is drawn by the lit program holding the parts it needs, in the order the sort gave: a switch of
-        # program keeps the order and a shape's parts are the ones its material asks for.
+        # Each blended shape is drawn by the lit program holding the parts it needs, in the order the sort gave: a
+        # switch of program keeps the order and a shape's parts are the ones its material asks for.
         selection = VariantSelection.for_pass(self, shader, id_map is not None)
         if selection is not None:
             for _obj_index, record in transparent:
@@ -1403,7 +1423,8 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         live = self.__dict__.setdefault('_gridLive', set())
         if self._carriesLightmap(node):
             if program in live:
-                # The sample of the draw before is still set, and a lightmap with no picture yet is not bound for the shader to prefer.
+                # The sample of the draw before is still set, and a lightmap with no picture yet is not bound for the
+                # shader to prefer.
                 apply(program=program)
                 live.discard(program)
             return
@@ -1655,7 +1676,9 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         return [[group] for group in groups]
 
     def _drawInstanced(self, run: list, selection: Any, shader: Any, prog: Any, id_map: Optional[dict]) -> None:
-        """Draw the groups of ``run`` with one call where the pass can, each by itself otherwise; a draw that fails is reported and the frame goes on"""
+        """Draw the groups of ``run`` with one call where the pass can, each by itself otherwise; a draw that fails is
+        reported and the frame goes on
+        """
         if selection is not None:
             prog = selection.select(selection.variant_of_group(run[0]))
         if len(run) > 1:
@@ -1838,7 +1861,8 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         if not paths:
             return
         scale = self.levelScale()
-        self.levels.choose( paths, [ lod.at_scale( viewer, scale ) for viewer in viewers ], (self._pathGeneration, hidden) )
+        self.levels.choose( paths, [ lod.at_scale( viewer, scale ) for viewer in viewers ],
+                           (self._pathGeneration, hidden) )
 
     def faceBillboards( self, modelview: Any ) -> None:
         """Turn every Billboard toward the camera whose modelview is ``modelview``
@@ -1881,7 +1905,9 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
 
     def _orderedByColumns( self, toRender: Any, skip: Optional[set],
                            selection: Any = None ) -> Optional[list[tuple[Optional[int], Any]]]:
-        """The opaque records of ``toRender`` in drawing order, or None where the walk's columns cannot say (:meth:`RecordSets.ordered`)"""
+        """The opaque records of ``toRender`` in drawing order, or None where the walk's columns cannot say
+        (:meth:`RecordSets.ordered`)
+        """
         return self.recordSets.ordered( toRender, skip, selection )
 
 
@@ -1972,7 +1998,8 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
     def _frustumSurvivors( self, matrices: Any, points: Any, bounded: Any,
                            drawing: Any, extents: Optional[tuple[Any, Any]] = None,
                            placed: Optional[tuple[Any, Any]] = None ) -> Any:
-        """Indices of the paths the frustum does not reject (:func:`~OpenGLContext.passes.renderset.frustum_survivors`)"""
+        """Indices of the paths the frustum does not reject (:func:`~OpenGLContext.passes.renderset.frustum_survivors`)
+        """
         return frustum_survivors( self.frustum.planes, matrices, points, bounded, drawing, extents, placed )
 
 
@@ -2617,8 +2644,9 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
     def compat(self) -> Any:
         """The fixed-function verbs of the context's backend, found once; see :mod:`OpenGLContext.render.compat`.
 
-        A pass with no context or a context that names no backend (a stand-in for one) answers the backend the thread draws with.
-        Raises :class:`~OpenGLContext.render.device.DeviceUnavailable` on a backend with no fixed-function pipeline.
+        A pass with no context or a context that names no backend (a stand-in for one) answers the backend the thread
+        draws with. Raises :class:`~OpenGLContext.render.device.DeviceUnavailable` on a backend with no fixed-function
+        pipeline.
         """
         backend = getattr(getattr(self, 'context', None), 'backend', None)
         return render_compat.current() if backend is None else render_compat.of(backend)

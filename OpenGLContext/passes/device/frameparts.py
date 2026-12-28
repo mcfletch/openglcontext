@@ -1,11 +1,12 @@
-"""The parts of a device frame: each view, and each layer of an X3D layer stack, drawn into a rectangle through a camera.
+"""The parts of a device frame: each view, and each layer of an X3D layer stack, drawn into a rectangle through a
+camera.
 
-A frame is a list of :class:`Part`, bottom first.  A scene with no ``LayerSet``, no ``Viewport`` and one view that fills the
-window is one part and :func:`frame_parts` answers None for it.  Otherwise each view of the context's
+A frame is a list of :class:`Part`, bottom first.  A scene with no ``LayerSet``, no ``Viewport`` and one view that fills
+the window is one part and :func:`frame_parts` answers None for it.  Otherwise each view of the context's
 :class:`~OpenGLContext.multiview.views.ViewLayout` is the parts of its layer stack
 (:func:`~OpenGLContext.multiview.layers.stack_parts`), each drawn through its layer's camera
-(:class:`~OpenGLContext.multiview.layers.LayerCameras`) or its view's, and a part reads the lights, background, fog, viewpoints and
-paths of its layer (:meth:`PartState.restrict`).  The same arrangement of the layers is the GL pass's
+(:class:`~OpenGLContext.multiview.layers.LayerCameras`) or its view's, and a part reads the lights, background, fog,
+viewpoints and paths of its layer (:meth:`PartState.restrict`).  The same arrangement of the layers is the GL pass's
 (:mod:`OpenGLContext.passes.layerpass`).
 """
 from __future__ import annotations
@@ -24,9 +25,9 @@ class Part:
     """One rectangle of the target drawn through one camera.
 
     ``rect`` is ``(x, y, width, height)`` in window pixels from the bottom left.  ``layer`` is the
-    :class:`~OpenGLContext.multiview.layers.LayerPart` it draws, None for a frame that is not a stack.  ``navigated`` marks the
-    part of its view that the camera navigation drives is drawn through, whose cameras, lights and shadows are the
-    context's own; ``fitted`` the view the shadow cascades are fitted to.
+    :class:`~OpenGLContext.multiview.layers.LayerPart` it draws, None for a frame that is not a stack.  ``navigated``
+    marks the part of its view that the camera navigation drives is drawn through, whose cameras, lights and shadows are
+    the context's own; ``fitted`` the view the shadow cascades are fitted to.
     """
 
     def __init__(self, view: Any, camera: Any, rect: Rect, layer: Optional[layers.LayerPart] = None,
@@ -41,7 +42,8 @@ class Part:
         self.fitted = fitted
         #: Which of the frame's shapes this part draws, one flag a shape, for a layer stack; None for every shape.
         self.shape_mask: Any = None
-        #: ``flipped`` for a drawing into a generated texture, whose first row is the bottom of the picture as GL's is, ``view`` otherwise.
+        #: ``flipped`` for a drawing into a generated texture, whose first row is the bottom of the picture as GL's is,
+        #: ``view`` otherwise.
         self.clip = 'view'
         #: The camera's matrices for this part, row-vector, set when the part is planned.
         self.model_view: Any = None
@@ -53,11 +55,14 @@ class Part:
         return None if self.layer is None else self.layer.plan.node
 
     def __repr__(self) -> str:
-        return '<Part %r %s>' % (self.rect, 'layer %s' % (self.layer.plan.number,) if self.layer is not None else 'view')
+        return '<Part %r %s>' % (self.rect, 'layer %s' % (self.layer.plan.number,) if self.layer is not None
+                                 else 'view')
 
 
 def is_stacked(walked: Any) -> bool:
-    """Whether the scene is drawn as a layer stack: it has a ``LayerSet``, or ``Viewport`` nodes or groups that clip their children."""
+    """Whether the scene is drawn as a layer stack: it has a ``LayerSet``, or ``Viewport`` nodes or groups that clip
+    their children.
+    """
     from vrml.x3d import nodes as x3d  # noqa: PLC0415 kept with its use
 
     if walked.layer_sets or walked.viewports:
@@ -110,10 +115,10 @@ class PartState:
 def frame_parts(context: Any, walked: Any, state: PartState, window: tuple[int, int]) -> Optional[list[Part]]:
     """The parts of this frame, bottom first, or None where it is one view of the whole window with no layers.
 
-    Each view of the layout is placed in the window; a layer stack makes each view the parts of its layers, the layer that
-    navigation drives (``activeLayer``) through the view's camera and the others through their own
-    (:class:`~OpenGLContext.multiview.layers.LayerCameras`).  A view whose stack draws nothing is one part of no layer, which
-    clears its rectangle.
+    Each view of the layout is placed in the window; a layer stack makes each view the parts of its layers, the layer
+    that navigation drives (``activeLayer``) through the view's camera and the others through their own
+    (:class:`~OpenGLContext.multiview.layers.LayerCameras`).  A view whose stack draws nothing is one part of no layer,
+    which clears its rectangle.
     """
     getter = getattr(context, 'getViewLayout', None)
     layout = getter() if getter is not None else None
@@ -146,7 +151,8 @@ def frame_parts(context: Any, walked: Any, state: PartState, window: tuple[int, 
         shown_layers = drawn if view.style.layers else navigated
         stack = layers.stack_parts(shown_layers, table, rect)
         if not stack:
-            nothing = Part(view, camera, rect, layers.LayerPart(layers.LayerPlan(-1, object()), (), rect, True, True), True, active)
+            nothing = Part(view, camera, rect, layers.LayerPart(layers.LayerPlan(-1, object()), (), rect, True, True),
+                           True, active)
             nothing.shape_mask = table.mask(nothing.node, ())
             parts.append(nothing)
             continue
@@ -161,8 +167,8 @@ def frame_parts(context: Any, walked: Any, state: PartState, window: tuple[int, 
 def camera_context(part: Part, window: tuple[int, int]) -> ExitStack:
     """A block within which ``part``'s camera projects for the part's rectangle.
 
-    A view drawn through the context's own camera, which the context keeps told the size of the window, projects for its tile
-    (:func:`~OpenGLContext.multiview.views.tile_of`); a layer's camera for the part's rectangle
+    A view drawn through the context's own camera, which the context keeps told the size of the window, projects for its
+    tile (:func:`~OpenGLContext.multiview.views.tile_of`); a layer's camera for the part's rectangle
     (:func:`~OpenGLContext.multiview.layers.sized`).
     """
     stack = ExitStack()
@@ -174,6 +180,7 @@ def camera_context(part: Part, window: tuple[int, int]) -> ExitStack:
 
 
 def area_of(part: Part, target_height: int) -> tuple[int, int, int, int]:
-    """The part's rectangle as a render pass takes an area: from the top left of a target ``target_height`` pixels tall."""
+    """The part's rectangle as a render pass takes an area: from the top left of a target ``target_height`` pixels tall.
+    """
     x, y, width, height = part.rect
     return int(x), int(target_height - y - height), int(width), int(height)

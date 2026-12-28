@@ -219,7 +219,9 @@ class SGObserver( object ):
             self.purge()
 
     def _walkAgain( self, node: Any ) -> None:
-        """Walk the children of ``node``, which were replaced, again under each of its paths; the caller purges the old paths"""
+        """Walk the children of ``node``, which were replaced, again under each of its paths; the caller purges the old
+        paths
+        """
         for path in list( self.nodePaths.get( node, () ) ):
             for childPath in path.iterchildren():
                 childPath.invalidate()

@@ -1,9 +1,9 @@
 """The nearest-depth pyramid a screen-space trace steps through.
 
 Level 0 holds the least depth of each 2 x 2 texels of the scene's depth, which a trace reads itself; each level above
-holds the least depth in the texels of the level below it that it covers, so a ray whose depth is nearer than a texel's can cross everything that texel covers in
-one step (Uludag, "Hi-Z Screen-Space Cone-Traced Reflections", GPU Pro 5). One R32F texture with a full mip
-chain holds it, drawn a level at a time by ``shaders/hiz.frag``.
+holds the least depth in the texels of the level below it that it covers, so a ray whose depth is nearer than a texel's
+can cross everything that texel covers in one step (Uludag, "Hi-Z Screen-Space Cone-Traced Reflections", GPU Pro 5). One
+R32F texture with a full mip chain holds it, drawn a level at a time by ``shaders/hiz.frag``.
 """
 from __future__ import annotations
 

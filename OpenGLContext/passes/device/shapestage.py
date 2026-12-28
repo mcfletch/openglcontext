@@ -2,8 +2,8 @@
 stand for many.
 
 :class:`DeviceShapes` asks the other parts of the pass for what a shape is drawn with
-(:mod:`~OpenGLContext.passes.device.shapestatics`),
-whether the static store holds it (:mod:`~OpenGLContext.passes.device.storedstage`) and whether it is drawn with a crowd
+(:mod:`~OpenGLContext.passes.device.shapestatics`), whether the static store holds it
+(:mod:`~OpenGLContext.passes.device.storedstage`) and whether it is drawn with a crowd
 (:mod:`~OpenGLContext.passes.device.crowddraws`), and shares what a frame spends making statics among its views.
 """
 
@@ -174,9 +174,8 @@ class DeviceShapes:
             kept = next((found for each in self._storing.settled
                 if (found := each.patched(shapes, hidden, started, drawn)) is not None), None)
         # The store holds a shape in one place, so a shape at several paths (a mesh two nodes name) is drawn from its
-        # paths.
-        # The paths are counted over the whole scene as well as this view's: a mirror or a face of a capture may see one
-        # of them alone.
+        # paths. The paths are counted over the whole scene as well as this view's: a mirror or a face of a capture may
+        # see one of them alone.
         shared = settled.shared if settled is not None else (shared_shapes(shapes)
             | self._scene_shared[1]) if holding else frozenset()
         if kept is not None and kept.shared != shared:
@@ -265,9 +264,8 @@ class DeviceShapes:
                             or getattr(shape.geometry, 'static', None) is not True
                                 or (self.level_nodes and any(node in self.level_nodes for node in path))):
                             # A level that came into view (a figure's, or any shape under a LOD node), a shape seen
-                            # through, or a mesh the application has not
-                            # declared static (an object of a game, where a streamed tile's meshes are declared) is
-                            # drawn alone until the frame that holds it.
+                            # through, or a mesh the application has not declared static (an object of a game, where a
+                            # streamed tile's meshes are declared) is drawn alone until the frame that holds it.
                             entries.append((shape, static, matrix, path))
                             bounded = bounded and static.bounded
                             continue
@@ -291,8 +289,8 @@ class DeviceShapes:
                             else static.stored_tail, base)
                     if entry is not None:
                         # An entry held anew changes what another view's kept walk made of it, which that count tells
-                        # it.  A shape the store
-                        # had none of changes nothing a kept walk holds: the walk has it among the shapes it asks again.
+                        # it.  A shape the store had none of changes nothing a kept walk holds: the walk has it among
+                        # the shapes it asks again.
                         self._changes.bump()
                     static.held = True
                     entry = self._store.hold(shape, static, matrix, key, path, tail=tail,
@@ -324,8 +322,8 @@ class DeviceShapes:
             self._grid_lights.light()
         self._building.view(bool(shapes), budget)
         # The walk is kept with the shapes it left for a later frame among those it asks again, so the frames that make
-        # a tile's shapes ask
-        # for those and not for the whole scene.  A kept walk is made again where it came to hold more.
+        # a tile's shapes ask for those and not for the whole scene.  A kept walk is made again where it came to hold
+        # more.
         if holding and self._changes.generation == started and (settled is None
             or len(made_of.stored) != len(settled.stored)):
             latest = Settled(list(shapes), frozenset(hidden), started, structure, list(made_of.stored), known, rest,
@@ -372,8 +370,11 @@ class DeviceShapes:
                 except Exception:  # noqa: BLE001 one shape's failure must not take the frame with it
                     reraise_if_strict()
                     static.failed = True
-                    log.exception('the shape %r could not be prepared for %s and is left out until a field of it is set',
-                        shape, device.api)
+                    log.exception(
+                        'the shape %r could not be prepared for %s and is left out until a field of it is set',
+                        shape,
+                        device.api,
+                    )
                     continue
             else:
                 made = [self.mesh_draw(view, static, heads[index], stack[index], depths[index], bool(mirrors[index]),
@@ -415,8 +416,7 @@ class DeviceShapes:
         """What a view of this frame may spend making statics, which its views share.
 
         A captured run (``Context.renderingForCapture``) or a recording reads back its frames, so each of them makes
-        every static it
-        is asked for, as desktop GL does.
+        every static it is asked for, as desktop GL does.
         """
         if self._frame_budget is not None and self._frame_budget[0] == self.state.frames:
             return self._frame_budget[1].another_view()
@@ -510,11 +510,9 @@ class DeviceShapes:
         planes that clip it and the ``FEATURES`` its fragments read.
 
         The fog is the deepest LocalFog whose group the path is in; the planes are those that reach the path, in the
-        shape's own
-        space; the grid's light is the grid's at the middle of the shape, for a shape that has no lightmap of its own;
-        the zones are
-        the layers of environment that reach the shape (``zone_pack``); the wave is the water geometry's, at its
-        ``wave_time``.
+        shape's own space; the grid's light is the grid's at the middle of the shape, for a shape that has no lightmap
+        of its own; the zones are the layers of environment that reach the shape (``zone_pack``); the wave is the water
+        geometry's, at its ``wave_time``.
         """
         fogs, clips, grid, _zones = view.sources or (None, None, None, False)
         fog = None
@@ -589,10 +587,9 @@ class DeviceShapes:
         return made + self.pooled_runs(singles, capacity - used)
 
     def pooled_runs(self, draws: list[Draw], room: int) -> list[Draw]:
-        """``draws`` with the runs of pooled meshes on one page that bind the same maps made one multi-draw each, in
-        the place of the first.  ``room`` is how many more instance records the frame holds.  A skinned mesh, which
-        reads its
-        joints and weights beside the page, is drawn by itself."""
+        """``draws`` with the runs of pooled meshes on one page that bind the same maps made one multi-draw each, in the
+        place of the first.  ``room`` is how many more instance records the frame holds.  A skinned mesh, which reads
+        its joints and weights beside the page, is drawn by itself."""
         runs: dict[tuple, list[Draw]] = {}
         for each in draws:
             if (each.kind == 'mesh' and each.mesh.pooled is not None and each.group_key is not None
@@ -666,12 +663,9 @@ class DeviceShapes:
         lit mesh and the bitmap font's glyphs as one draw; none where it has no ink.
 
         ``head`` is the matrices of ``model_view`` as the frame's batch made them, which a screen-space text replaces
-        with its own.
-        The draws carry the state of the frame's LocalFog and ClipPlanes that reach ``path``, as a lit shape's do.  The
-        fonts of the
-        outline and polygon formats are not drawn by a core-profile GL pass either, and the font providers give a text
-        of those formats
-        the texture font here as they do there.
+        with its own. The draws carry the state of the frame's LocalFog and ClipPlanes that reach ``path``, as a lit
+        shape's do.  The fonts of the outline and polygon formats are not drawn by a core-profile GL pass either, and
+        the font providers give a text of those formats the texture font here as they do there.
         """
         from OpenGLContext.passes import pbrpass
         from OpenGLContext.scenegraph import layout

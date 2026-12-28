@@ -116,7 +116,8 @@ class _ShadowUniformMixin:
         holds the fragment rather than by its distance from the camera, which
         is how a view other than the one the cascades were fitted to reads them.
 
-        ``source_reads`` is how many times a cube map is read across a light's source (:meth:`bind_cube_slot`), 4 to 32 in fours.
+        ``source_reads`` is how many times a cube map is read across a light's source (:meth:`bind_cube_slot`), 4 to 32
+        in fours.
         """
         self._set_uniform1f('shadowTexel', 1.0 / float(max(1, resolution)), self._shadow_prog)
         self._set_uniform1f('shadowNormalOffset', float(normal_offset), self._shadow_prog)

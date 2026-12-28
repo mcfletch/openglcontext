@@ -133,7 +133,8 @@ class ScreenSpaceGI:
         for name in ('traced', 'filtered0', 'filtered1'):
             self._targets[name] = targets.create_target([TextureTarget(self._textures[name])], None, 'bounce ' + name)
         self._targets['apply'] = targets.create_target(
-            [TextureTarget(self._textures['corrected']), TextureTarget(self._textures['diffuse'])], None, 'bounce apply')
+            [TextureTarget(self._textures['corrected']), TextureTarget(self._textures['diffuse'])], None,
+            'bounce apply')
         self._size = size
         self._write = 0
 
@@ -165,7 +166,8 @@ class ScreenSpaceGI:
                   (depth, gbuffer.normal, gbuffer.surface, previous_colour if previous_colour is not None else scene))
         previous = self._textures['filtered%d' % (1 - self._write)]
         written = self._textures['filtered%d' % self._write]
-        self._run('resolve', 'filtered%d' % self._write, values, (depth, gbuffer.normal, gbuffer.surface, traced, previous))
+        self._run('resolve', 'filtered%d' % self._write, values,
+                  (depth, gbuffer.normal, gbuffer.surface, traced, previous))
         probe = ambient_diffuse if ambient_diffuse is not None else gbuffer.ambient_diffuse
         self._run('apply', 'apply', values,
                   (scene, depth, gbuffer.normal, gbuffer.surface, probe, gbuffer.diffuse_colour, written))

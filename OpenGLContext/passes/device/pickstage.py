@@ -124,11 +124,9 @@ class DevicePicks:
         """``(depth, (model-view, projection, rectangle), layer)`` a pick at ``point`` is resolved through.
 
         The parts are those of the view the point is in.  In a layer stack the pick is resolved through the layer that
-        drew the path
-        it hit, and where a layer drawn after it cleared the depth there the depth is measured on the shape
-        (:func:`~OpenGLContext.multiview.layers.resolve_pick`); a hit on nothing goes through the part navigation
-        drives.  In a
-        frame of views the pick is the view's camera with the depth read.
+        drew the path it hit, and where a layer drawn after it cleared the depth there the depth is measured on the
+        shape (:func:`~OpenGLContext.multiview.layers.resolve_pick`); a hit on nothing goes through the part navigation
+        drives.  In a frame of views the pick is the view's camera with the depth read.
         """
         from OpenGLContext.multiview import layers  # noqa: PLC0415 kept with its use
 
@@ -170,13 +168,11 @@ class DevicePicks:
         """The draws of the pick target and the table of paths their ids name, from the frame's shape draws and its
         layer nodes' draws.
 
-        A layer node that can be picked (:attr:`~OpenGLContext.passes.device.nodedrawers.NodeDraw.pick`) draws itself with its
-        place in the table as its id.
-        Each mesh is drawn on its own, not as part of an instanced group, with its place in the
-        table (from 1, after the ``offset`` paths of the parts drawn before it) as its first instance, which the shader
-        writes as its id.  A shape of placements is
-        drawn at each, all under its one id.  A shape that cannot be picked is drawn with the id 0, and
-        hides what is behind it.
+        A layer node that can be picked (:attr:`~OpenGLContext.passes.device.nodedrawers.NodeDraw.pick`) draws itself
+        with its place in the table as its id. Each mesh is drawn on its own, not as part of an instanced group, with
+        its place in the table (from 1, after the ``offset`` paths of the parts drawn before it) as its first instance,
+        which the shader writes as its id.  A shape of placements is drawn at each, all under its one id.  A shape that
+        cannot be picked is drawn with the id 0, and hides what is behind it.
         """
         picks: list[Draw] = []
         paths: list[Any] = []

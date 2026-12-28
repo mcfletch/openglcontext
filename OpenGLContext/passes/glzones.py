@@ -187,7 +187,13 @@ class Zones:
         drawn = self.owner.generatedSchedule().drawn(source)
         mark = (scene, probe.lost, probe.prefilter, drawn)
         held = self._sceneLightMark
-        if held is not None and held[0] is scene and held[1] == probe.lost and held[2] is probe.prefilter and held[3] == drawn:
+        if (
+            held is not None
+            and held[0] is scene
+            and held[1] == probe.lost
+            and held[2] is probe.prefilter
+            and held[3] == drawn
+        ):
             return
         red, green, blue = (float(value) * float(scene.intensity) for value in scene.tint[:3])
         turn = _rotation_matrix(scene.rotation) if scene.rotated else None
@@ -207,21 +213,22 @@ class Zones:
             self._lightVersions = {}
         return self._lightVersions
 
-    def requestMirrorProbe(self, centre: Sequence[float], size: int = 256, depth: bool = False, faces_per_serve: int = 6,
+    def requestMirrorProbe(self, centre: Sequence[float], size: int = 256, depth: bool = False,
+                           faces_per_serve: int = 6,
                            glow_cutoff: float = 0.0) -> Any:
         """Ask for a capture of the scene from ``centre``, in the world, as the six faces of a probe.
 
-        Returns a :class:`~OpenGLContext.passes.mirrorprobecapture.ProbeRequest`, answered by the
-        frame that draws it, which is the next one: its ``faces`` are the ``(6, size, size, 3)`` array
-        of linear radiance, or None while it is waiting; ``failed`` is True where drawing raised. With
-        ``depth`` the request's ``depth`` is each face's depth as well
-        (:class:`~OpenGLContext.passes.zoneprobes.DepthCapture`). A request with ``depth`` is drawn ``faces_per_serve`` faces
-        to a frame, so a capture is spread over the frames the budget of a frame holds. Where ``glow_cutoff`` is above 0, a material
-        whose emissive colour times its strength reaches it in a channel is drawn without its glow (a probe grid's capture with
-        ``lights.emissive`` on).
+        Returns a :class:`~OpenGLContext.passes.mirrorprobecapture.ProbeRequest`, answered by the frame that draws it,
+        which is the next one: its ``faces`` are the ``(6, size, size, 3)`` array of linear radiance, or None while it
+        is waiting; ``failed`` is True where drawing raised. With ``depth`` the request's ``depth`` is each face's depth
+        as well (:class:`~OpenGLContext.passes.zoneprobes.DepthCapture`). A request with ``depth`` is drawn
+        ``faces_per_serve`` faces to a frame, so a capture is spread over the frames the budget of a frame holds. Where
+        ``glow_cutoff`` is above 0, a material whose emissive colour times its strength reaches it in a channel is drawn
+        without its glow (a probe grid's capture with ``lights.emissive`` on).
         """
         from OpenGLContext.passes.mirrorprobecapture import ProbeRequest
-        request = ProbeRequest((float(centre[0]), float(centre[1]), float(centre[2])), int(size), wants_depth=bool(depth),
+        request = ProbeRequest((float(centre[0]), float(centre[1]), float(centre[2])), int(size),
+                               wants_depth=bool(depth),
                                faces_per_serve=int(faces_per_serve), glow_cutoff=float(glow_cutoff))
         if self.probeRequests is None:
             self.probeRequests = []
@@ -234,7 +241,8 @@ class Zones:
         self.owner.updateProbeGrids(frames)
         if self.probeRequests:
             from OpenGLContext.passes import mirrorprobecapture
-            served = mirrorprobecapture.serve(self.owner, self.probeRequests, frames, lighting, self.owner.probeGridCaptureLimit())
+            served = mirrorprobecapture.serve(self.owner, self.probeRequests, frames, lighting,
+                                              self.owner.probeGridCaptureLimit())
             self.probeRequests[:] = [request for request in self.probeRequests if not request.settled]
             finished = [request.seconds for request in served if request.settled]
             if finished:
@@ -479,7 +487,8 @@ class Zones:
         return True
 
     def drawCubeBatch(self, centres: Sequence[Any], size: int, frames: Sequence[Any],
-                      lighting: Any, depths: Optional[Sequence[Any]] = None, faces: Sequence[int] = range(6)) -> Optional[np.ndarray]:
+                      lighting: Any, depths: Optional[Sequence[Any]] = None,
+                      faces: Sequence[int] = range(6)) -> Optional[np.ndarray]:
         """:meth:`_drawCubeBatch` with the directional shadows fitted about ``centres`` (:meth:`shadowsAround`)"""
         # Asked first: the caller draws the cubes one at a time where this answers None, under a fit of its own.
         if not self._cubeViewLimit(frames):
@@ -488,17 +497,26 @@ class Zones:
             return self._drawCubeBatch(centres, size, frames, lighting, depths, faces)
 
     def _cubeViewLimit(self, frames: Sequence[Any]) -> int:
-        """The cube faces one submission draws here; 0 where the driver cannot share it or there is nothing to draw from."""
+        """The cube faces one submission draws here; 0 where the driver cannot share it or there is nothing to draw
+        from.
+        """
         from OpenGLContext.multiview.strategy import MultiviewCapabilities
         template = self.owner.activeFrame if self.owner.activeFrame is not None else (frames[0] if frames else None)
-        if template is None or self.owner.shader_program is None or self.owner.settleMultiview() not in ('geometry', 'vertex') or self.owner.layered:
+        if (
+            template is None
+            or self.owner.shader_program is None
+            or self.owner.settleMultiview() not in ('geometry', 'vertex')
+            or self.owner.layered
+        ):
             return 0
         limit = min(16, max(1, MultiviewCapabilities.detect().max_views))
         return limit if limit >= 2 else 0
 
     def _drawCubeBatch(self, centres: Sequence[Any], size: int, frames: Sequence[Any],
-                       lighting: Any, depths: Optional[Sequence[Any]] = None, faces: Sequence[int] = range(6)) -> Optional[np.ndarray]:
-        """The scene seen from each of ``centres``, drawn many faces to a submission: ``(N, len(faces), size, size, 3)`` radiance, the cube's six where ``faces`` is not narrowed.
+                       lighting: Any, depths: Optional[Sequence[Any]] = None,
+                       faces: Sequence[int] = range(6)) -> Optional[np.ndarray]:
+        """The scene seen from each of ``centres``, drawn many faces to a submission: ``(N, len(faces), size, size, 3)``
+        radiance, the cube's six where ``faces`` is not narrowed.
 
         The faces are views of one shared submission (:meth:`renderShared`), each in a tile of an atlas,
         as many to a submission as the driver has viewports, so the scene is walked once for sixteen faces
@@ -557,8 +575,11 @@ class Zones:
                         template.view, template.camera, rect, view, projection, modelproj,
                         frustummodule.Frustum.fromViewingMatrix(modelproj, normalize=1), fitted=False)
                     self.owner.applyViewFrame(frame, gl=False)
-                    frame.toRender = [record for record in self.owner.renderSet(view, gathered, self.owner.layerMask(gathered))
-                                      if not record[0][0]]
+                    frame.toRender = [
+                        record
+                        for record in self.owner.renderSet(view, gathered, self.owner.layerMask(gathered))
+                        if not record[0][0]
+                    ]
                     batch.append(frame)
                 if not self._drawCubeViews(atlas, batch, lighting, template):
                     return None
@@ -585,10 +606,11 @@ class Zones:
         return out
 
     def captureSky(self, size: int) -> Optional[np.ndarray]:
-        """The scene's background seen along each face of a cube: ``(6, size, size, 3)`` radiance, in :mod:`~OpenGLContext.passes.mirrorprobe`'s face order.
+        """The scene's background seen along each face of a cube: ``(6, size, size, 3)`` radiance, in
+        :mod:`~OpenGLContext.passes.mirrorprobe`'s face order.
 
-        A background is infinitely far, so every point sees the same one. The radiance is as the pass writes it,
-        the camera's exposure not divided out. None where nothing could be drawn; zeros where the scene has no background.
+        A background is infinitely far, so every point sees the same one. The radiance is as the pass writes it, the
+        camera's exposure not divided out. None where nothing could be drawn; zeros where the scene has no background.
         """
         from OpenGLContext import frustum as frustummodule
         from OpenGLContext.multiview.strategy import ViewFrame

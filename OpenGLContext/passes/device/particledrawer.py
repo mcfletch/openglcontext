@@ -1,15 +1,17 @@
 """Particle systems on a render device: ``ParticleEmitter`` and X3D's ``ParticleSystem``.
 
-The node simulates as it does on GL, from its draw (``ParticleEmitter._advance``, ``ParticleSystem.advance``), and each frame
-its living particles are rows of a pool (``ParticlePool.instances``) that one instanced draw shows: a quad strip for a sprite or a
-quad, a line, or a quad of a point's pixels for a point, since WebGPU has no point size.  ``shaders/slang/particles.slang`` is
-``particle.vert`` and ``particle.frag``: the size over the particle's life, its colour between two ends, a texture or a soft dot or a flat
-colour, frames of a texture, a texture transform, and the alpha cutoff.  An additive or alpha-blended system is depth tested and writes
-no depth, and is ordered farthest first with the blended shapes; an opaque one writes depth.  A GEOMETRY system is drawn by its copies of
-the geometry and not here.
+The node simulates as it does on GL, from its draw (``ParticleEmitter._advance``, ``ParticleSystem.advance``), and each
+frame its living particles are rows of a pool (``ParticlePool.instances``) that one instanced draw shows: a quad strip
+for a sprite or a quad, a line, or a quad of a point's pixels for a point, since WebGPU has no point size.
+ ``shaders/slang/particles.slang`` is ``particle.vert`` and ``particle.frag``: the size over the particle's life, its
+colour between two ends, a texture or a soft dot or a flat colour, frames of a texture, a texture transform, and the
+alpha cutoff.  An additive or alpha-blended system is depth tested and writes no depth, and is ordered farthest first
+with the blended shapes; an opaque one writes depth.  A GEOMETRY system is drawn by its copies of the geometry and not
+here.
 
-A system whose material is lit by X3D's rules is shaded by X3D's Phong equation under the frame's lights, as ``_phong_inc.glsl`` does.  The ClipPlanes that reach
-the system (``NodeFrame.clips``, up to 8) are in the block in eye space, and the vertex stage gives each vertex its distance from each, which the fragment stage discards by where it is
+A system whose material is lit by X3D's rules is shaded by X3D's Phong equation under the frame's lights, as
+``_phong_inc.glsl`` does.  The ClipPlanes that reach the system (``NodeFrame.clips``, up to 8) are in the block in eye
+space, and the vertex stage gives each vertex its distance from each, which the fragment stage discards by where it is
 negative, as GL's clip distances do.
 """
 from __future__ import annotations
@@ -36,13 +38,15 @@ from OpenGLContext.render import slang
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.scenegraph.instancedgl import rgba_image
 from OpenGLContext.scenegraph.particles import (
-    CORNERS, DRAWS, FAR_INTERVAL, FAR_PIXELS, WIDE_LINE, BLENDED_CUTOFF, MAX_FRAMES, OPAQUE_CUTOFF, SHAPES, ParticleLook, blend_factors, screen_radius, sprite_source)
+    CORNERS, DRAWS, FAR_INTERVAL, FAR_PIXELS, WIDE_LINE, BLENDED_CUTOFF, MAX_FRAMES, OPAQUE_CUTOFF, SHAPES,
+    ParticleLook, blend_factors, screen_radius, sprite_source)
 from OpenGLContext.scenegraph.particlesim import INSTANCE_FLOATS
 from OpenGLContext.scenegraph.particleswarm import Swarms
 
 __all__ = ['EmitterSaid', 'HeldSwarms', 'ParticleDrawer']
 
-#: The bytes of ``Particles`` in ``particles.slang``: three matrices, twelve vectors, the clip planes (a count and eight), the frames and the lights.
+#: The bytes of ``Particles`` in ``particles.slang``: three matrices, twelve vectors, the clip planes (a count and
+#: eight), the frames and the lights.
 PARTICLE_BYTES = 3 * 64 + 12 * 16 + (1 + clipscope.MAX_PLANES) * 16 + MAX_FRAMES * 4 * 16 + framescene.LAYER_LIGHTS * 96
 _GROUP = (
     BindingLayout(0, BindingKind.UNIFORM, ShaderStages.GRAPHICS, dynamic=True),
@@ -52,18 +56,21 @@ _GROUP = (
 _CORNER_LAYOUT = VertexLayout(8, (VertexAttribute(VertexFormat.FLOAT32X2, 0, 0),))
 _ROW_LAYOUT = VertexLayout(INSTANCE_FLOATS * 4, (
     VertexAttribute(VertexFormat.FLOAT32X4, 0, 1), VertexAttribute(VertexFormat.FLOAT32X4, 16, 2),
-    VertexAttribute(VertexFormat.FLOAT32X4, 32, 3), VertexAttribute(VertexFormat.FLOAT32X3, 48, 4)), step=VertexStep.INSTANCE)
+    VertexAttribute(VertexFormat.FLOAT32X4, 32, 3), VertexAttribute(VertexFormat.FLOAT32X3, 48, 4)),
+    step=VertexStep.INSTANCE)
 
 
 _PHASES = itertools.cycle(range(FAR_INTERVAL))
 
 
 class HeldSwarms:
-    """The layer nodes of a frame with the emitters gathered into swarms, kept while the nodes, their paths and the fields of the emitters are as they were.
+    """The layer nodes of a frame with the emitters gathered into swarms, kept while the nodes, their paths and the
+    fields of the emitters are as they were.
 
-    :meth:`~OpenGLContext.scenegraph.particleswarm.Swarms.gather_nodes` reads every emitter's look key and every node's place on each call.  The
-    emitters are watched by a :class:`~OpenGLContext.passes.device.changewatch.Stamp`, so a frame in which none had a field set and the list of
-    ``(shape, path, node)`` entries holds the same objects returns the last answer.
+    :meth:`~OpenGLContext.scenegraph.particleswarm.Swarms.gather_nodes` reads every emitter's look key and every node's
+    place on each call.  The emitters are watched by a :class:`~OpenGLContext.passes.device.changewatch.Stamp`, so a
+    frame in which none had a field set and the list of ``(shape, path, node)`` entries holds the same objects returns
+    the last answer.
     """
 
     def __init__(self, changes: changewatch.Changes) -> None:
@@ -79,8 +86,8 @@ class HeldSwarms:
                scope: Optional[Callable[[Any], Hashable]] = None) -> list[tuple[Any, Any, Any]]:
         """``entries`` with the emitters of each swarm of ``swarms`` replaced by the swarm.
 
-        ``scope`` is :meth:`~OpenGLContext.scenegraph.particleswarm.Swarms.form`'s.  The clip planes that reach a path are not watched,
-        so a frame with a scope gathers anew and is not held.
+        ``scope`` is :meth:`~OpenGLContext.scenegraph.particleswarm.Swarms.form`'s.  The clip planes that reach a path
+        are not watched, so a frame with a scope gathers anew and is not held.
         """
         if scope is not None:
             self._held = None
@@ -100,10 +107,10 @@ class HeldSwarms:
 class EmitterSaid:
     """What a ``ParticleEmitter`` says of itself at each step, kept while what it is made from is as it was.
 
-    The pose (where the emitter is, and which way it throws) is made from the world matrix of its path, which is one object while the
-    path stays where it is, and from its ``direction``.  The look (what its particles are drawn as) is made from the emitter's fields:
-    a :class:`~OpenGLContext.passes.device.changewatch.Stamp` counts the sets of any of them, and a field edited in place without being set
-    is not seen.
+    The pose (where the emitter is, and which way it throws) is made from the world matrix of its path, which is one
+    object while the path stays where it is, and from its ``direction``.  The look (what its particles are drawn as) is
+    made from the emitter's fields: a :class:`~OpenGLContext.passes.device.changewatch.Stamp` counts the sets of any of
+    them, and a field edited in place without being set is not seen.
     """
 
     def __init__(self, emitter: Any, changes: changewatch.Changes) -> None:
@@ -114,7 +121,8 @@ class EmitterSaid:
         self._looked: Optional[tuple[int, ParticleLook]] = None
 
     def pose(self, path: Any) -> tuple[np.ndarray, Optional[np.ndarray]]:
-        """The emitter's origin and direction in the frame its particles live in, for the system at the end of ``path``."""
+        """The emitter's origin and direction in the frame its particles live in, for the system at the end of ``path``.
+        """
         emitter = self._emitter
         matrix = path.transformMatrix() if emitter.worldSpace else None
         direction = () if matrix is None else tuple(emitter.direction)
@@ -137,11 +145,13 @@ class _Picture:
     def __init__(self, device: Device, texels: np.ndarray, sampler: framescene.SamplerState) -> None:
         height, width = texels.shape[:2]
         levels = max(width, height).bit_length() if sampler.mips else 1
-        self.texture = device.create_texture(width, height, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST,
+        self.texture = device.create_texture(width, height, TextureFormat.RGBA8_UNORM,
+                                             TextureUsage.SAMPLED | TextureUsage.COPY_DST,
                                              mip_levels=levels)
         nodedrawers.write_pictures(device, self.texture, [texels], levels)
         self.sampler = device.create_sampler(
-            filter=sampler.filter, wrap=sampler.wrap_s, wrap_t=sampler.wrap_t, min_filter=sampler.min_filter, mipmap=sampler.mipmap,
+            filter=sampler.filter, wrap=sampler.wrap_s, wrap_t=sampler.wrap_t, min_filter=sampler.min_filter,
+            mipmap=sampler.mipmap,
             mip_levels=None if sampler.mips else 1)
 
 
@@ -150,9 +160,10 @@ class _Picture:
 class ParticleDrawer(NodeDrawer):
     """Draws a system's living particles in one instanced draw.
 
-    A node with a ``worldSphere`` is neither stepped nor drawn while that sphere is outside the view, and one small on screen is
-    stepped every :data:`FAR_INTERVAL` frames, its particles drawn where the last step left them in between. A node with a
-    ``nearestSphere`` (a swarm of emitters) is measured by that sphere: it is small where even its nearest emitter is.
+    A node with a ``worldSphere`` is neither stepped nor drawn while that sphere is outside the view, and one small on
+    screen is stepped every :data:`FAR_INTERVAL` frames, its particles drawn where the last step left them in between. A
+    node with a ``nearestSphere`` (a swarm of emitters) is measured by that sphere: it is small where even its nearest
+    emitter is.
     """
 
     def __init__(self, device: Device, node: Any, shared: nodedrawers.SharedResources) -> None:
@@ -166,9 +177,11 @@ class ParticleDrawer(NodeDrawer):
         #: The look and texture of the last step, and the frame it was made in; None before one that left particles.
         self._last: Optional[tuple[ParticleLook, Any]] = None
         self._stepped_at = 0
-        #: Frames a system's first step is counted back, so that systems first drawn together are not stepped on the same frames.
+        #: Frames a system's first step is counted back, so that systems first drawn together are not stepped on the
+        #: same frames.
         self._phase = next(_PHASES)
-        #: Steps made so far, and the sphere last measured with the world matrix and step count it was measured at; it holds while neither changes.
+        #: Steps made so far, and the sphere last measured with the world matrix and step count it was measured at; it
+        #: holds while neither changes.
         self._steps = 0
         self._sphere: Optional[tuple[Any, tuple[int, int], np.ndarray, float]] = None
         self._pipelines: dict[tuple, Pipeline] = {}
@@ -177,15 +190,20 @@ class ParticleDrawer(NodeDrawer):
         self._picture: Optional[_Picture] = None
         #: The look-bound bytes of the block and what they were made from.
         self._parts: Optional[tuple[tuple, tuple[bytes, bytes, bytes, bytes]]] = None
-        #: The look, the size and the count of lights ``_parts`` was last checked against, which a look that is the same object needs no key for.
+        #: The look, the size and the count of lights ``_parts`` was last checked against, which a look that is the same
+        #: object needs no key for.
         self._parts_of: Optional[tuple[ParticleLook, tuple[int, int], int]] = None
         self._blank: Optional[_Picture] = None
         #: What the node says each step, kept; only an emitter's pose and look are made from what can be watched.
-        self._said = EmitterSaid(node, shared.changes) if hasattr(node, '_advance') and shared.changes is not None else None
+        self._said = (
+            EmitterSaid(node, shared.changes) if hasattr(node, '_advance') and shared.changes is not None else None
+        )
 
     # -- what the two kinds of node say ------------------------------------------------
     def stepped(self, frame: NodeFrame, path: Any) -> tuple[Optional[np.ndarray], ParticleLook, np.ndarray, Any]:
-        """The system's rows, its look, the view its particles are placed by, and the texture node or path (None for none), after a step."""
+        """The system's rows, its look, the view its particles are placed by, and the texture node or path (None for
+        none), after a step.
+        """
         node = self.node
         if hasattr(node, '_advance'):
             said = self._said
@@ -198,7 +216,11 @@ class ParticleDrawer(NodeDrawer):
                 return None, look, frame.model_view, None
             ramp = node.colorRampAt()
             rows = node.pool.instances(colors=ramp.at(node.pool.life_fraction()) if ramp else None)
-            view = frame.model_view if node.worldSpace else np.asarray(path.transformMatrix(), np.float64) @ frame.model_view
+            view = (
+                frame.model_view
+                if node.worldSpace
+                else np.asarray(path.transformMatrix(), np.float64) @ frame.model_view
+            )
             return rows, look, view, node.texture or None
         from OpenGLContext.events import systemtime
 
@@ -213,7 +235,9 @@ class ParticleDrawer(NodeDrawer):
         return rows, node.look(None), np.asarray(path.transformMatrix(), np.float64) @ frame.model_view, texture or None
 
     def picture(self, source: Any) -> _Picture:
-        """The device texture of the system's texture: a path or picture the emitter names, or the texture node of X3D's system."""
+        """The device texture of the system's texture: a path or picture the emitter names, or the texture node of X3D's
+        system.
+        """
         if source is None:
             if self._blank is None:
                 self._blank = _Picture(self.device, np.full((1, 1, 4), 255, np.uint8), framescene.sampler_state(None))
@@ -235,7 +259,9 @@ class ParticleDrawer(NodeDrawer):
     # -- the block and the pipeline --------------------------------------------------------
     @staticmethod
     def clip_rows(frame: NodeFrame, path: Any) -> np.ndarray:
-        """The count of ClipPlanes that reach ``path`` and the planes in eye space, as 9 rows of 4: the pass's planes placed by the inverse of the camera, as the GL system's are."""
+        """The count of ClipPlanes that reach ``path`` and the planes in eye space, as 9 rows of 4: the pass's planes
+        placed by the inverse of the camera, as the GL system's are.
+        """
         rows = np.zeros((1 + clipscope.MAX_PLANES, 4), np.float32)
         if frame.clips and path is not None:
             planes = frame.clips.object_planes(path, np.linalg.inv(np.asarray(frame.model_view, np.float64)))
@@ -245,14 +271,20 @@ class ParticleDrawer(NodeDrawer):
 
     @staticmethod
     def look_key(look: ParticleLook, size: tuple[int, int], lights: int) -> tuple:
-        """What the look-bound part of the block is made from: the look's values (``frames`` by content), the size of the part and the count of lights."""
+        """What the look-bound part of the block is made from: the look's values (``frames`` by content), the size of
+        the part and the count of lights.
+        """
         frames = None if look.frames is None else (look.frames.shape, look.frames.tobytes())
-        return (look.shape, look.size, look.size_range, look.start_color, look.end_color, look.round, frames, look.blending,
-                look.point_size, look.point_attenuation, look.line_width, look.texture_matrix, look.lit, look.material, size, lights)
+        return (look.shape, look.size, look.size_range, look.start_color, look.end_color, look.round, frames,
+                look.blending,
+                look.point_size, look.point_attenuation, look.line_width, look.texture_matrix, look.lit, look.material,
+                size, lights)
 
     @staticmethod
     def look_parts(look: ParticleLook, size: tuple[int, int], lights: int) -> tuple[bytes, bytes, bytes, bytes]:
-        """The block's rows of the look without a texture and with one, its lit rows and the frames of its texture, as bytes."""
+        """The block's rows of the look without a texture and with one, its lit rows and the frames of its texture, as
+        bytes.
+        """
         shape = SHAPES.get(look.shape, 0)
         frames = look.frames if shape in (0, 1) else None
         count = 0 if frames is None else min(len(frames), MAX_FRAMES)
@@ -265,7 +297,8 @@ class ParticleDrawer(NodeDrawer):
         rows[4] = look.start_color
         rows[5] = look.end_color
         rows[6] = (*look.size, *look.size_range)
-        rows[7] = (max(size[0], 1), max(size[1], 1), float(look.line_width), OPAQUE_CUTOFF if factors is None else BLENDED_CUTOFF)
+        rows[7] = (max(size[0], 1), max(size[1], 1), float(look.line_width),
+                   OPAQUE_CUTOFF if factors is None else BLENDED_CUTOFF)
         rows[8] = (shape, count, 0.0, 1.0 if look.round else 0.0)
         plain = rows.tobytes()
         rows[8, 2] = 1.0
@@ -281,12 +314,16 @@ class ParticleDrawer(NodeDrawer):
     def block(self, frame: NodeFrame, look: ParticleLook, view: np.ndarray, textured: bool, path: Any = None) -> bytes:
         """The system's ``Particles`` block.
 
-        The look's rows are kept while the look, the part's size and the count of lights stay as they were; the part's lights, its
-        clip matrix and the matrices of a view the frame's systems share (the camera, for one that simulates in world space) are
-        made once for the frame.
+        The look's rows are kept while the look, the part's size and the count of lights stay as they were; the part's
+        lights, its clip matrix and the matrices of a view the frame's systems share (the camera, for one that simulates
+        in world space) are made once for the frame.
         """
-        lights = frame.shared('particle-lights', lambda: b''.join(
-            record.pack() for record in list(frame.lights)[:framescene.LAYER_LIGHTS]).ljust(framescene.LAYER_LIGHTS * 96, b'\0'))
+        lights = frame.shared(
+            'particle-lights',
+            lambda: b''.join(record.pack() for record in list(frame.lights)[: framescene.LAYER_LIGHTS]).ljust(
+                framescene.LAYER_LIGHTS * 96, b'\0'
+            ),
+        )
         used = min(len(frame.lights), framescene.LAYER_LIGHTS)
         made = self._parts_of
         if made is None or made[0] is not look or made[1] != frame.size or made[2] != used:
@@ -328,7 +365,8 @@ class ParticleDrawer(NodeDrawer):
             state = PipelineState(topology=primitive, cull=CullMode.NONE, blend=factors,
                                   depth=DepthState(factors is None, CompareFunction.LESS))
             found = self._pipelines[key] = self.device.create_pipeline(pipelines.description(
-                state, program=slang.module_program(self.device, 'particles', vertex='particle_vertex', fragment='particle_fragment'),
+                state, program=slang.module_program(self.device, 'particles', vertex='particle_vertex',
+                                                    fragment='particle_fragment'),
                 vertex_layouts=(_CORNER_LAYOUT, _ROW_LAYOUT), bind_groups=(_GROUP,), color_format=target.color_format,
                 depth_format=target.depth_format))
         return found
@@ -356,8 +394,8 @@ class ParticleDrawer(NodeDrawer):
 
     # -- the draw --------------------------------------------------------------------------
     def screen_radius(self, frame: NodeFrame, path: Any) -> Optional[float]:
-        """The radius on screen, in pixels, of the sphere the system stays in: 0 where it is outside the view, and None for a system
-        with no such sphere."""
+        """The radius on screen, in pixels, of the sphere the system stays in: 0 where it is outside the view, and None
+        for a system with no such sphere."""
         sphere = getattr(self.node, 'worldSphere', None)
         if sphere is None:
             return None
@@ -390,9 +428,18 @@ class ParticleDrawer(NodeDrawer):
         pixels = self.screen_radius(frame, path)
         if pixels == 0.0:
             return []
-        if pixels is not None and pixels < FAR_PIXELS and self._last is not None and frame.serial - self._stepped_at < FAR_INTERVAL:
+        if (
+            pixels is not None
+            and pixels < FAR_PIXELS
+            and self._last is not None
+            and frame.serial - self._stepped_at < FAR_INTERVAL
+        ):
             look, source = self._last
-            view = frame.model_view if getattr(self.node, 'worldSpace', False) else np.asarray(path.transformMatrix(), np.float64) @ frame.model_view
+            view = (
+                frame.model_view
+                if getattr(self.node, 'worldSpace', False)
+                else np.asarray(path.transformMatrix(), np.float64) @ frame.model_view
+            )
         else:
             rows, look, view, source = self.stepped(frame, path)
             if rows is None or not len(rows):

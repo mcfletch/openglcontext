@@ -1,15 +1,16 @@
 """A light-probe grid over the whole scene, laid and kept fresh by the render pass -- no GL.
 
-``gi.sceneProbeGrid`` gives a scene with no :class:`~OpenGLContext.scenegraph.lightprobegrid.LightProbeGrid` of its own one
-the pass holds: a grid over the scene's bounding box, captured :data:`PER_FRAME` probes a frame as any grid with
+``gi.sceneProbeGrid`` gives a scene with no :class:`~OpenGLContext.scenegraph.lightprobegrid.LightProbeGrid` of its own
+one the pass holds: a grid over the scene's bounding box, captured :data:`PER_FRAME` probes a frame as any grid with
 ``probesPerFrame`` is (:mod:`OpenGLContext.passes.probegridbake`). A capture draws the scene as the frame does, so a
-glowing surface lights what is about it through the probes, the walls of a room stand between its surfaces and the
-sky, and each sweep of the grid adds the light of one more bounce. That is the diffuse light a device frame's traced
+glowing surface lights what is about it through the probes, the walls of a room stand between its surfaces and the sky,
+and each sweep of the grid adds the light of one more bounce. That is the diffuse light a device frame's traced
 irradiance cache gives, at the probes' resolution and without the cache's rays.
 
 :func:`grid_layout` places the probes: :data:`SPACING` apart, or farther where the box would take more than
-:data:`MOST_PROBES`, and half a spacing in from each face of the box so that none stands in the walls of a room
-whose box it is; the grid's ``margin`` is that half spacing, so it lights the walls fully. :class:`SceneGrid` holds the node from frame to frame and makes another where the box changes.
+:data:`MOST_PROBES`, and half a spacing in from each face of the box so that none stands in the walls of a room whose
+box it is; the grid's ``margin`` is that half spacing, so it lights the walls fully. :class:`SceneGrid` holds the node
+from frame to frame and makes another where the box changes.
 """
 from __future__ import annotations
 
@@ -37,8 +38,8 @@ Box = tuple[Sequence[float], Sequence[float]]
 
 
 class GridLayout(NamedTuple):
-    """Where a :class:`LightProbeGrid` over a box puts its probes: its ``center`` and ``size`` in metres and its ``resolution``, and the
-    ``margin`` from the outermost probes to the box's faces, which the grid lights fully."""
+    """Where a :class:`LightProbeGrid` over a box puts its probes: its ``center`` and ``size`` in metres and its
+    ``resolution``, and the ``margin`` from the outermost probes to the box's faces, which the grid lights fully."""
 
     center: tuple[float, float, float]
     size: tuple[float, float, float]
@@ -48,11 +49,12 @@ class GridLayout(NamedTuple):
 
 def grid_layout(minimum: Sequence[float], maximum: Sequence[float], spacing: float = SPACING,
                 most: int = MOST_PROBES) -> Optional[GridLayout]:
-    """The probes of a grid over the box from ``minimum`` to ``maximum`` (world metres), or None for a box with no room in it.
+    """The probes of a grid over the box from ``minimum`` to ``maximum`` (world metres), or None for a box with no room
+    in it.
 
-    The probes are ``spacing`` apart, or farther apart by one factor on every axis where there would be more than ``most``, and
-    half a spacing in from each face of the box.  An axis shorter than a spacing has one probe at its middle; on a box with no
-    height it is half a spacing above the box.
+    The probes are ``spacing`` apart, or farther apart by one factor on every axis where there would be more than
+    ``most``, and half a spacing in from each face of the box.  An axis shorter than a spacing has one probe at its
+    middle; on a box with no height it is half a spacing above the box.
     """
     low = np.asarray(minimum, dtype=np.float64).reshape(3)
     high = np.asarray(maximum, dtype=np.float64).reshape(3)
@@ -77,16 +79,18 @@ def grid_layout(minimum: Sequence[float], maximum: Sequence[float], spacing: flo
 
 
 def bias_for(spacing: float) -> float:
-    """The distance in metres a receiver is moved along its normal before a lookup in a grid of probes ``spacing`` apart.
+    """The distance in metres a receiver is moved along its normal before a lookup in a grid of probes ``spacing``
+    apart.
 
-    :data:`~OpenGLContext.passes.probegrid.DEFAULT_BIAS` at :data:`SPACING`, and the same share of the spacing at any other: a
-    receiver near a wall, against probes spread farther apart, is otherwise lit by the probes behind the wall.
+    :data:`~OpenGLContext.passes.probegrid.DEFAULT_BIAS` at :data:`SPACING`, and the same share of the spacing at any
+    other: a receiver near a wall, against probes spread farther apart, is otherwise lit by the probes behind the wall.
     """
     return probegrid.DEFAULT_BIAS * max(float(spacing), SPACING) / SPACING
 
 
 class SceneGrid:
-    """The grid the pass holds for a scene: the same node while the scene keeps its box, so its probes keep their light."""
+    """The grid the pass holds for a scene: the same node while the scene keeps its box, so its probes keep their light.
+    """
 
     def __init__(self) -> None:
         self._box: Optional[np.ndarray] = None
@@ -98,7 +102,9 @@ class SceneGrid:
         return self._node
 
     def grid_for(self, box: Optional[Box]) -> Optional[LightProbeGrid]:
-        """The grid over ``box``, ``(minimum, maximum)`` in world metres, or None where there is no box or no room in it."""
+        """The grid over ``box``, ``(minimum, maximum)`` in world metres, or None where there is no box or no room in
+        it.
+        """
         if box is None:
             self._box = self._node = None
             return None

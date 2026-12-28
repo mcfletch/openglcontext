@@ -1,12 +1,12 @@
 """Runs of opaque draws made with one multi-draw call, each shape reading its matrices from a record
 
-A frame's opaque shapes are mostly meshes that no other shape repeats, each with a modelview of its own, so
-a draw for each costs a vertex array bind, three uniform writes and a call. Meshes that never change live in
-a pool (:mod:`OpenGLContext.scenegraph.meshpool`) behind one vertex array. A *run* is neighbouring shapes
-that the lit program is set up for in the same way (the uniforms of one :class:`~OpenGLContext.passes.shapedraw.DrawState`,
-the maps on their units, the page of the material pool, the cull state and the pool); the whole run is drawn
-with ``glMultiDrawElementsBaseVertex``, and the vertex shader finds each draw's matrices and material in a
-record, by ``gl_DrawID``, in a texel buffer (:class:`DrawRecordBuffer`) written once for the frame.
+A frame's opaque shapes are mostly meshes that no other shape repeats, each with a modelview of its own, so a draw for
+each costs a vertex array bind, three uniform writes and a call. Meshes that never change live in a pool
+(:mod:`OpenGLContext.scenegraph.meshpool`) behind one vertex array. A *run* is neighbouring shapes that the lit program
+is set up for in the same way (the uniforms of one :class:`~OpenGLContext.passes.shapedraw.DrawState`, the maps on their
+units, the page of the material pool, the cull state and the pool); the whole run is drawn with
+``glMultiDrawElementsBaseVertex``, and the vertex shader finds each draw's matrices and material in a record, by
+``gl_DrawID``, in a texel buffer (:class:`DrawRecordBuffer`) written once for the frame.
 
 This module holds what has no GL: which rows form a run (:func:`form_runs`), the arguments of the call
 (:func:`run_arguments`) and the records (:func:`pack_draw_records`); and the buffer the records are read from.
@@ -33,7 +33,8 @@ log = logging.getLogger(__name__)
 #: The texture unit the vertex shader reads the records from: above the instance motion buffer's and the listed lights'.
 DRAW_RECORD_UNIT = 42
 
-#: RGBA32F texels in one record: the modelview, the modelview a frame ago, and the material's index in the first component of the last.
+#: RGBA32F texels in one record: the modelview, the modelview a frame ago, and the material's index in the first
+#: component of the last.
 RECORD_TEXELS = 9
 
 #: Floats in a record, and bytes.
@@ -51,7 +52,9 @@ DRAW_PARAMETERS = 'GL_ARB_shader_draw_parameters'
 
 
 def draw_runs_supported() -> bool:
-    """Whether this driver can draw runs: ``gl_DrawID`` in the vertex shader, base vertices in a multi-draw, and a texture unit for the records"""
+    """Whether this driver can draw runs: ``gl_DrawID`` in the vertex shader, base vertices in a multi-draw, and a
+    texture unit for the records
+    """
     caps = RenderCapabilities.detect()
     combined = caps.limit('max_combined_texture_units')
     return bool(caps.has_extension(DRAW_PARAMETERS) and caps.has('multi_draw') and caps.has('base_vertex')
@@ -86,7 +89,8 @@ def make_run_key(row: Any) -> Optional[Hashable]:
     return (id(row.state), binds, id(row.variant), id(slot.pool), bool(piece.solid), bool(row.negative), id(row.page))
 
 
-def run_keys(rows: Sequence[Any], key_of: Callable[[Any], Optional[Hashable]] = run_key, apart: Optional[Sequence[Hashable]] = None,
+def run_keys(rows: Sequence[Any], key_of: Callable[[Any], Optional[Hashable]] = run_key,
+             apart: Optional[Sequence[Hashable]] = None,
              allowed: Optional[Sequence[bool]] = None) -> list[Optional[Hashable]]:
     """What each of ``rows`` must share with its neighbours to be drawn in one run; None for a row drawn alone
 
@@ -103,7 +107,9 @@ def run_keys(rows: Sequence[Any], key_of: Callable[[Any], Optional[Hashable]] = 
 
 
 def runs_of(keys: Sequence[Optional[Hashable]], most: int = MOST_DRAWS) -> list[tuple[int, int]]:
-    """The ``(start, stop)`` of each run of two or more neighbouring ``keys`` that are equal and not None, cut at ``most`` draws"""
+    """The ``(start, stop)`` of each run of two or more neighbouring ``keys`` that are equal and not None, cut at
+    ``most`` draws
+    """
     runs: list[tuple[int, int]] = []
     start: Optional[int] = None
     held: Any = None
@@ -120,7 +126,8 @@ def runs_of(keys: Sequence[Optional[Hashable]], most: int = MOST_DRAWS) -> list[
     return runs
 
 
-def form_runs(rows: Sequence[Any], key_of: Callable[[Any], Optional[Hashable]] = run_key, apart: Optional[Sequence[Hashable]] = None,
+def form_runs(rows: Sequence[Any], key_of: Callable[[Any], Optional[Hashable]] = run_key,
+              apart: Optional[Sequence[Hashable]] = None,
               allowed: Optional[Sequence[bool]] = None, most: int = MOST_DRAWS) -> list[tuple[int, int]]:
     """The ``(start, stop)`` of each run of two or more neighbouring ``rows`` that ``key_of`` gives one key
 
@@ -131,8 +138,10 @@ def form_runs(rows: Sequence[Any], key_of: Callable[[Any], Optional[Hashable]] =
 
 
 def slot_arguments(slots: Sequence[Any]) -> tuple[list[int], list[int], list[int]]:
-    """The index counts, first indices and base vertices of the multi-draw of ``slots``, each a mesh's place in one pool"""
-    return ([slot.index_count for slot in slots], [slot.first_index for slot in slots], [slot.base_vertex for slot in slots])
+    """The index counts, first indices and base vertices of the multi-draw of ``slots``, each a mesh's place in one pool
+    """
+    return ([slot.index_count for slot in slots], [slot.first_index for slot in slots],
+            [slot.base_vertex for slot in slots])
 
 
 def run_arguments(rows: Sequence[Any]) -> tuple[list[int], list[int], list[int]]:
@@ -141,7 +150,8 @@ def run_arguments(rows: Sequence[Any]) -> tuple[list[int], list[int], list[int]]
 
 
 def pack_draw_records(modelview: np.ndarray, previous: Optional[np.ndarray], materials: Sequence[int]) -> np.ndarray:
-    """One record for each of ``n`` draws: the ``(n, 4, 4)`` modelviews, those a frame ago (the same where None) and the materials' indices
+    """One record for each of ``n`` draws: the ``(n, 4, 4)`` modelviews, those a frame ago (the same where None) and the
+    materials' indices
 
     ``(n, RECORD_FLOATS)`` float32. The matrices are as the lit program's uniforms take them, row by row.
     """
@@ -149,7 +159,9 @@ def pack_draw_records(modelview: np.ndarray, previous: Optional[np.ndarray], mat
     packed = np.zeros((count, RECORD_FLOATS), dtype=np.float32)
     if count:
         packed[:, 0:16] = np.asarray(modelview, dtype=np.float32).reshape(count, 16)
-        packed[:, 16:32] = packed[:, 0:16] if previous is None else np.asarray(previous, dtype=np.float32).reshape(count, 16)
+        packed[:, 16:32] = (
+            packed[:, 0:16] if previous is None else np.asarray(previous, dtype=np.float32).reshape(count, 16)
+        )
         indices = np.asarray(materials, dtype=np.int64)
         if indices.min() < 0 or indices.max() >= _EXACT:
             raise ValueError('a material index outside 0..%d cannot be carried in a record' % (_EXACT - 1))
@@ -165,7 +177,11 @@ class DrawRecordBuffer:
     """
 
     def __init__(self, limit_texels: Optional[int] = None) -> None:
-        texels = limit_texels if limit_texels is not None else RenderCapabilities.detect().limit('max_texture_buffer_size', 65536)
+        texels = (
+            limit_texels
+            if limit_texels is not None
+            else RenderCapabilities.detect().limit('max_texture_buffer_size', 65536)
+        )
         #: The most records the buffer holds: what the driver lets a texel buffer address.
         self.limit = max(int(texels or 65536) // RECORD_TEXELS, 1)
         self.capacity = min(1024, self.limit)
@@ -180,8 +196,9 @@ class DrawRecordBuffer:
     def append(self, frame: Any, records: np.ndarray) -> Optional[int]:
         """Put ``records`` after those of ``frame`` so far and answer the place of the first; None where they do not fit
 
-        The first call of a frame goes to new storage, so a draw of the frame before that has not finished keeps what it reads.
-        Storage that is full is replaced the same way: the draws already made read the storage they were made against.
+        The first call of a frame goes to new storage, so a draw of the frame before that has not finished keeps what it
+        reads. Storage that is full is replaced the same way: the draws already made read the storage they were made
+        against.
         """
         count = len(records)
         if count > self.limit:

@@ -29,7 +29,8 @@ from typing import Any, NamedTuple, Optional
 import numpy as np
 from numpy.typing import ArrayLike
 
-__all__ = ['FACE_TABLE', 'KEPT', 'LARGEST', 'PROBES', 'ProbeLookup', 'box_direction', 'cube_lookup', 'decode', 'encode', 'equirect', 'image_for',
+__all__ = ['FACE_TABLE', 'KEPT', 'LARGEST', 'PROBES', 'ProbeLookup', 'box_direction', 'cube_lookup', 'decode', 'encode',
+           'equirect', 'image_for',
            'is_probed', 'lookup_for', 'register']
 
 #: The largest face a probe may have, texels on a side: what a file may claim before anything is allocated for it.
@@ -44,7 +45,9 @@ _LOCK = threading.Lock()
 
 
 def encode(faces: np.ndarray) -> bytes:
-    """``faces``, an ``(6, N, N, 3)`` array of linear radiance, as a Radiance file: the six faces side by side, an ``N`` by ``6 N`` picture"""
+    """``faces``, an ``(6, N, N, 3)`` array of linear radiance, as a Radiance file: the six faces side by side, an ``N``
+    by ``6 N`` picture
+    """
     from OpenGLContext.loaders import hdr
     array = np.asarray(faces, dtype=np.float32)
     if array.ndim != 4 or array.shape[0] != 6 or array.shape[1] != array.shape[2] or array.shape[3] != 3:
@@ -53,7 +56,9 @@ def encode(faces: np.ndarray) -> bytes:
 
 
 def decode(data: bytes) -> np.ndarray:
-    """The ``(6, N, N, 3)`` float32 faces a probe file holds. Raises ``ValueError`` for one that is not six squares or is larger than :data:`LARGEST`"""
+    """The ``(6, N, N, 3)`` float32 faces a probe file holds. Raises ``ValueError`` for one that is not six squares or
+    is larger than :data:`LARGEST`
+    """
     from OpenGLContext.loaders import hdr
     strip = hdr.load_hdr_bytes(data)
     height, width = strip.shape[:2]
@@ -65,7 +70,8 @@ def decode(data: bytes) -> np.ndarray:
 
 
 def register(faces: np.ndarray) -> str:
-    """Keep the picture of ``faces`` for the render thread, and answer the key that finds it; the same faces give the same key
+    """Keep the picture of ``faces`` for the render thread, and answer the key that finds it; the same faces give the
+    same key
 
     The picture is made here (:func:`equirect`), on the thread that decoded the faces, so the render
     thread has only to upload it.
@@ -123,7 +129,8 @@ def cube_lookup(faces: np.ndarray, direction: ArrayLike) -> np.ndarray:
 
 
 def equirect(faces: np.ndarray, width: Optional[int] = None) -> np.ndarray:
-    """``faces``, ``(6, N, N, 3)``, as a latitude-longitude picture of ``(width // 2, width, 3)`` half floats; ``width`` is 4 N unless given
+    """``faces``, ``(6, N, N, 3)``, as a latitude-longitude picture of ``(width // 2, width, 3)`` half floats; ``width``
+    is 4 N unless given
 
     Row 0 is straight up (+Y) and column 0 is the direction ``atan2(z, x)`` of -pi, so the texel at
     ``(row, column)`` looks along ``(sin t cos p, cos t, sin t sin p)`` for ``t`` and ``p`` the colatitude and
@@ -155,7 +162,8 @@ def equirect(faces: np.ndarray, width: Optional[int] = None) -> np.ndarray:
 
 
 def box_direction(point: ArrayLike, direction: ArrayLike, centre: ArrayLike, extent: ArrayLike) -> np.ndarray:
-    """Where to read a probe taken at ``centre``, for the ray from ``point`` along ``direction``: from the centre to where the ray leaves the box
+    """Where to read a probe taken at ``centre``, for the ray from ``point`` along ``direction``: from the centre to
+    where the ray leaves the box
 
     The box is ``centre`` plus or minus ``extent`` (half its size, per axis). A point outside it, or an
     extent that is not all positive, has no box to project on and the direction comes back as it was.
@@ -175,7 +183,9 @@ def box_direction(point: ArrayLike, direction: ArrayLike, centre: ArrayLike, ext
 
 
 class ProbeLookup(NamedTuple):
-    """What one mirror draw reads its probe through, in the world: the key of its faces, the point they were taken from, half the box about it, and the share of the light the mirror reflects"""
+    """What one mirror draw reads its probe through, in the world: the key of its faces, the point they were taken from,
+    half the box about it, and the share of the light the mirror reflects
+    """
 
     key: str
     centre: tuple[float, float, float]
@@ -184,7 +194,8 @@ class ProbeLookup(NamedTuple):
 
 
 def lookup_for(record: Any, reflector: Any) -> Optional[ProbeLookup]:
-    """The probe a draw record's mirror reads, placed in the world by the record's matrix, or None for a reflector with no probe
+    """The probe a draw record's mirror reads, placed in the world by the record's matrix, or None for a reflector with
+    no probe
 
     A draw record's matrix takes its geometry's coordinates to the world, a point as a row vector;
     the box goes with it as the box that holds the placed one.
@@ -204,6 +215,8 @@ def lookup_for(record: Any, reflector: Any) -> Optional[ProbeLookup]:
 
 
 def is_probed(reflector: Any) -> bool:
-    """Whether ``reflector`` reflects its probe: it names one that is loaded, and it does not replace its surface's shading, which a probe does not do"""
+    """Whether ``reflector`` reflects its probe: it names one that is loaded, and it does not replace its surface's
+    shading, which a probe does not do
+    """
     key = getattr(reflector, 'probe', '')
     return bool(key) and not reflector.replace and image_for(key) is not None

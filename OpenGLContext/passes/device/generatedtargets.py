@@ -1,11 +1,13 @@
-"""GeneratedCubeMapTexture and RenderedTexture on a render device: the scene drawn into a cube or a picture on the device.
+"""GeneratedCubeMapTexture and RenderedTexture on a render device: the scene drawn into a cube or a picture on the
+device.
 
 :mod:`OpenGLContext.passes.generatedtextures` describes the textures for GL.  A ``GeneratedCubeMapTexture`` is the scene
-drawn into the six faces of a cube from the local origin of the shape wearing it; a ``RenderedTexture`` the scene, or its own
-``scene``, drawn into a picture from its ``viewpoint`` or the camera's.  A shape that wears one asks for it each frame it is
-drawn (:class:`~OpenGLContext.passes.generatedtextures.GeneratedSchedule`), and the frame after draws it before anything
-else, leaving out the shapes that wear it.  The pass plans each drawing as the plan of a part
-(:mod:`~OpenGLContext.passes.device.frameparts`) through a :class:`FixedCamera` and encodes it into the targets made here.
+drawn into the six faces of a cube from the local origin of the shape wearing it; a ``RenderedTexture`` the scene, or
+its own ``scene``, drawn into a picture from its ``viewpoint`` or the camera's.  A shape that wears one asks for it each
+frame it is drawn (:class:`~OpenGLContext.passes.generatedtextures.GeneratedSchedule`), and the frame after draws it
+before anything else, leaving out the shapes that wear it.  The pass plans each drawing as the plan of a part
+(:mod:`~OpenGLContext.passes.device.frameparts`) through a :class:`FixedCamera` and encodes it into the targets made
+here.
 """
 from __future__ import annotations
 
@@ -36,7 +38,9 @@ DEPTH_PICTURE_FORMAT = TextureFormat.RGBA16_FLOAT
 
 
 class FixedCamera:
-    """A camera that is a pair of matrices: ``view`` (world to eye) and ``projection``, both row-vector as the engine keeps them."""
+    """A camera that is a pair of matrices: ``view`` (world to eye) and ``projection``, both row-vector as the engine
+    keeps them.
+    """
 
     def __init__(self, view: Any, projection: Any) -> None:
         self.view = np.asarray(view, dtype=np.float64)
@@ -54,14 +58,16 @@ class FixedCamera:
 class CubeTarget:
     """The cube a ``GeneratedCubeMapTexture`` is drawn into, a face at a time, and the depth buffer they share.
 
-    The cube has a mip chain down to one texel, made after the six faces are drawn (:meth:`record`): each level of a face
-    is the bilinear read of the one above it, as ``glGenerateMipmap`` makes the GL cube's.
+    The cube has a mip chain down to one texel, made after the six faces are drawn (:meth:`record`): each level of a
+    face is the bilinear read of the one above it, as ``glGenerateMipmap`` makes the GL cube's.
     """
 
     #: The level above, as the layers of a 2D array, and the sampler that reads it.
-    GROUP = (BindingLayout(0, BindingKind.TEXTURE_ARRAY, ShaderStages.FRAGMENT), BindingLayout(1, BindingKind.SAMPLER, ShaderStages.FRAGMENT))
+    GROUP = (BindingLayout(0, BindingKind.TEXTURE_ARRAY, ShaderStages.FRAGMENT),
+             BindingLayout(1, BindingKind.SAMPLER, ShaderStages.FRAGMENT))
 
-    def __init__(self, device: Device, size: int, depth_format: TextureFormat, color_format: TextureFormat = TextureFormat.RGBA8_UNORM) -> None:
+    def __init__(self, device: Device, size: int, depth_format: TextureFormat,
+                 color_format: TextureFormat = TextureFormat.RGBA8_UNORM) -> None:
         self.size = size
         self.device = device
         self.color = device.create_texture(size, size, color_format, _USAGE, layers=6, cube=True,
@@ -84,7 +90,8 @@ class CubeTarget:
             return
         if self._pipeline is None:
             self._pipeline = self.device.create_pipeline(pipelines.description(
-                PipelineState(), program=slang.module_program(self.device, 'generated', vertex='face_vertex', fragment='face_downsample_fragment'),
+                PipelineState(), program=slang.module_program(self.device, 'generated', vertex='face_vertex',
+                                                              fragment='face_downsample_fragment'),
                 bind_groups=(self.GROUP,), color_format=self.color.format))
         for level in range(1, self.color.mip_levels):
             group = self._groups.get(level)
@@ -102,11 +109,12 @@ class PictureTarget:
     """The picture a ``RenderedTexture`` is drawn into, its depth buffer, and the mip-mapped copy that is read.
 
     The copy is made after the drawing, level 0 from the picture and each level the bilinear read of the one above it
-    (:class:`~OpenGLContext.passes.device.glassdraws.Backdrop`).  With ``depth_map`` the texture that is read is the depth buffer as a
-    grey picture (near is dark, far is white) with no mip levels, which is what GL's depth texture is.
+    (:class:`~OpenGLContext.passes.device.glassdraws.Backdrop`).  With ``depth_map`` the texture that is read is the
+    depth buffer as a grey picture (near is dark, far is white) with no mip levels, which is what GL's depth texture is.
     """
 
-    def __init__(self, device: Device, width: int, height: int, depth_format: TextureFormat, color_format: TextureFormat = TextureFormat.RGBA8_UNORM) -> None:
+    def __init__(self, device: Device, width: int, height: int, depth_format: TextureFormat,
+                 color_format: TextureFormat = TextureFormat.RGBA8_UNORM) -> None:
         self.size = (width, height)
         self.device = device
         self.color = device.create_texture(width, height, color_format, _USAGE)
@@ -114,7 +122,8 @@ class PictureTarget:
         self.copy = glassdraws.Backdrop(device, width, height)
         #: Whether the picture that is read is the depth's, which the node's ``depthMap`` says.
         self.depth_map = False
-        #: Whether the picture has been drawn, so that its depth buffer holds a drawing's depth, and whether the grey picture is made from it.
+        #: Whether the picture has been drawn, so that its depth buffer holds a drawing's depth, and whether the grey
+        #: picture is made from it.
         self.drawn = False
         self._grey_made = False
         self._grey: Optional[Texture] = None
@@ -140,31 +149,37 @@ class PictureTarget:
         return self.grey() if self.depth_map else self.copy.texture
 
     def record(self, frame: Frame) -> None:
-        """Make the readable copy and its levels from the picture, and the depth's picture where it is read, after the picture has been drawn."""
+        """Make the readable copy and its levels from the picture, and the depth's picture where it is read, after the
+        picture has been drawn.
+        """
         self.copy.record(frame, self.color)
         self.drawn = True
         self._grey_made = False
         self.refresh(frame)
 
     def refresh(self, frame: Frame) -> None:
-        """Make the depth's grey picture from the depth buffer, where the picture is read as the depth and the picture has not got it.
+        """Make the depth's grey picture from the depth buffer, where the picture is read as the depth and the picture
+        has not got it.
 
-        A picture that is not drawn again (``update`` of ``NONE``) keeps its depth buffer, so a ``depthMap`` set after its last drawing is
-        read as the depth that drawing made.
+        A picture that is not drawn again (``update`` of ``NONE``) keeps its depth buffer, so a ``depthMap`` set after
+        its last drawing is read as the depth that drawing made.
         """
         if not self.depth_map or not self.drawn or self._grey_made:
             return
         self._grey_made = True
         if not self.device.depth_texel_reads:
             # The depth cannot be read texel by texel here, so the picture is all far.
-            log.warning('%s cannot read a depth texture: a RenderedTexture with depthMap reads as all far', self.device.description)
+            log.warning('%s cannot read a depth texture: a RenderedTexture with depthMap reads as all far',
+                        self.device.description)
             with frame.render_pass(self.grey(), None, clear=(1.0, 1.0, 1.0, 1.0)):
                 pass
             return
         if self._pipeline is None:
             self._pipeline = self.device.create_pipeline(pipelines.description(
-                PipelineState(), program=slang.module_program(self.device, 'generated', vertex='screen_vertex', fragment='depth_fragment'),
-                bind_groups=((BindingLayout(2, BindingKind.DEPTH_TEXTURE, ShaderStages.FRAGMENT),),), color_format=DEPTH_PICTURE_FORMAT))
+                PipelineState(), program=slang.module_program(self.device, 'generated', vertex='screen_vertex',
+                                                              fragment='depth_fragment'),
+                bind_groups=((BindingLayout(2, BindingKind.DEPTH_TEXTURE, ShaderStages.FRAGMENT),),),
+                color_format=DEPTH_PICTURE_FORMAT))
             self._group = self.device.create_bind_group(self._pipeline, 0, [TextureBinding(2, self.depth)])
         with frame.render_pass(self.grey(), None) as encoder:
             encoder.set_pipeline(self._pipeline)
@@ -180,7 +195,9 @@ def wears(shape: Any, texture: Any) -> bool:
 
 
 class CaptureCamera(NamedTuple):
-    """One drawing of a generated texture: its camera, the size of its target and which face of a cube it fills (None for a picture)."""
+    """One drawing of a generated texture: its camera, the size of its target and which face of a cube it fills (None
+    for a picture).
+    """
 
     camera: FixedCamera
     size: tuple[int, int]
@@ -188,7 +205,9 @@ class CaptureCamera(NamedTuple):
 
 
 def depth_range(platform: Any) -> tuple[float, float]:
-    """The near and far planes a generated texture is drawn with: the camera's, held to a near of 0.05 and a far of twice the near."""
+    """The near and far planes a generated texture is drawn with: the camera's, held to a near of 0.05 and a far of
+    twice the near.
+    """
     try:
         _fovy, _aspect, near, far = platform.frustum
         return max(float(near), 0.05), max(float(far), float(near) * 2.0)
@@ -202,8 +221,8 @@ def capture_cameras(node: Any, paths: list[Any], platform: Any, viewpoint_matrix
     ``paths`` are the paths of the shapes that wear it, the first of which is where a cube is drawn from.  A picture is
     drawn from ``viewpoint_matrix``, the camera of the node's ``viewpoint`` as a
     :class:`~OpenGLContext.multiview.viewpoints.SceneCamera`, or where that is None through ``platform``.  Each drawing
-    is made with the first row of its target at the bottom of the picture (``Part.clip`` of ``flipped``), as GL's targets
-    are, so that the texture is read as the GL one is.
+    is made with the first row of its target at the bottom of the picture (``Part.clip`` of ``flipped``), as GL's
+    targets are, so that the texture is read as the GL one is.
     """
     from OpenGLContext.passes.generatedtextures import capture_centre  # noqa: PLC0415 the GL module reads GL's names
     from vrml.x3d import nodes as x3d  # noqa: PLC0415 kept with its use

@@ -1,12 +1,11 @@
 """Picking on a render device: the id and depth targets, and the pointer's texels read from them.
 
-A frame with pointer events draws its pickable surfaces once more into two targets, an ``r32uint``
-target holding the id of the surface at each pixel and an ``r32float`` target holding its window
-depth, with the nearest surface winning, as it does in the GL pass's selection buffer
-(:mod:`OpenGLContext.passes.selectionbuffers`), by a depth buffer of its own.  The depth is a colour
-target because a depth texture can be copied only whole.  An id is a place in the frame's table of
-paths, from 1, and 0 is nothing.  The shader's side is ``fragment_pick`` of ``shaders/slang/pbr_lit.slang`` and the pass's is
-:meth:`~OpenGLContext.passes.device.pickstage.DevicePicks.queue_picks`.
+A frame with pointer events draws its pickable surfaces once more into two targets, an ``r32uint`` target holding the id
+of the surface at each pixel and an ``r32float`` target holding its window depth, with the nearest surface winning, as
+it does in the GL pass's selection buffer (:mod:`OpenGLContext.passes.selectionbuffers`), by a depth buffer of its own.
+ The depth is a colour target because a depth texture can be copied only whole.  An id is a place in the frame's table
+of paths, from 1, and 0 is nothing.  The shader's side is ``fragment_pick`` of ``shaders/slang/pbr_lit.slang`` and the
+pass's is :meth:`~OpenGLContext.passes.device.pickstage.DevicePicks.queue_picks`.
 
 The texel under each pointer event is copied into a staging buffer by the frame that drew the targets
 (:meth:`Targets.copy_out`) and read on a frame that follows, once the GPU has finished: a frame with a
@@ -21,7 +20,8 @@ from typing import Any, NamedTuple, Optional
 
 from OpenGLContext.render.device import Device, Frame, Readback, TextureFormat, TextureUsage
 
-__all__ = ['DEPTH_FORMAT', 'ID_FORMAT', 'NOTHING', 'Pick', 'PickRead', 'Targets', 'Z_FORMAT', 'pick_point', 'resolve', 'row_of']
+__all__ = ['DEPTH_FORMAT', 'ID_FORMAT', 'NOTHING', 'Pick', 'PickRead', 'Targets', 'Z_FORMAT', 'pick_point', 'resolve',
+           'row_of']
 
 ID_FORMAT = TextureFormat.R32_UINT
 #: The window depth of each pixel's surface, and the depth buffer that chooses the nearest.

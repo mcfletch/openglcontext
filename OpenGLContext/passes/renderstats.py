@@ -71,7 +71,8 @@ class RenderStats:
         #: The rung of the quality ladder the frame was drawn on (:data:`~OpenGLContext.passes.qualityladder.RUNGS`);
         #: None where the ladder is not running.
         self.qualityRung: Optional[str] = None
-        #: The fraction of the window's width and height the frame is drawn at: below 1 where ``taau`` draws it smaller and resolves it up.
+        #: The fraction of the window's width and height the frame is drawn at: below 1 where ``taau`` draws it smaller
+        #: and resolves it up.
         self.renderScale = 1.0
 
     def __repr__(self) -> str:

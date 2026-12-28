@@ -142,7 +142,9 @@ class ListedLights:
             self._buffer.write(texels)
 
     def _upload_rows(self, texels: np.ndarray, rows: np.ndarray) -> None:
-        """Write the records of `rows` to the buffer: a write for each run of neighbouring rows, one for all where there are many runs"""
+        """Write the records of `rows` to the buffer: a write for each run of neighbouring rows, one for all where there
+        are many runs
+        """
         assert self._buffer is not None  # a buffer was made with the texels these rows are of
         runs = np.split(rows, np.flatnonzero(np.diff(rows) > 1) + 1)
         if len(runs) > _MOST_WRITES:
@@ -373,7 +375,9 @@ class ClusteredLightsMixin:
         eligible = lightset.shading
         mapped = [binding.get('path') for binding in getattr(host, 'shadowBindings', ())]
         planner = getattr(self, 'zonePlanner', None)
-        controlled = planner.controlledLights if planner is not None and planner.controlledLights else _NOTHING_CONTROLLED
+        controlled = (
+            planner.controlledLights if planner is not None and planner.controlledLights else _NOTHING_CONTROLLED
+        )
         settings = (limit, headlight, controlled)
         held = self._listing
         if (held is not None and held.holds_settings(settings) and held.holds_view(camera)

@@ -1,4 +1,5 @@
-"""Text on a render device: the atlas of drawn lines, the quads that show them, the solid font's triangles and the bitmap font's glyphs
+"""Text on a render device: the atlas of drawn lines, the quads that show them, the solid font's triangles and the
+bitmap font's glyphs
 
 The ``texture`` font draws a line of text with Pillow (:mod:`..scenegraph.text.pillowtext`)
 into an atlas of lines (:mod:`..scenegraph.text.snippetatlas`) and shows it as
@@ -8,10 +9,12 @@ the shape's material colours and lights it like any other textured shape.
 :func:`layout_quads` turns the placed lines into the quads' arrays, with no
 device.
 
-The ``solid`` font is the triangles of its glyphs (:meth:`~OpenGLContext.scenegraph.text.toolsfont.ToolsSolidFont.placed_vertices`),
-which :func:`solid_arrays` makes the arrays of a lit mesh from.  The ``bitmap`` font is white glyph quads at the pixel the text's origin
-projects to, with no depth test; :class:`BitmapText` makes them as the GL renderer does and records them as a draw of the frame, over the
-shader font's atlas as a device texture (:class:`~OpenGLContext.passes.device.overlayrenderer.DeviceFont`) with the overlay's program.
+The ``solid`` font is the triangles of its glyphs
+(:meth:`~OpenGLContext.scenegraph.text.toolsfont.ToolsSolidFont.placed_vertices`), which :func:`solid_arrays` makes the
+arrays of a lit mesh from.  The ``bitmap`` font is white glyph quads at the pixel the text's origin projects to, with no
+depth test; :class:`BitmapText` makes them as the GL renderer does and records them as a draw of the frame, over the
+shader font's atlas as a device texture (:class:`~OpenGLContext.passes.device.overlayrenderer.DeviceFont`) with the
+overlay's program.
 """
 from __future__ import annotations
 
@@ -31,12 +34,14 @@ from OpenGLContext.scenegraph import meshdata
 from OpenGLContext.scenegraph.text import pillowtext
 from OpenGLContext.scenegraph.text.snippetatlas import Placement, SnippetAtlas
 
-__all__ = ['KEPT_LAYOUTS', 'PAGE_SIZE', 'BitmapText', 'TextPages', 'anchor_of', 'bitmap_vertices', 'layout_quads', 'solid_arrays']
+__all__ = ['KEPT_LAYOUTS', 'PAGE_SIZE', 'BitmapText', 'TextPages', 'anchor_of', 'bitmap_vertices', 'layout_quads',
+           'solid_arrays']
 
 #: The texels along a side of an atlas page.
 PAGE_SIZE = 1024
 
-#: The bitmap font's bindings: the viewport of the part (a block of a ring, so a dynamic offset), the atlas and its sampler.
+#: The bitmap font's bindings: the viewport of the part (a block of a ring, so a dynamic offset), the atlas and its
+#: sampler.
 _GLYPH_GROUP = (
     BindingLayout(0, BindingKind.UNIFORM, ShaderStages.VERTEX, dynamic=True),
     BindingLayout(1, BindingKind.TEXTURE, ShaderStages.FRAGMENT),
@@ -134,17 +139,23 @@ class TextPages:
 
 
 def solid_arrays(rows: np.ndarray) -> Optional[meshdata.ComposedArrays]:
-    """The arrays of a mesh of the solid font's triangles: ``rows`` are a normal and a position each, ``(n, 6)``; None where there are none."""
+    """The arrays of a mesh of the solid font's triangles: ``rows`` are a normal and a position each, ``(n, 6)``; None
+    where there are none.
+    """
     if not len(rows):
         return None
     rows = np.ascontiguousarray(rows, np.float32)
-    return meshdata.arrays(np.ascontiguousarray(rows[:, 3:6]), np.ascontiguousarray(rows[:, 0:3]), indices=np.arange(len(rows), dtype=np.uint32))
+    return meshdata.arrays(np.ascontiguousarray(rows[:, 3:6]), np.ascontiguousarray(rows[:, 0:3]),
+                           indices=np.arange(len(rows), dtype=np.uint32))
 
 
-def anchor_of(model_view: np.ndarray, projection: np.ndarray, width: float, height: float) -> Optional[tuple[float, float]]:
-    """Where the origin of a node placed by ``model_view`` falls in a viewport ``width`` by ``height``, in pixels from its lower left.
+def anchor_of(model_view: np.ndarray, projection: np.ndarray, width: float,
+              height: float) -> Optional[tuple[float, float]]:
+    """Where the origin of a node placed by ``model_view`` falls in a viewport ``width`` by ``height``, in pixels from
+    its lower left.
 
-    None where the origin is behind the eye (:meth:`~OpenGLContext.scenegraph.text.shaderfont.ShaderBitmapFont.anchor`'s rule).
+    None where the origin is behind the eye (:meth:`~OpenGLContext.scenegraph.text.shaderfont.ShaderBitmapFont.anchor`'s
+    rule).
     """
     clip = np.array((0.0, 0.0, 0.0, 1.0)) @ np.asarray(model_view, 'd') @ np.asarray(projection, 'd')
     if clip[3] <= 1e-9:
@@ -153,10 +164,12 @@ def anchor_of(model_view: np.ndarray, projection: np.ndarray, width: float, heig
 
 
 def bitmap_vertices(font: Any, text: str, x: float, y: float) -> np.ndarray:
-    """The glyph quads of ``text`` from its first line's lower left at ``(x, y)`` pixels, as the overlay's vertices (two triangles a character).
+    """The glyph quads of ``text`` from its first line's lower left at ``(x, y)`` pixels, as the overlay's vertices (two
+    triangles a character).
 
-    ``font`` is a :class:`~OpenGLContext.passes.device.overlayrenderer.DeviceFont`.  A character outside the atlas is drawn as ``?``, a newline starts
-    the next line 1.2 cells lower, and a vertex is ``x, y, u, v`` and white with a glyph's coverage as its alpha (the mask).
+    ``font`` is a :class:`~OpenGLContext.passes.device.overlayrenderer.DeviceFont`.  A character outside the atlas is
+    drawn as ``?``, a newline starts the next line 1.2 cells lower, and a vertex is ``x, y, u, v`` and white with a
+    glyph's coverage as its alpha (the mask).
     """
     from OpenGLContext.ui.draw import STRIDE  # noqa: PLC0415 the overlay's vertex, kept with its use
 
@@ -177,10 +190,12 @@ def bitmap_vertices(font: Any, text: str, x: float, y: float) -> np.ndarray:
 
 
 class BitmapText:
-    """The bitmap font's text as draws of a frame: one font atlas for each cell size, the overlay's program and a vertex buffer the frame's texts share.
+    """The bitmap font's text as draws of a frame: one font atlas for each cell size, the overlay's program and a vertex
+    buffer the frame's texts share.
 
-    Each text's quads are staged in a :class:`~OpenGLContext.passes.device.nodedrawers.VertexRing`, and :meth:`draw` answers the :class:`~OpenGLContext.passes.device.nodedrawers.NodeDraw` that records them, depth test off and
-    alpha blended, in the part's viewport.
+    Each text's quads are staged in a :class:`~OpenGLContext.passes.device.nodedrawers.VertexRing`, and :meth:`draw`
+    answers the :class:`~OpenGLContext.passes.device.nodedrawers.NodeDraw` that records them, depth test off and alpha
+    blended, in the part's viewport.
     """
 
     def __init__(self, device: Device) -> None:
@@ -193,7 +208,9 @@ class BitmapText:
         self.vertices = nodedrawers.VertexRing(device)
 
     def font(self, height: int) -> Optional[Any]:
-        """The atlas font (a :class:`~OpenGLContext.passes.device.overlayrenderer.DeviceFont`) for cells ``height`` pixels tall, None where the atlas is not available."""
+        """The atlas font (a :class:`~OpenGLContext.passes.device.overlayrenderer.DeviceFont`) for cells ``height``
+        pixels tall, None where the atlas is not available.
+        """
         from OpenGLContext.passes.device.overlayrenderer import DeviceFont  # noqa: PLC0415 the overlay's font, kept with its use
 
         found = self.fonts.get(height)
@@ -215,7 +232,8 @@ class BitmapText:
             state = PipelineState(topology=PrimitiveTopology.TRIANGLE_LIST, blend=BLEND_ALPHA)
             found = self._pipelines[key] = self.device.create_pipeline(pipelines.description(
                 state, program=overlayrenderer.overlay_program(self.device),
-                vertex_layouts=(overlayrenderer.VERTEX_LAYOUT,), bind_groups=(_GLYPH_GROUP,), color_format=target.color_format,
+                vertex_layouts=(overlayrenderer.VERTEX_LAYOUT,), bind_groups=(_GLYPH_GROUP,),
+                color_format=target.color_format,
                 depth_format=target.depth_format))
         return found
 
@@ -226,12 +244,15 @@ class BitmapText:
             if len(self._groups) > 32:
                 self._groups.clear()
             found = self._groups[key] = self.device.create_bind_group(pipeline, 0, [
-                BufferBinding(0, self.ring.buffer, size=16), TextureBinding(1, picture), SamplerBinding(2, self._sampler)])
+                BufferBinding(0, self.ring.buffer, size=16), TextureBinding(1, picture),
+                SamplerBinding(2, self._sampler)])
         return found
 
     def draw(self, serial: int, font: Any, text: str, anchor: tuple[float, float], viewport: tuple[int, int],
              depth: float) -> Optional[nodedrawers.NodeDraw]:
-        """The draw of ``text`` with its first line's lower left at ``anchor`` pixels of a ``viewport``; None where there are no glyphs."""
+        """The draw of ``text`` with its first line's lower left at ``anchor`` pixels of a ``viewport``; None where
+        there are no glyphs.
+        """
         atlas = self.font(int(font.cell[1]))
         if atlas is None or not text:
             return None

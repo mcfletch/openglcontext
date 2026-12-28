@@ -98,7 +98,9 @@ def largest_scale(matrix: Any) -> float:
 
 
 def world_box(matrix: Any, bounds: Any) -> tuple[np.ndarray, np.ndarray]:
-    """The box in the world round an object's ``bounds`` placed by the row-vector ``matrix``; a vast one for an object with none."""
+    """The box in the world round an object's ``bounds`` placed by the row-vector ``matrix``; a vast one for an object
+    with none.
+    """
     try:
         points = bounds.getPoints() if bounds is not None else ()
     except UnboundedObject:  # an unbounded volume has no points to give
@@ -113,13 +115,15 @@ def world_box(matrix: Any, bounds: Any) -> tuple[np.ndarray, np.ndarray]:
     return placed.min(axis=0), placed.max(axis=0)
 
 
-def measure_objects(items: Sequence[tuple[Any, Any]]) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+def measure_objects(items: Sequence[tuple[Any, Any]]) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray,
+                                                               np.ndarray]:
     """The world boxes and bounding spheres of many ``(matrix, bounds)``.
 
-    Returns ``(lows, highs, scales, radii, centres)``: each object's world box as :func:`world_box` gives it, the largest scale of its
-    matrix, and the sphere about its origin that holds its bounds however it turns, whose radius is NaN for an object with no bounds.  The
-    sphere is centred on the origin rather than on the bounds, so telling whether the object has moved out of it takes the origin alone.
-    Bounds of eight corners, which are most, are measured together in one product.
+    Returns ``(lows, highs, scales, radii, centres)``: each object's world box as :func:`world_box` gives it, the
+    largest scale of its matrix, and the sphere about its origin that holds its bounds however it turns, whose radius is
+    NaN for an object with no bounds.  The sphere is centred on the origin rather than on the bounds, so telling whether
+    the object has moved out of it takes the origin alone. Bounds of eight corners, which are most, are measured
+    together in one product.
     """
     count = len(items)
     lows, highs = np.empty((count, 3)), np.empty((count, 3))
@@ -179,7 +183,8 @@ def _pack(stack: Sequence[tuple[PlacedZone, bool, float, float]],
         light[index] = (intensity, placed.blend, probe, 0.0)
         if probe >= 0 and placed.shape.kind in (zones.BOX, zones.SPHERE):
             volumes[index] = zones.shader_kind(placed.shape.kind)
-            captures[index, :3] = placed.to_world(getattr(placed.setting(ENVIRONMENT), 'captureCentre', (0.0, 0.0, 0.0)))[:3]
+            captures[index, :3] = placed.to_world(getattr(placed.setting(ENVIRONMENT), 'captureCentre',
+                                                          (0.0, 0.0, 0.0)))[:3]
         key.append((placed, inside, intensity, probe))
     return ZonePack(len(stack), kinds, to_local, shape, light, tuple(key), limited, volumes, captures)
 

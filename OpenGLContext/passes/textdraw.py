@@ -1,4 +1,5 @@
-"""A Text node drawn from a record: its layout kept until what it was made from changes, and its quads drawn from vertex arrays kept with it
+"""A Text node drawn from a record: its layout kept until what it was made from changes, and its quads drawn from vertex
+arrays kept with it
 
 The ``texture`` font draws a quad over each line's ink, one draw for each atlas page the lines are on
 (:mod:`OpenGLContext.scenegraph.text.pillowfont`). Laying the lines out, finding each in the atlas and
@@ -106,7 +107,9 @@ class TextDraw(selfdraw.OwnDraw):
             page.draw_call()
 
     def _pages(self, atlas: Any, font: Any, mode: Any, on_screen: float) -> list[Any]:
-        """The quads of each atlas page the lines are on, as they were laid out where the pixel em and the pages are those still held"""
+        """The quads of each atlas page the lines are on, as they were laid out where the pixel em and the pages are
+        those still held
+        """
         kept: Optional[list[Any]] = self.drawn
         em = 0.0
         if kept is not None and atlas.renew(self.lease):
@@ -125,7 +128,9 @@ class TextDraw(selfdraw.OwnDraw):
 
     @staticmethod
     def _vertex_array(page: Any, shader: Any, program: int, mode: Any) -> Any:
-        """The vertex array of ``page``'s quads, made with the first draw of it, and checked once for each program that draws it"""
+        """The vertex array of ``page``'s quads, made with the first draw of it, and checked once for each program that
+        draws it
+        """
         from OpenGLContext.scenegraph.geometryarrays import (  # noqa: PLC0415 imports GL state helpers
             GeometryArrays, bind_geometry, report_missing_inputs,
         )
@@ -144,7 +149,8 @@ class TextDraw(selfdraw.OwnDraw):
 
 
 def text_draw(geometry: Any, shape: Any, mode: Any, draw: Any) -> Optional[TextDraw]:
-    """The :class:`TextDraw` of ``shape``, whose geometry is the Text node ``geometry`` and whose record is ``draw``; None where the text is drawn through ``Text.render``
+    """The :class:`TextDraw` of ``shape``, whose geometry is the Text node ``geometry`` and whose record is ``draw``;
+    None where the text is drawn through ``Text.render``
 
     Those are a text of a font that is not the ``texture`` font, a screen-space text, and one the shape's
     record leaves to ``Shape.Render``.

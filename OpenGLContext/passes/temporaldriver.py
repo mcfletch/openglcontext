@@ -2,8 +2,8 @@
 
 The pass holds one :class:`TemporalDriver`. A frame goes through it in four steps:
 
-1. :meth:`~TemporalDriver.configure` reads ``quality.temporalAA``, ``quality.renderScale`` and ``quality.textureLodBias``
-   from the context definition.
+1. :meth:`~TemporalDriver.configure` reads ``quality.temporalAA``, ``quality.renderScale`` and
+   ``quality.textureLodBias`` from the context definition.
 2. :meth:`~TemporalDriver.begin_draw` is called with the views about to be drawn. It plans the frame
    and, where the frame can be resolved, makes :meth:`~TemporalDriver.jitter` move the projection each
    view is drawn with.
@@ -49,8 +49,9 @@ class TemporalDriver:
         self.target_milliseconds = TARGET_MILLISECONDS
         #: The render scale's controller while ``quality.adapt`` is on and the frame is ``taau``, else None.
         self.dynamic: Optional[DynamicResolution] = None
-        #: Whether the quality ladder runs and gives :attr:`dynamic` its readings, in place of the pass's own measurement.  The scale then
-        #: follows the frame time as the ladder's last step, unless ``quality.adapt`` was assigned or named by the shell.
+        #: Whether the quality ladder runs and gives :attr:`dynamic` its readings, in place of the pass's own
+        #: measurement.  The scale then follows the frame time as the ladder's last step, unless ``quality.adapt`` was
+        #: assigned or named by the shell.
         self.governed = False
         #: Makes the object that blends a frame into the history; the GL one unless a test gives another.
         self._make_resolve = make_resolve
@@ -72,9 +73,9 @@ class TemporalDriver:
     def configure(self, source: Any, read_back: Optional[bool] = None) -> None:
         """Read the options from the context definition ``source`` finds.
 
-        A pass whose ladder of settings is the quality ladder's own (the Vulkan pass) sets :attr:`governed` itself. Where ``read_back`` is given,
-        a ``taau`` frame is governed by ``quality.adapt`` as :meth:`govern_by_ladder` says, ``read_back`` being whether the frame is a capture or
-        a recording.
+        A pass whose ladder of settings is the quality ladder's own (the Vulkan pass) sets :attr:`governed` itself.
+        Where ``read_back`` is given, a ``taau`` frame is governed by ``quality.adapt`` as :meth:`govern_by_ladder`
+        says, ``read_back`` being whether the frame is a capture or a recording.
         """
         mode = renderoptions.option_choice(source, 'quality.temporalAA')
         if mode not in temporalaa.MODES:
@@ -84,7 +85,8 @@ class TemporalDriver:
         scale = min(1.0, max(temporalaa.MIN_SCALE, renderoptions.option_number(source, 'quality.renderScale')))
         if mode == 'taau' and self._follows_frame_time(source):
             if self.dynamic is None or self.dynamic.steps[-1] != scale:
-                self.dynamic = DynamicResolution(self.target_milliseconds, ceiling=scale, floor=min(scale, temporalaa.MIN_SCALE))
+                self.dynamic = DynamicResolution(self.target_milliseconds, ceiling=scale,
+                                                 floor=min(scale, temporalaa.MIN_SCALE))
             self.dynamic.target = self.target_milliseconds
             scale = self.dynamic.scale
         else:
@@ -93,10 +95,11 @@ class TemporalDriver:
         self.plan.lod_bias = renderoptions.option_number(source, 'quality.textureLodBias')
 
     def govern_by_ladder(self, source: Any, read_back: bool = False) -> None:
-        """Let ``quality.adapt`` of ``source`` move the render scale by the GPU's time, as it does where the pass has a ladder of settings too.
+        """Let ``quality.adapt`` of ``source`` move the render scale by the GPU's time, as it does where the pass has a
+        ladder of settings too.
 
-        A frame that is ``read_back`` (a capture, a recording) is drawn at the scale the definition names.  ``quality.target``, where
-        the application or the shell set it, is the time aimed at.
+        A frame that is ``read_back`` (a capture, a recording) is drawn at the scale the definition names.
+         ``quality.target``, where the application or the shell set it, is the time aimed at.
         """
         self.governed = renderoptions.option_choice(source, 'quality.adapt') in ('settings', 'ladder') and not read_back
         if self.governed:
@@ -106,7 +109,9 @@ class TemporalDriver:
                 self.target_milliseconds = TARGET_MILLISECONDS
 
     def _follows_frame_time(self, source: Any) -> bool:
-        """Whether the scale follows the GPU's time: ``quality.adapt`` is ``resolution``, or ``ladder`` and the ladder runs."""
+        """Whether the scale follows the GPU's time: ``quality.adapt`` is ``resolution``, or ``ladder`` and the ladder
+        runs.
+        """
         adapt = renderoptions.option_choice(source, 'quality.adapt')
         return adapt == 'resolution' or (adapt == 'ladder' and self.governed)
 
@@ -158,7 +163,9 @@ class TemporalDriver:
         fov = float(frustum[0]) if frustum else 0.0
         current = np.asarray(view.modelproj, dtype='d')
         previous = self._view_projection
-        moved = previous is None or previous.shape != current.shape or not bool((np.abs(previous - current) <= 1e-9).all())
+        moved = (
+            previous is None or previous.shape != current.shape or not bool((np.abs(previous - current) <= 1e-9).all())
+        )
         cuts = int(getattr(view.camera, 'cuts', 0))
         cut, self._cuts = cuts != self._cuts, cuts
         planned = self.plan.begin_frame(size, fov, 'one', self._scene_number(scene), cut=cut, moved=moved)

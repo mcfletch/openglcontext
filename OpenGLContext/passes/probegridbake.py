@@ -68,8 +68,8 @@ def capture_distance(grid: LightProbeGrid) -> float:
 
 @dataclass
 class ProbeGridBake:
-    """What a bake made: the probes' coefficients ``(count, 9, 3)`` and visibility tiles ``(count, 8, 8, 2)``, and ``buried``
-    ``(count,)``, the probes found inside a solid, which were not captured and hold nothing."""
+    """What a bake made: the probes' coefficients ``(count, 9, 3)`` and visibility tiles ``(count, 8, 8, 2)``, and
+    ``buried`` ``(count,)``, the probes found inside a solid, which were not captured and hold nothing."""
 
     coefficients: np.ndarray
     tiles: np.ndarray
@@ -83,15 +83,15 @@ def bake_probe_grid(context: Any, grid: LightProbeGrid, size: int = SIZE, bounce
                     progress: Optional[Callable[[int, int], None]] = None) -> ProbeGridBake:
     """Capture every probe of ``grid`` from ``context``'s scene and write the result into the node.
 
-    ``context`` is an open context (an offscreen one, usually) whose scene holds the world and the grid.
-    ``size`` is the width of a capture's faces. ``before_frame(point)`` is called before each frame with the
-    camera's position, for a world that streams in; ``frames_before`` frames are drawn at a probe before its
-    capture is asked for, and at the grid's middle before the probes are tested for burial. ``progress(done, total)`` is called after each probe of each bounce. The node's
-    data is cleared first, so the first bounce is lit by the environment and the scene's lights alone.
-    ``RuntimeError`` where the context drew no render pass that captures, or a capture was not drawn within
+    ``context`` is an open context (an offscreen one, usually) whose scene holds the world and the grid. ``size`` is the
+    width of a capture's faces. ``before_frame(point)`` is called before each frame with the camera's position, for a
+    world that streams in; ``frames_before`` frames are drawn at a probe before its capture is asked for, and at the
+    grid's middle before the probes are tested for burial. ``progress(done, total)`` is called after each probe of each
+    bounce. The node's data is cleared first, so the first bounce is lit by the environment and the scene's lights
+    alone. ``RuntimeError`` where the context drew no render pass that captures, or a capture was not drawn within
     ``frames_per_probe`` frames. The grid keeps the last bounce's data and its visibility. A probe inside a solid
-    (:func:`buried_in`) is not captured: its light and its visibility record are nought, and the probes around it
-    light what it would have.
+    (:func:`buried_in`) is not captured: its light and its visibility record are nought, and the probes around it light
+    what it would have.
     """
     from OpenGLContext.passes import probegridpass, renderpass
     renderpass.require_gl(context)
@@ -126,10 +126,11 @@ def bake_probe_grid(context: Any, grid: LightProbeGrid, size: int = SIZE, bounce
 
 
 def buried_in(root: Any, positions: np.ndarray, reach: float) -> np.ndarray:
-    """Which of the probes at ``positions`` stand inside a solid of the scene under ``root`` (:func:`probegrid.buried_probes`).
+    """Which of the probes at ``positions`` stand inside a solid of the scene under ``root``
+    (:func:`probegrid.buried_probes`).
 
-    Where more than half of them would, the grid is in a room whose normals point out of it: a surface drawn from both sides
-    (a geometry that is not ``solid``) then buries no probe.
+    Where more than half of them would, the grid is in a room whose normals point out of it: a surface drawn from both
+    sides (a geometry that is not ``solid``) then buries no probe.
     """
     from OpenGLContext.passes import lightmapcapture
     shapes = lightmapcapture.scene_shapes(root)
@@ -160,7 +161,9 @@ def _approach(context: Any, point: Point, frames: int, before_frame: Optional[Ca
 
 def _capture(context: Any, flat: Any, point: Point, size: int, cap: float, frames_before: int,
              frames_per_probe: int, before_frame: Optional[Callable[[Point], None]]) -> tuple[np.ndarray, np.ndarray]:
-    """Draw the scene into a cube at ``point``: the radiance faces and the distance faces, each ``(6, size, size)`` deep."""
+    """Draw the scene into a cube at ``point``: the radiance faces and the distance faces, each ``(6, size, size)``
+    deep.
+    """
     _approach(context, point, frames_before, before_frame)
     request = flat.zoneStage.requestMirrorProbe(point, size, depth=True)
     for _ in range(max(1, int(frames_per_probe))):
@@ -175,12 +178,13 @@ def _capture(context: Any, flat: Any, point: Point, size: int, cap: float, frame
     return request.faces, distances
 
 
-#: The sweeps over a grid after which its light has settled: the first capture of a probe sees the light the surfaces about it give
-#: with no bounce from the grid, and each sweep after it adds one bounce more.
+#: The sweeps over a grid after which its light has settled: the first capture of a probe sees the light the surfaces
+#: about it give with no bounce from the grid, and each sweep after it adds one bounce more.
 SETTLE_SWEEPS = 3
 
-#: The most sweeps a grid is asked to go on for while its probes still move between sweeps, and what moving is: a probe has moved where a coefficient
-#: of its light differs from its last capture's by more than :data:`MOVED_ABSOLUTE` in linear radiance and :data:`MOVED_RELATIVE` of the larger of the two.
+#: The most sweeps a grid is asked to go on for while its probes still move between sweeps, and what moving is: a probe
+#: has moved where a coefficient of its light differs from its last capture's by more than :data:`MOVED_ABSOLUTE` in
+#: linear radiance and :data:`MOVED_RELATIVE` of the larger of the two.
 MOST_SWEEPS = 8
 #: The share of a grid's probes that may still be moving between captures when it counts as settled.
 MOVING_ALLOWED = 0.02
@@ -192,9 +196,10 @@ MOVED_RELATIVE = 0.02
 REFRESH_FRAMES = 8
 
 
-#: The seconds of a frame that the captures of a grid the engine lays out itself (:mod:`~OpenGLContext.passes.scenegrid`) are meant to take:
-#: a frame asks for as many probes as this holds at what a capture has cost, and for one where one costs more.  A grid the scene
-#: declares is captured at the ``probesPerFrame`` the scene names.
+#: The seconds of a frame that the captures of a grid the engine lays out itself
+#: (:mod:`~OpenGLContext.passes.scenegrid`) are meant to take: a frame asks for as many probes as this holds at what a
+#: capture has cost, and for one where one costs more.  A grid the scene declares is captured at the ``probesPerFrame``
+#: the scene names.
 CAPTURE_BUDGET = 0.004
 #: The share of the latest cost a capture's cost moves by.
 COST_BLEND = 0.25
@@ -205,12 +210,12 @@ _UNSEEN: Any = object()
 class ProbeUpdater:
     """The recapture of a grid's probes a few a frame, with no GL.
 
-    ``grid`` is the node; ``per_frame`` how many probes are asked for in a frame; ``positions`` the probes'
-    places in the world. :meth:`wanted` answers the probes to capture now; :meth:`arrived` takes a capture of
-    one of them; :meth:`commit` writes what arrived into the node. A node without data is filled in one write
-    once every probe has arrived, and updated a frame's arrivals at a time after that. ``buried`` marks the probes inside a
-    solid, which are never asked for and hold nought. :meth:`frames_to_settle` counts the frames until every other probe
-    has arrived :data:`SETTLE_SWEEPS` times.
+    ``grid`` is the node; ``per_frame`` how many probes are asked for in a frame; ``positions`` the probes' places in
+    the world. :meth:`wanted` answers the probes to capture now; :meth:`arrived` takes a capture of one of them;
+    :meth:`commit` writes what arrived into the node. A node without data is filled in one write once every probe has
+    arrived, and updated a frame's arrivals at a time after that. ``buried`` marks the probes inside a solid, which are
+    never asked for and hold nought. :meth:`frames_to_settle` counts the frames until every other probe has arrived
+    :data:`SETTLE_SWEEPS` times.
     """
 
     def __init__(self, grid: LightProbeGrid, per_frame: int, positions: np.ndarray,
@@ -246,17 +251,19 @@ class ProbeUpdater:
 
     @property
     def rate(self) -> int:
-        """How many probes are asked for in a frame: :attr:`per_frame`, or where the updater is :attr:`budgeted` the number :data:`CAPTURE_BUDGET` holds at the cost of a
-        capture, one at least, and :attr:`per_frame` until a cost is known."""
+        """How many probes are asked for in a frame: :attr:`per_frame`, or where the updater is :attr:`budgeted` the
+        number :data:`CAPTURE_BUDGET` holds at the cost of a capture, one at least, and :attr:`per_frame` until a cost
+        is known."""
         if not self.budgeted or self._cost is None:
             return self.per_frame
         return max(1, min(self.per_frame, int(CAPTURE_BUDGET / max(self._cost, 1e-6))))
 
     @property
     def faces_per_frame(self) -> int:
-        """How many of a capture's six faces are drawn in a frame: all of them while the grid fills, and where the updater is :attr:`budgeted`, :attr:`holding` and
-        a capture costs more than :data:`CAPTURE_BUDGET`, the share of the six that the budget holds, one at least; so the refresh of a held grid
-        adds the same few milliseconds to a run of frames and not a frame of its own."""
+        """How many of a capture's six faces are drawn in a frame: all of them while the grid fills, and where the
+        updater is :attr:`budgeted`, :attr:`holding` and a capture costs more than :data:`CAPTURE_BUDGET`, the share of
+        the six that the budget holds, one at least; so the refresh of a held grid adds the same few milliseconds to a
+        run of frames and not a frame of its own."""
         if not self.budgeted or self._cost is None or self._cost <= CAPTURE_BUDGET or not self.holding:
             return 6
         return max(1, int(6 * CAPTURE_BUDGET / self._cost))
@@ -275,15 +282,17 @@ class ProbeUpdater:
 
     @property
     def holding(self) -> bool:
-        """Whether the probes have settled: every probe captured has arrived :data:`SETTLE_SWEEPS` times and none has moved between its last two captures.
+        """Whether the probes have settled: every probe captured has arrived :data:`SETTLE_SWEEPS` times and none has
+        moved between its last two captures.
 
-        No frame is asked for, and :meth:`wanted` answers one probe every :data:`REFRESH_FRAMES` frames; a probe of those that has moved
-        has every probe captured once more.
+        No frame is asked for, and :meth:`wanted` answers one probe every :data:`REFRESH_FRAMES` frames; a probe of
+        those that has moved has every probe captured once more.
         """
         return not self._arrived and self.frames_to_settle() == 0
 
     def observe(self, world: Hashable) -> bool:
-        """Take ``world``, a value that differs whenever what the probes light may have changed; whether it differs from the last.
+        """Take ``world``, a value that differs whenever what the probes light may have changed; whether it differs from
+        the last.
 
         A change starts the sweeps again: every probe is wanted and none counts as settled. The first value
         taken is not a change.
@@ -329,11 +338,14 @@ class ProbeUpdater:
         self._arrived[int(index)] = (np.asarray(coefficients, dtype='f4'), np.asarray(tile, dtype='f4'))
 
     def frames_to_settle(self) -> int:
-        """The frames, at :attr:`rate` probes a frame, until every probe captured has arrived :data:`SETTLE_SWEEPS` times and none
-        of those has moved between its last two captures; where more than :data:`MOVING_ALLOWED` of the probes have, each of them counts for one more arrival, up to :data:`MOST_SWEEPS`."""
+        """The frames, at :attr:`rate` probes a frame, until every probe captured has arrived :data:`SETTLE_SWEEPS`
+        times and none of those has moved between its last two captures; where more than :data:`MOVING_ALLOWED` of the
+        probes have, each of them counts for one more arrival, up to :data:`MOST_SWEEPS`."""
         arrivals = self._arrivals[self._live]
         remaining = int(np.maximum(SETTLE_SWEEPS - arrivals, 0).sum())
-        moving = int(np.count_nonzero(self._moving[self._live] & (arrivals >= SETTLE_SWEEPS) & (arrivals < MOST_SWEEPS)))
+        moving = int(
+            np.count_nonzero(self._moving[self._live] & (arrivals >= SETTLE_SWEEPS) & (arrivals < MOST_SWEEPS))
+        )
         if moving > len(self._live) * MOVING_ALLOWED:
             remaining += moving
         return -(-remaining // self.rate)
@@ -348,7 +360,13 @@ class ProbeUpdater:
             self._coefficients[index], self._tiles[index] = self._arrived[int(index)]
             if self._arrivals[index]:
                 moved = np.abs(self._coefficients[index] - before)
-                self._moving[index] = bool(np.any(moved > MOVED_ABSOLUTE + MOVED_RELATIVE * np.maximum(np.abs(before), np.abs(self._coefficients[index]))))
+                self._moving[index] = bool(
+                    np.any(
+                        moved
+                        > MOVED_ABSOLUTE
+                        + MOVED_RELATIVE * np.maximum(np.abs(before), np.abs(self._coefficients[index]))
+                    )
+                )
         self._seen[rows] = True
         self._arrivals[rows] += 1
         self._arrived.clear()

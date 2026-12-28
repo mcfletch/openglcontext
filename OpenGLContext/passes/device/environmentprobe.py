@@ -57,7 +57,8 @@ FORMAT = TextureFormat.RGBA16_FLOAT
 #: The most a half float holds.
 HALF_MAX = float(np.finfo(np.float16).max)
 
-#: What a lit draw reads of the probe: the irradiance cube, the specular cube, the BRDF table and the sampler of all three.
+#: What a lit draw reads of the probe: the irradiance cube, the specular cube, the BRDF table and the sampler of all
+#: three.
 ENVIRONMENT_GROUP = (
     BindingLayout(0, BindingKind.TEXTURE_CUBE_ARRAY, ShaderStages.FRAGMENT),
     BindingLayout(1, BindingKind.TEXTURE_CUBE_ARRAY, ShaderStages.FRAGMENT),
@@ -70,10 +71,10 @@ ENVIRONMENT_GROUP = (
 class EnvironmentSource:
     """Where a probe's environment comes from.
 
-    ``kind`` is ``light`` (``data`` is an ImageBasedLight), ``equirect`` (``data`` is an ``(h, w, 3)``
-    float panorama), ``cube`` (``data`` maps a face's GL offset to a ``(128, 128, 3)`` float array),
-    ``generated`` (``data`` is the device cube a ``GeneratedCubeMapTexture`` was drawn into and the light that
-    names it) or ``studio`` (no data).  ``key`` names what it was made from, which changes when a probe has to be built again.
+    ``kind`` is ``light`` (``data`` is an ImageBasedLight), ``equirect`` (``data`` is an ``(h, w, 3)`` float panorama),
+    ``cube`` (``data`` maps a face's GL offset to a ``(128, 128, 3)`` float array), ``generated`` (``data`` is the
+    device cube a ``GeneratedCubeMapTexture`` was drawn into and the light that names it) or ``studio`` (no data).
+     ``key`` names what it was made from, which changes when a probe has to be built again.
     """
 
     kind: str
@@ -100,10 +101,9 @@ def choose_source(light: Any, panorama: Optional[np.ndarray], generation: int, p
                   faces: Any) -> EnvironmentSource:
     """The environment a probe is built from, in the order the GL probe takes them.
 
-    ``light`` is the scene's image-based light or None; it counts only where it has specular images and
-    the nine coefficients of its irradiance, and is not a generated cube (the pass chooses those, from the cube
-    it has drawn).  ``panorama``
-    and its ``generation`` are the registered equirectangular image; ``prefix`` names a face set and
+    ``light`` is the scene's image-based light or None; it counts only where it has specular images and the nine
+    coefficients of its irradiance, and is not a generated cube (the pass chooses those, from the cube it has drawn).
+     ``panorama`` and its ``generation`` are the registered equirectangular image; ``prefix`` names a face set and
     ``faces`` is a function that reads it, answering None where a face is missing.
     """
     if (light is not None and getattr(light, 'generated', None) is None and light.specular
@@ -122,7 +122,9 @@ _MEANS: dict[tuple, tuple[np.ndarray, tuple[float, float, float]]] = {}
 
 
 class PreparedPanorama(NamedTuple):
-    """What a probe's build reads of an equirectangular panorama on the processor: its mip chain as half floats and its mean radiance."""
+    """What a probe's build reads of an equirectangular panorama on the processor: its mip chain as half floats and its
+    mean radiance.
+    """
 
     pixels: np.ndarray
     #: ``(h, w, 4)`` half floats for each level, ``pixels`` first.
@@ -145,8 +147,9 @@ def prepared_panorama(pixels: Any) -> Optional[PreparedPanorama]:
 def prepare_panorama(pixels: np.ndarray) -> PreparedPanorama:
     """The mip chain of ``pixels`` as half floats and its mean radiance, made once for the array.
 
-    A probe's build takes them from here, so a thread other than the one that draws can make them ahead of the frame that installs the
-    panorama; the build makes them itself where nothing has.  The last few panoramas are kept, found by being the same array.
+    A probe's build takes them from here, so a thread other than the one that draws can make them ahead of the frame
+    that installs the panorama; the build makes them itself where nothing has.  The last few panoramas are kept, found
+    by being the same array.
     """
     held = prepared_panorama(pixels)
     if held is not None:
@@ -159,7 +162,9 @@ def prepare_panorama(pixels: np.ndarray) -> PreparedPanorama:
 
 
 def _sphere_mean(pixels: Any) -> tuple[float, float, float]:
-    """The radiance of the panorama ``pixels`` averaged over the sphere, its rows weighted by the solid angle they cover."""
+    """The radiance of the panorama ``pixels`` averaged over the sphere, its rows weighted by the solid angle they
+    cover.
+    """
     rows = np.asarray(pixels, dtype=np.float64)
     weight = np.cos((0.5 - (np.arange(rows.shape[0]) + 0.5) / rows.shape[0]) * np.pi)
     mean = (rows.mean(axis=1) * weight[:, None]).sum(axis=0) / weight.sum()
@@ -167,10 +172,11 @@ def _sphere_mean(pixels: Any) -> tuple[float, float, float]:
 
 
 def mean_radiance(source: Optional[EnvironmentSource]) -> tuple[float, float, float]:
-    """The radiance of ``source`` averaged over the sphere, as RGB: the light a streak of rain in the open takes from the sky.
+    """The radiance of ``source`` averaged over the sphere, as RGB: the light a streak of rain in the open takes from
+    the sky.
 
-    Known for a panorama, whose rows are weighted by the solid angle they cover; any other source, and None, give black.  The mean is kept
-    for as long as the panorama is the one the source was made from.
+    Known for a panorama, whose rows are weighted by the solid angle they cover; any other source, and None, give black.
+     The mean is kept for as long as the panorama is the one the source was made from.
     """
     if source is None or source.kind != 'equirect' or source.data is None:
         return (0.0, 0.0, 0.0)
@@ -229,7 +235,8 @@ def turn_columns(turn: Any) -> np.ndarray:
 
 
 class _Block(NamedTuple):
-    """One pass's ``Params``: the turn, the scale, the face, roughness, environment size, target size and light level."""
+    """One pass's ``Params``: the turn, the scale, the face, roughness, environment size, target size and light level.
+    """
 
     turn: Optional[Any] = None
     scale: tuple[float, float, float] = (1.0, 1.0, 1.0)
@@ -256,8 +263,8 @@ class Probe:
     """The three textures a lit draw reads, and the environment they were made from.
 
     The irradiance and specular maps are arrays of ``layers`` cubes: layer 0 is the scene's environment, and a zone's
-    probe (a capture of what is seen from inside the zone, or an image-based light the zone names) has a layer of its own
-    (:func:`convolve_cube`, :func:`upload_light`).
+    probe (a capture of what is seen from inside the zone, or an image-based light the zone names) has a layer of its
+    own (:func:`convolve_cube`, :func:`upload_light`).
     """
 
     def __init__(self, source: EnvironmentSource, irradiance: Texture, prefilter: Texture,
@@ -293,7 +300,8 @@ class _Recorder:
 
     def __init__(self, device: Device, frame: Optional[Frame] = None) -> None:
         self.device = device
-        #: The frame the passes are recorded into, which the caller submits where it gave one and this submits where it did not.
+        #: The frame the passes are recorded into, which the caller submits where it gave one and this submits where it
+        #: did not.
         self.own_frame = frame is None
         self.frame = frame
         self.blocks: list[bytes] = []
@@ -313,7 +321,8 @@ class _Recorder:
         self.layouts = {
             'studio_fragment': (),
             'brdf_fragment': (),
-            'equirect_fragment': (BindingLayout(0, BindingKind.TEXTURE, ShaderStages.FRAGMENT), BindingLayout(1, BindingKind.SAMPLER, ShaderStages.FRAGMENT)),
+            'equirect_fragment': (BindingLayout(0, BindingKind.TEXTURE, ShaderStages.FRAGMENT),
+                                  BindingLayout(1, BindingKind.SAMPLER, ShaderStages.FRAGMENT)),
             'irradiance_fragment': (BindingLayout(1, BindingKind.SAMPLER, ShaderStages.FRAGMENT),
                                     BindingLayout(2, BindingKind.TEXTURE_CUBE_ARRAY, ShaderStages.FRAGMENT)),
         }
@@ -328,7 +337,8 @@ class _Recorder:
             if self.layouts[entry]:
                 groups.append(self.layouts[entry])
             self.pipelines[entry] = self.device.create_pipeline(pipelines.description(
-                PipelineState(), program=slang.module_program(self.device, 'ibl', vertex='screen_vertex', fragment=entry),
+                PipelineState(), program=slang.module_program(self.device, 'ibl', vertex='screen_vertex',
+                                                              fragment=entry),
                 bind_groups=tuple(groups), color_format=FORMAT,
                 constants={'FINEST_LEVELS': int(self.device.software)} if entry == 'irradiance_fragment' else None))
         return self.pipelines[entry]
@@ -342,8 +352,8 @@ class _Recorder:
     def submit(self, count: Optional[int] = None) -> bool:
         """Record the draws not yet recorded and submit them; True once every draw of the recorder is.
 
-        Draws go into the caller's frame where it gave one.  Otherwise each call submits a frame of its own holding every remaining draw,
-        or the next ``count`` of them.
+        Draws go into the caller's frame where it gave one.  Otherwise each call submits a frame of its own holding
+        every remaining draw, or the next ``count`` of them.
         """
         if self._params is None:
             packed = bytearray(self.stride * max(len(self.blocks), 1))
@@ -361,13 +371,17 @@ class _Recorder:
             self.device.submit(frame)
         return self.recorded == len(self.draws)
 
-    def _record(self, frame: Frame, entry: str, target: Texture, layer: int, level: int, offset: int, bindings: tuple) -> None:
+    def _record(self, frame: Frame, entry: str, target: Texture, layer: int, level: int, offset: int,
+                bindings: tuple) -> None:
         pipeline = self.pipeline(entry)
-        with frame.render_pass(target, None, clear=(0.0, 0.0, 0.0, 1.0), color_layer=layer, color_level=level) as encoder:
+        with frame.render_pass(target, None, clear=(0.0, 0.0, 0.0, 1.0), color_layer=layer,
+                               color_level=level) as encoder:
             encoder.set_pipeline(pipeline)
             if entry not in self._groups:
                 assert self._params is not None
-                self._groups[entry] = self.device.create_bind_group(pipeline, 0, [BufferBinding(0, self._params, size=PARAMS_BYTES)])
+                self._groups[entry] = self.device.create_bind_group(
+                    pipeline, 0, [BufferBinding(0, self._params, size=PARAMS_BYTES)]
+                )
             encoder.set_bind_group(0, self._groups[entry], offsets=(offset,))
             if bindings:
                 if (entry, bindings) not in self._groups:
@@ -394,8 +408,8 @@ class ProbeBuild:
     """The passes that make a probe, submitted a few at a time.
 
     The textures are made and every pass is listed when the build is constructed, which takes a few milliseconds.  Each
-    :meth:`step` submits some of the passes in a frame of its own, until every pass is submitted and the probe is ready to read.
-    :func:`build_probe` is a build that takes all its passes in one step.
+    :meth:`step` submits some of the passes in a frame of its own, until every pass is submitted and the probe is ready
+    to read. :func:`build_probe` is a build that takes all its passes in one step.
     """
 
     def __init__(self, device: Device, source: EnvironmentSource, layers: int = 1) -> None:
@@ -428,7 +442,9 @@ class ProbeBuild:
         return len(self._recorder.draws)
 
     def step(self, passes: Optional[int] = None) -> Optional[Probe]:
-        """Submit the next ``passes`` passes, or all of those left where it is None; the probe once none is left, else None."""
+        """Submit the next ``passes`` passes, or all of those left where it is None; the probe once none is left, else
+        None.
+        """
         if not self._recorder.submit(passes):
             return None
         sampler = self._device.create_sampler(filter='linear', wrap='clamp')
@@ -438,8 +454,9 @@ class ProbeBuild:
 def build_probe(device: Device, source: EnvironmentSource, layers: int = 1) -> Probe:
     """The irradiance map, the specular map and the BRDF table of ``source``, drawn on ``device``.
 
-    The environment is layer 0 of arrays of ``layers`` cubes.  The passes are recorded into one frame and submitted before this returns, so a frame that
-    follows reads finished textures.  :class:`ProbeBuild` makes the same probe over several frames.
+    The environment is layer 0 of arrays of ``layers`` cubes.  The passes are recorded into one frame and submitted
+    before this returns, so a frame that follows reads finished textures.  :class:`ProbeBuild` makes the same probe over
+    several frames.
     """
     probe = ProbeBuild(device, source, layers).step()
     assert probe is not None
@@ -449,8 +466,9 @@ def build_probe(device: Device, source: EnvironmentSource, layers: int = 1) -> P
 def convolve_cube(device: Device, probe: Probe, cube: Texture, layer: int, frame: Optional[Frame] = None) -> None:
     """Fill layer ``layer`` of ``probe``'s maps from the cube ``cube``, which has a mip chain of 128 texel faces.
 
-    The passes are the ones the scene's environment is convolved with.  They are recorded into ``frame`` where one is given, to be submitted
-    after the faces of ``cube`` are drawn into it, and into a frame of their own, submitted before this returns, where it is not.
+    The passes are the ones the scene's environment is convolved with.  They are recorded into ``frame`` where one is
+    given, to be submitted after the faces of ``cube`` are drawn into it, and into a frame of their own, submitted
+    before this returns, where it is not.
     """
     if not 0 < layer < probe.layers:
         raise ValueError('layer %d is not a zone layer of a probe of %d layers' % (layer, probe.layers))
@@ -460,7 +478,9 @@ def convolve_cube(device: Device, probe: Probe, cube: Texture, layer: int, frame
 
 
 def upload_light(device: Device, probe: Probe, light: Any, layer: int) -> None:
-    """Fill layer ``layer`` of ``probe``'s maps from the image-based light ``light``, as the scene's own light fills layer 0."""
+    """Fill layer ``layer`` of ``probe``'s maps from the image-based light ``light``, as the scene's own light fills
+    layer 0.
+    """
     if not 0 < layer < probe.layers:
         raise ValueError('layer %d is not a zone layer of a probe of %d layers' % (layer, probe.layers))
     recorder = _Recorder(device)
@@ -502,7 +522,9 @@ def _environment_cube(recorder: _Recorder, device: Device, source: EnvironmentSo
 def _convolutions(recorder: _Recorder, env: Texture, irradiance: Texture, prefilter: Texture,
                   environment_size: float, turn: Any = None, scale: tuple[float, float, float] = (1.0, 1.0, 1.0),
                   with_irradiance: bool = True, first: int = 0) -> None:
-    """The irradiance map and every level of the specular map, convolved from the cube ``env`` into the cube that starts at layer ``first``."""
+    """The irradiance map and every level of the specular map, convolved from the cube ``env`` into the cube that starts
+    at layer ``first``.
+    """
     reading = (SamplerBinding(1, recorder.sampler), TextureBinding(2, env))
     if with_irradiance:
         for face in range(6):
@@ -557,4 +579,5 @@ def _light_passes(recorder: _Recorder, device: Device, light: Any, irradiance: T
                               _Block(turn=turn, scale=scale, face=face,
                                      size=float(max(1, PREFILTER_SIZE >> level)), lod=lod), reading)
     else:
-        _convolutions(recorder, cube, irradiance, prefilter, float(size), turn, scale, with_irradiance=False, first=first)
+        _convolutions(recorder, cube, irradiance, prefilter, float(size), turn, scale, with_irradiance=False,
+                      first=first)

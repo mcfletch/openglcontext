@@ -31,8 +31,8 @@ from OpenGLContext.scenegraph.skinstate import SKIN_STATE
 class Mesh:
     """A geometry's vertices on the device, with the arrays they were made from."""
 
-    #: Where the mesh is on a shared page (:mod:`~OpenGLContext.passes.device.meshpools`), None for a mesh with buffers of
-    #: its own.
+    #: Where the mesh is on a shared page (:mod:`~OpenGLContext.passes.device.meshpools`), None for a mesh with buffers
+    #: of its own.
     pooled: Optional[meshpools.Range] = None
     #: What is added to each index of a draw, and the first index drawn: the mesh's place on its page.
     base_vertex = first_index = 0
@@ -148,8 +148,7 @@ class Mesh:
                 ready: 'Optional[readahead.Triangles]', skin: Optional[bytes] = None,
                     estimate: bool = False) -> 'Mesh':
         """The mesh of a static ``PBRMesh``'s ``arrays``, or of a skinned mesh with the joints and weights ``skin``, on
-        a page of ``pool``, or with
-        buffers of its own where no page holds it."""
+        a page of ``pool``, or with buffers of its own where no page holds it."""
         packed = ready.packed if ready is not None else framescene.vertex_data(arrays)
         extras = ready.extras if ready is not None else framescene.vertex_extras(arrays, None, estimate)
         found = None if packed[2] is None else pool.add(packed[0], extras, packed[2], skin)
@@ -266,9 +265,8 @@ class Draw:
     #: The column of the static store's entry a stored caster is the draw of; -1 for any other draw.
     slot = -1
     #: The :attr:`Static.token` of the static a draw of a shape is made from, or the token of the mesh a shadow map's
-    #: draw draws, which its
-    #: :class:`~OpenGLContext.render.batcheddraws.MeshPlan` is kept by; None for a draw with neither.
-    #: A token and not the static: a draw kept by a pass does not keep the shape's mesh alive.
+    #: draw draws, which its :class:`~OpenGLContext.render.batcheddraws.MeshPlan` is kept by; None for a draw with
+    #: neither. A token and not the static: a draw kept by a pass does not keep the shape's mesh alive.
     token: Optional[int] = None
     #: Whether the draw is of a shape that is in the shadow maps and out of the frame: it is a caster and nothing else.
     shadow_only = False
@@ -304,8 +302,7 @@ class Draw:
     #: volume's ray march).
     reads_depth = False
     #: The (blending, depth state) of the appearance's BlendMode and DepthMode (``rendermodes.device_modes``), which the
-    #: colour pass draws
-    #: with; None for a draw of an appearance that has neither.
+    #: colour pass draws with; None for a draw of an appearance that has neither.
     modes: Any = None
     #: The path of the shape, set where the frame has pointer events; whether a pick can find it; and whether the
     #: draw is one into the pick target.
@@ -324,10 +321,8 @@ class Draw:
     #: Whether ClipPlanes clip the draw, which a shadow map's draw of the shape then is too.
     clipped = False
     #: Whether a fragment of the draw may be discarded (an alpha mask, an unfilled fill or a clip plane), so that its
-    #: depth is not its
-    #: triangles' and a pass that wants its depth or its motion runs the fragment stage of the lit surface to find out.
-    #: A draw made from
-    #: shapes whose materials say they discard nothing has it False.
+    #: depth is not its triangles' and a pass that wants its depth or its motion runs the fragment stage of the lit
+    #: surface to find out. A draw made from shapes whose materials say they discard nothing has it False.
     discards = True
     #: Whether the draw is of a mirror, which reads a reflection of the atlas.
     mirror = False
@@ -362,8 +357,7 @@ class Draw:
     dynamic = False
     members: Optional[np.ndarray] = None
     #: For a draw of the motion pass that draws an instanced draw again: that draw, whose records and first instance it
-    #: shares, and the model-view
-    #: each instance had a frame ago.
+    #: shares, and the model-view each instance had a frame ago.
     source: Optional['Draw'] = None
     before = b''
 
@@ -400,8 +394,8 @@ class Draw:
         #: the placements of an InstancedShape, and the key shapes that draw alike share.
         self.tail = b''
         #: For lit points, what follows the matrices in the block a shadow map's or a pick's pass draws them with, which
-        #: holds their size
-        #: (:func:`~OpenGLContext.passes.device.framescene.point_tail`); ``tail`` holds the material in its place.
+        #: holds their size (:func:`~OpenGLContext.passes.device.framescene.point_tail`); ``tail`` holds the material in
+        #: its place.
         self.square_tail: Optional[bytes] = None
         self.model_view: Optional[np.ndarray] = None
         self.placements: Optional[np.ndarray] = None
@@ -431,31 +425,27 @@ class Draw:
 
 
 #: The seconds a frame spends making the statics of shapes it has not drawn before, once it has made :data:`STATIC_FREE`
-#: of them: the shapes of
-#: a tile that arrives are drawn over the frames that follow, not in one.  The free ones are made while the frame has
-#: spent less than
-#: :data:`STATIC_FREE_SECONDS`, so shapes that cost a frame milliseconds each are not made sixteen to a frame.
+#: of them: the shapes of a tile that arrives are drawn over the frames that follow, not in one.  The free ones are made
+#: while the frame has spent less than :data:`STATIC_FREE_SECONDS`, so shapes that cost a frame milliseconds each are
+#: not made sixteen to a frame.
 STATIC_SECONDS = 0.004
 STATIC_FREE = 16
 STATIC_FREE_SECONDS = 0.008
 #: The seconds a frame spends on the statics of new shapes, after the first it makes, where it has other work for what
-#: arrived: it takes the
-#: shapes made since the last such frame into the static store (:data:`HOLD_EVERY`), or the ray scene has meshes it has
-#: not taken in.
+#: arrived: it takes the shapes made since the last such frame into the static store (:data:`HOLD_EVERY`), or the ray
+#: scene has meshes it has not taken in.
 STATIC_BUSY_SECONDS = 0.0
 #: The same for the frames before the pass has drawn all of the shapes it was first given, when no frame time is kept
-#: for what is already
-#: on screen: a loading phase builds in slices of at least this many seconds, and holds what it has built in each frame.
-#: Where the rest of a
-#: frame takes longer than that, a slice is as long as the rest, up to :data:`LOADING_STRETCH` times this, so that a
-#: scene which takes long
-#: to draw spends half of its load building (:class:`LoadingPace`).
+#: for what is already on screen: a loading phase builds in slices of at least this many seconds, and holds what it has
+#: built in each frame. Where the rest of a frame takes longer than that, a slice is as long as the rest, up to
+#: :data:`LOADING_STRETCH` times this, so that a scene which takes long to draw spends half of its load building
+#: (:class:`LoadingPace`).
 LOADING_SECONDS = 0.05
 LOADING_STRETCH = 5
 LOADING_FREE = 1
 #: A shape new to a store that holds some is held on every this-many frames, so that what is made of the whole set (the
-#: shape walk, the ray
-#: block, the shadow casters) is made again once for a tile's shapes and not for each one as its static is made.
+#: shape walk, the ray block, the shadow casters) is made again once for a tile's shapes and not for each one as its
+#: static is made.
 HOLD_EVERY = 8
 
 
@@ -480,8 +470,7 @@ class LoadingPace:
 
 def budget_of_a_frame(frame: int, stored: int, rays_behind: bool) -> 'BuildBudget':
     """The budget of frame number ``frame`` after the loading phase, with ``stored`` shapes in the static store and
-    ``rays_behind`` saying the
-    ray scene left meshes of the last frame to be taken in."""
+    ``rays_behind`` saying the ray scene left meshes of the last frame to be taken in."""
     if stored and (rays_behind or not frame % HOLD_EVERY):
         return BuildBudget(STATIC_SECONDS, STATIC_FREE, busy=True)
     return BuildBudget(STATIC_SECONDS, STATIC_FREE)
@@ -491,8 +480,8 @@ class BuildBudget:
     """The time a frame may spend making statics: what is spent, and how many shapes were left for a later frame.
 
     Half of it is for the shapes that have a static to remake (a field of them was set) and half for the shapes that
-    have none, so that a
-    scene whose fields are set each frame does not spend all of it on the shapes it asks about first.
+    have none, so that a scene whose fields are set each frame does not spend all of it on the shapes it asks about
+    first.
     """
 
     def __init__(self, seconds: float, free: int, busy: bool = False) -> None:
@@ -507,16 +496,14 @@ class BuildBudget:
 
     def another_view(self) -> 'BuildBudget':
         """The budget of another view of the same frame, a mirror's: what this one has spent is spent for both, and each
-        counts the shapes
-        it leaves."""
+        counts the shapes it leaves."""
         other = BuildBudget(self.seconds, self.free, self.busy)
         other.built, other.spent = self.built, self.spent
         return other
 
     def patience(self, remake: bool = False) -> Optional[float]:
         """The seconds the frame may wait for a shape's pictures and triangles: all it takes for the first static it
-        makes of a kind, so that
-        a frame makes progress, and what is left of its slice after."""
+        makes of a kind, so that a frame makes progress, and what is left of its slice after."""
         part = 1 if remake else 0
         if self.built[part] < 1 or math.isinf(self.seconds):
             return None
@@ -534,8 +521,7 @@ class BuildBudget:
         frame where not.
 
         The first of each kind is always made, so that a frame makes progress; the free ones after it are made while the
-        time spent is under
-        :data:`STATIC_FREE_SECONDS`, and any more while it is under the budget.
+        time spent is under :data:`STATIC_FREE_SECONDS`, and any more while it is under the budget.
         """
         part = 1 if remake else 0
         share = 0.5 if remake else 1.0
@@ -580,8 +566,7 @@ def same_pairs(shapes: Sequence[Any], pairs: Sequence[Any], flat: tuple[Any, ...
     same order, by identity.
 
     ``flat`` is the shapes and paths of ``pairs`` end to end.  A walk that is kept gives its frames the same pair
-    objects, which are compared
-    without being opened; pairs made again are compared by what they hold.
+    objects, which are compared without being opened; pairs made again are compared by what they hold.
     """
     return all(map(operator.is_, shapes, pairs)) or all(map(operator.is_, itertools.chain.from_iterable(shapes), flat))
 
@@ -590,13 +575,11 @@ class Settled:
     """What a walk of a view's shapes found while nothing the store's shapes are drawn from changed.
 
     A later frame over the same shapes, with the same shapes hidden and drawn from the crowds' columns, in the same
-    structure and with the count of
-    changes where this left it, has the same entries: ``stored`` are the store's, ``known`` by shape, and ``rest`` the
-    shapes the walk must still ask each frame.  What is not a field being
-    set (a picture that arrives in a texture node, a morph target's weights, a source a cube map is read from) is looked
-    at each frame in the
-    statics of its entries that ``watching`` names, and every :attr:`REASK` frames the shapes are asked again whatever
-    the frames showed.
+    structure and with the count of changes where this left it, has the same entries: ``stored`` are the store's,
+    ``known`` by shape, and ``rest`` the shapes the walk must still ask each frame.  What is not a field being set (a
+    picture that arrives in a texture node, a morph target's weights, a source a cube map is read from) is looked at
+    each frame in the statics of its entries that ``watching`` names, and every :attr:`REASK` frames the shapes are
+    asked again whatever the frames showed.
     """
 
     def __init__(self, shapes: list, hidden: Any, changed: int, structure: tuple[int, int], stored: list, known: dict,
@@ -617,9 +600,8 @@ class Settled:
         #: What the entries of ``stored`` cast, made when first asked for.
         self.casters: Optional[list[Any]] = None
         #: What the frames over this walk ask of every entry, kept so that they ask once: the store's generation and the
-        #: answer for each question
-        #: (:meth:`token`), the entries of a kind (:meth:`among`, with the entries as a set) and their columns
-        #: (:meth:`slots`).
+        #: answer for each question (:meth:`token`), the entries of a kind (:meth:`among`, with the entries as a set)
+        #: and their columns (:meth:`slots`).
         self._among: dict[str, tuple[int, list[Any]]] = {}
         self._tokens: dict[str, tuple[int, tuple[int, ...]]] = {}
         self._members: Optional[frozenset[Any]] = None
@@ -647,8 +629,7 @@ class Settled:
 
     def among(self, name: str, generation: int, found: Callable[[], Iterable[Any]]) -> list[Any]:
         """The entries ``found()`` gives, the store's of the kind ``name``, that this walk holds, in its order: asked
-        once for each
-        ``generation`` of the store.  The list is the walk's, which a caller does not change."""
+        once for each ``generation`` of the store.  The list is the walk's, which a caller does not change."""
         held = self._among.get(name)
         if held is None or held[0] != generation:
             members = self._members
@@ -689,10 +670,9 @@ class Settled:
         level), or None.
 
         The shapes this walk had that ``shapes`` has not, or has at another path, leave the entries; those ``shapes``
-        has that this walk had not are
-        the ``walk`` the frame still asks.  Nothing is answered for a walk that differs in more than :attr:`PATCHED` of
-        its shapes, one the store
-        was made from something else for, or one that keeps more than :attr:`MATRICES` matrices a shape.
+        has that this walk had not are the ``walk`` the frame still asks.  Nothing is answered for a walk that differs
+        in more than :attr:`PATCHED` of its shapes, one the store was made from something else for, or one that keeps
+        more than :attr:`MATRICES` matrices a shape.
         """
         if (changed != self.changed or hidden != self.hidden or drawn != self.drawn or self.age >= self.REASK
             or len(self.worlds) > self.MATRICES * len(shapes) + 16
@@ -733,8 +713,7 @@ def _missing_from(pairs: Sequence[tuple[Any, Any]], others: Sequence[tuple[Any, 
     compared by identity.
 
     A kept walk gives its frames the same pair objects, which are set aside without being opened; only a pair that is
-    not among
-    ``others`` is looked for by what it holds.
+    not among ``others`` is looked for by what it holds.
     """
     held = set(map(id, others))
     unlike = list(itertools.compress(pairs, map(operator.not_, map(held.__contains__, map(id, pairs)))))
@@ -759,8 +738,8 @@ def _is_in(pair: tuple[Any, Any], paths: dict[Any, list[Any]]) -> bool:
 
 class Patch(NamedTuple):
     """What a walk keeps of the one before it: the entries it still has, by shape and in a list, the shapes it must
-    still ask each frame, the matrices
-    held for the paths, the shapes to ask now, and whether every shape it kept has bounds."""
+    still ask each frame, the matrices held for the paths, the shapes to ask now, and whether every shape it kept has
+    bounds."""
 
     stored: list
     known: dict
@@ -786,7 +765,8 @@ class Static:
         self.kind = kind
         #: Whether the static store has held the shape as this: the walks kept from frame to frame then know its entry.
         self.held = False
-        #: Whether the text it draws could not be made: the shape is left out until a field set on it makes another static.
+        #: Whether the text it draws could not be made: the shape is left out until a field set on it makes another
+        #: static.
         self.failed = False
         self.token = next(Static._TOKENS)
         #: The points of the shape's bounding volume as the shadow plan reads them (``shadowlayers.entry_arrays``): None
@@ -798,8 +778,8 @@ class Static:
         self.square_tail: Optional[bytes] = None
         self.resources: Optional[Resources] = None
         #: Where a run of the static store reads its maps from the table: the resources it binds in place of
-        #: ``resources``, and the
-        #: static's row of the table, which ``tail`` names.  None for a static that is not tabled.
+        #: ``resources``, and the static's row of the table, which ``tail`` names.  None for a static that is not
+        #: tabled.
         self.shell: Optional[Resources] = None
         self.mapping: Optional[bytes] = None
         self.extras = False
@@ -835,10 +815,8 @@ class Static:
         #: material changes.
         self.casts = True
         #: The tail the static store holds for the shape where its draws read their maps from the table of textures:
-        #: ``tail`` with the
-        #: shape's row of the table (:func:`~OpenGLContext.passes.device.maptables.with_row`) in its state slot.  A draw
-        #: of one shape reads
-        #: ``tail``, whose state slot is the table of states'.
+        #: ``tail`` with the shape's row of the table (:func:`~OpenGLContext.passes.device.maptables.with_row`) in its
+        #: state slot.  A draw of one shape reads ``tail``, whose state slot is the table of states'.
         self.stored_tail: Optional[bytes] = None
         #: Whether the shape is in the shadow maps and out of the frame (``Shape.shadowOnly``): it is no colour,
         #: G-buffer, pick or ray-hit draw.
@@ -871,8 +849,8 @@ class Static:
         #: Whether the geometry has a FogCoordinate, whose depths are in the second vertex buffer.
         self.fog_depths = False
         #: Whether the material transmits light, and where it does the static that draws the shape as a generated
-        #: texture's drawing
-        #: has it: with no transmission, since GL draws glass into a generated texture as an opaque surface.
+        #: texture's drawing has it: with no transmission, since GL draws glass into a generated texture as an opaque
+        #: surface.
         self.transmissive = False
         self.captured: Optional[Static] = None
         #: Whether the shape's material carries a reflector (or the shape is water), so that the surface mirrors the
@@ -912,9 +890,8 @@ class Static:
 
 class CastFigures:
     """The casters of the static store's posed figures among ``casters`` and the others, each in their order, with the
-    columns of the figures
-    and the slots of their meshes: made once for as long as the list ``casters`` is the same one, which the walk keeps
-    while it answers frames."""
+    columns of the figures and the slots of their meshes: made once for as long as the list ``casters`` is the same one,
+    which the walk keeps while it answers frames."""
 
     def __init__(self, casters: list[Draw]) -> None:
         self.casters = casters
@@ -944,8 +921,8 @@ class CasterBatch(NamedTuple):
     """The figures of one crowd that cast shadows: their mesh, worlds, first joints and boxes, as arrays.
 
     ``joints`` is each figure's scope value (``jointpalette.joint_scope``) and ``local`` makes the box of each, ``(n, 8,
-    3)``, in its own
-    space, when a frame plans shadows; ``joints`` is None and ``skin`` None for figures that are not posed.
+    3)``, in its own space, when a frame plans shadows; ``joints`` is None and ``skin`` None for figures that are not
+    posed.
     """
 
     mesh: Mesh
@@ -1003,12 +980,10 @@ class Planned:
         #: The lights the maps are planned from.
         self.lamps: list = []
         #: The maps the frame's probe captures read, which follow the view's own in ``layer_draws``: the index of the
-        #: first,
-        #: the depth array, how many layers of it they are, and the depth array of cubes.
+        #: first, the depth array, how many layers of it they are, and the depth array of cubes.
         self.capture_maps: list[tuple[int, Texture, int, Texture]] = []
         #: The lamps of glowing shapes that shadow maps may be made for, as the view's lights hold them, and the index
-        #: of the
-        #: first of them in its light buffer; None where the frame draws no maps for them.
+        #: of the first of them in its light buffer; None where the frame draws no maps for them.
         self.lamp_lights: Optional[emitterlights.Emitters] = None
         self.lamp_base = 0
         self._lamp_table: Optional[np.ndarray] = None
@@ -1090,13 +1065,11 @@ class Planned:
         self.hdr = False
         self.convolve: Optional[int] = None
         #: For a drawing of a mirror view: the tile of the atlas it is drawn into, and whether the mirrors seen in it
-        #: read the copy of
-        #: the atlas the frame began with, as against the atlas.
+        #: read the copy of the atlas the frame began with, as against the atlas.
         self.tile: Optional[tuple[int, int, int, int]] = None
         self.reads_kept = False
         #: For the first mirror view of a frame, whether the atlas is copied aside before any is drawn, and for the
-        #: last, whether the blurred
-        #: levels are made after.
+        #: last, whether the blurred levels are made after.
         self.keep_atlas = False
         self.mipmap_atlas = False
         #: Whether the plan reads a reflection (its draws are mirrors), and so binds the atlas.
@@ -1113,7 +1086,8 @@ class Planned:
         self.motion_table = b''
         #: The projection the frame's draws were made with, the jitter of a frame resolved over time included.
         self.clip_projection: np.ndarray = np.identity(4)
-        #: The volumetric fog of the frame (:func:`~OpenGLContext.passes.device.fogpasses.plan_for`), None where it has none.
+        #: The volumetric fog of the frame (:func:`~OpenGLContext.passes.device.fogpasses.plan_for`), None where it has
+        #: none.
         self.fog: Optional[fogpasses.FogPlan] = None
 
     def lamp_index(self, key: bytes) -> Optional[int]:
@@ -1154,8 +1128,7 @@ class CasterRun(Draw):
     block of its own.
 
     ``rows`` are the casters of ``columns`` the map sees, ``members`` the template each is drawn as, and ``blocks``
-    their object blocks,
-    ``stride`` bytes each, which the frame's upload puts in the buffer at :attr:`offset`.
+    their object blocks, ``stride`` bytes each, which the frame's upload puts in the buffer at :attr:`offset`.
     """
 
     def __init__(self, columns: castercolumns.CasterColumns, seen: castercolumns.Seen, stride: int) -> None:
@@ -1179,7 +1152,12 @@ class CasterRun(Draw):
             at = position * self.stride
             draw = Draw(template.mesh, self.blocks[at:at + framescene.OBJECT_BYTES], None, 'none', 'ccw', False, 0.0,
                 kind='shadow')
-            draw.token, draw.skin, draw.clipped, draw.waved = template.token, template.skin, template.clipped, template.waved
+            draw.token, draw.skin, draw.clipped, draw.waved = (
+                template.token,
+                template.skin,
+                template.clipped,
+                template.waved,
+            )
             draw.offset = self.offset + at
             made.append(draw)
         return made

@@ -44,7 +44,9 @@ class GpuTimer:
 
     @classmethod
     def busy(cls) -> bool:
-        """Whether a timer is measuring: a stretch that would begin another asks first, since GL runs one timer query at a time."""
+        """Whether a timer is measuring: a stretch that would begin another asks first, since GL runs one timer query at
+        a time.
+        """
         return cls._running > 0
 
     @classmethod

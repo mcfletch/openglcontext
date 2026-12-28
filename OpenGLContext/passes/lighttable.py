@@ -200,7 +200,8 @@ class LightTable:
         self._set: LightSet | None = None
         self._changes = _Changes()
         self._stand = _Stand()
-        #: Cleared by vrml's cache when the matrix of any light's path is (:meth:`~vrml.cache.CacheHolder.depend_holder`).
+        #: Cleared by vrml's cache when the matrix of any light's path is
+        #: (:meth:`~vrml.cache.CacheHolder.depend_holder`).
         self._placed = cache.CACHE.holder(self._stand, True, 'light table')
         self._source: Any = None
         self._generation: Any = None
@@ -211,7 +212,8 @@ class LightTable:
         self._depended: weakref.WeakSet[Any] = weakref.WeakSet()
 
     def sync(self, paths: Sequence[Any], generation: Hashable = None) -> LightSet:
-        """The set of the lights at `paths`, which is the one answered before where none has been added, removed or switched since
+        """The set of the lights at `paths`, which is the one answered before where none has been added, removed or
+        switched since
 
         `generation` is anything that is the same from one frame to the next while the paths
         are the same ones in the same order, a pass's count of the changes to its paths; with
@@ -242,7 +244,8 @@ class LightTable:
         changes.edited.clear()
         if self._placed.data is None:
             # A light has moved where the matrix its holder holds is not the one it was read with.
-            rows.update(n for n, moved in enumerate(map(operator.is_not, (each.data for each in self._holders), self._matrices))
+            rows.update(n for n, moved in enumerate(map(operator.is_not, (each.data for each in self._holders),
+                                                        self._matrices))
                         if moved)
             self._placed.data = True
         if not rows:

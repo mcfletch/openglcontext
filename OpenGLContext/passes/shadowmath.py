@@ -253,9 +253,10 @@ def cascade_splits(near: float, far: float, count: int, blend: float = 0.5) -> l
 RADIUS_STEPS = 8
 
 
-#: Where a snapped cascade's texel centres stand in the world, as a share of a texel past the grid's whole multiples. Not a
-#: simple fraction: geometry at the world's origin or on a plane through it (a clip plane at x = 0) then lies neither on a
-#: texel's centre nor on its edge, where a rasteriser's coverage and clipping rules break a tie one way or the other.
+#: Where a snapped cascade's texel centres stand in the world, as a share of a texel past the grid's whole multiples.
+#: Not a simple fraction: geometry at the world's origin or on a plane through it (a clip plane at x = 0) then lies
+#: neither on a texel's centre nor on its edge, where a rasteriser's coverage and clipping rules break a tie one way or
+#: the other.
 GRID_PHASE = 0.382
 
 
@@ -269,10 +270,11 @@ def stable_radius(radius: float) -> float:
 def enclosing_sphere(corners_world: np.ndarray) -> tuple[np.ndarray, float]:
     """``(centre, radius)`` of a sphere holding every one of ``corners_world`` ``(N, 3)``.
 
-    Eight corners in the order :func:`frustum_corners_world` answers them, the near face's four then the far face's, are a
-    slice of a view: each face is a rectangle about the view's axis, and the smallest sphere holding both has its centre on
-    that axis, near the far face where the far face is the wider. The radius depends only on the slice's shape, so it is
-    the same while the camera walks and turns. Otherwise, and where it is smaller, the sphere is about the corners' mean.
+    Eight corners in the order :func:`frustum_corners_world` answers them, the near face's four then the far face's, are
+    a slice of a view: each face is a rectangle about the view's axis, and the smallest sphere holding both has its
+    centre on that axis, near the far face where the far face is the wider. The radius depends only on the slice's
+    shape, so it is the same while the camera walks and turns. Otherwise, and where it is smaller, the sphere is about
+    the corners' mean.
     """
     corners = np.asarray(corners_world, dtype='d').reshape(-1, 3)
     centre = corners.mean(axis=0)
@@ -284,7 +286,8 @@ def enclosing_sphere(corners_world: np.ndarray) -> tuple[np.ndarray, float]:
         if length > 0.0:
             near_half = float(np.max(np.linalg.norm(corners[:4] - near_middle, axis=1)))
             far_half = float(np.max(np.linalg.norm(corners[4:] - far_middle, axis=1)))
-            along = min(max((length * length + far_half * far_half - near_half * near_half) / (2.0 * length), 0.0), length)
+            along = min(max((length * length + far_half * far_half - near_half * near_half) / (2.0 * length), 0.0),
+                        length)
             axial = near_middle + axis * (along / length)
             reach = float(np.max(np.linalg.norm(corners - axial, axis=1)))
             if reach < radius:
@@ -297,13 +300,12 @@ def directional_cascade(light_dir: Vec3, corners_world: np.ndarray,
                         caster_bounds: Optional[np.ndarray] = None) -> tuple[Matrix4, Matrix4]:
     """Light view + ortho projection fitting a directional light to frustum corners.
 
-    light_dir -- direction the light travels (world space).
-    corners_world -- (N,3) world points the cascade must cover.
+    light_dir -- direction the light travels (world space). corners_world -- (N,3) world points the cascade must cover.
     texel_snap -- the map's width in texels. Where it is given the cascade is a square about the corners' smallest
-                  sphere (:func:`enclosing_sphere`), its radius rounded up by :func:`stable_radius`, and its centre moved to a whole texel of a
-                  grid fixed in the world: a texel then covers the same patch of ground from frame to frame while the
-                  camera walks and turns, and a shadow's edge does not move with the camera. Without it the cascade
-                  is the tightest box about the corners, which the caster cull uses.
+                  sphere (:func:`enclosing_sphere`), its radius rounded up by :func:`stable_radius`, and its centre
+                  moved to a whole texel of a grid fixed in the world: a texel then covers the same patch of ground from
+                  frame to frame while the camera walks and turns, and a shadow's edge does not move with the camera.
+                  Without it the cascade is the tightest box about the corners, which the caster cull uses.
     caster_bounds -- optional (K,8,3) array of per-caster world-space AABB
                   corners. The frustum corners bound only the *receivers* (what
                   the camera sees), so the ortho near plane would clip any caster
@@ -548,7 +550,8 @@ def shadow_matrix_eye(
 
 
 def sphere_reaches_frustum(centre: Vec3, radius: float, planes: Any) -> bool:
-    """Whether the sphere about ``centre`` of ``radius`` is in front of every plane of ``planes``, or touches the frustum.
+    """Whether the sphere about ``centre`` of ``radius`` is in front of every plane of ``planes``, or touches the
+    frustum.
 
     ``planes`` are a frustum's normalised plane equations (``(6, 4)``, :class:`OpenGLContext.frustum.Frustum`'s
     ``planes``), each facing in.  A sphere wholly behind any one is outside the frustum.  This is the test
@@ -581,10 +584,11 @@ def casts_shadow_afresh(node: Any) -> bool:
 
 
 def cube_near(position: np.ndarray, low: np.ndarray, high: np.ndarray) -> float:
-    """The near plane of a point light's cube at ``position`` over casters whose boxes run from ``low`` to ``high``, ``(N, 3)`` each:
-    half the distance to the nearest box, and at least 0.05.
+    """The near plane of a point light's cube at ``position`` over casters whose boxes run from ``low`` to ``high``,
+    ``(N, 3)`` each: half the distance to the nearest box, and at least 0.05.
 
-    The distance is to the box and not to its corners: a wide face can pass close to a light whose corners are all far from it.
+    The distance is to the box and not to its corners: a wide face can pass close to a light whose corners are all far
+    from it.
     """
     gap = np.maximum(np.maximum(np.asarray(low, dtype='d') - position, position - np.asarray(high, dtype='d')), 0.0)
     if not len(gap):
@@ -596,7 +600,8 @@ def lets_light_through(node: Any) -> bool:
     """Whether a shape's material lets light through it: a transmission or a transparency above 0."""
     material = getattr(getattr(node, 'appearance', None), 'material', None)
     try:
-        return float(getattr(material, 'transmission', 0.0) or 0.0) > 0.0 or float(getattr(material, 'transparency', 0.0) or 0.0) > 0.0
+        return float(getattr(material, 'transmission', 0.0)
+                     or 0.0) > 0.0 or float(getattr(material, 'transparency', 0.0) or 0.0) > 0.0
     except (TypeError, ValueError):
         return False
 

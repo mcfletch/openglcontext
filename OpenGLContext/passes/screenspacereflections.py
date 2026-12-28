@@ -31,7 +31,8 @@ from OpenGLContext.passes.hiz import HiZ
 from OpenGLContext.passes.reflectionsettling import NEW_FRAME, ReflectionSettling
 from OpenGLContext.render import blocks, resources, targets, uniforms
 from OpenGLContext.render.device import (
-    ColorOps, FilterMode, MipmapMode, SamplerDescription, TextureDescription, TextureFormat, TextureTarget, TextureUsage,
+    ColorOps, FilterMode, MipmapMode, SamplerDescription, TextureDescription, TextureFormat, TextureTarget,
+    TextureUsage,
     WrapMode,
 )
 from OpenGLContext.render.resources import TextureObject
@@ -114,7 +115,8 @@ class ScreenSpaceReflections:
         # the distance of each texel's surface, which the next frame's resolve checks its history against
         for name in ('distance0', 'distance1'):
             self._textures[name] = _texture(*half, TextureFormat.R32_FLOAT, FilterMode.NEAREST)
-        self._targets['traced'] = targets.create_target([TextureTarget(self._textures['traced'])], None, 'reflection traced')
+        self._targets['traced'] = targets.create_target([TextureTarget(self._textures['traced'])], None,
+                                                        'reflection traced')
         for number in (0, 1):
             name = 'filtered%d' % number
             self._targets[name] = targets.create_target(
@@ -167,7 +169,8 @@ class ScreenSpaceReflections:
         previous = self._textures['filtered%d' % (1 - self._write)]
         written = self._textures['filtered%d' % self._write]
         self._run('resolve', 'filtered%d' % self._write, values,
-                  (depth, gbuffer.normal, gbuffer.surface, traced, previous, self._textures['distance%d' % (1 - self._write)]))
+                  (depth, gbuffer.normal, gbuffer.surface, traced, previous,
+                   self._textures['distance%d' % (1 - self._write)]))
         probe = ambient_specular if ambient_specular is not None else gbuffer.ambient_specular
         self._run('apply', 'apply', values,
                   (scene, gbuffer.surface, probe, gbuffer.specular_weight, written, depth, gbuffer.normal))

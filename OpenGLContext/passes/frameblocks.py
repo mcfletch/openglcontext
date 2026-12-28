@@ -135,7 +135,9 @@ _lights_held = 0
 
 @contextlib.contextmanager
 def writing_lights(before: Before = None) -> Iterator[None]:
-    """Lights set inside the block are committed once, as it ends: a frame that sets the slots of 8 lights writes the buffer once and not 8 times."""
+    """Lights set inside the block are committed once, as it ends: a frame that sets the slots of 8 lights writes the
+    buffer once and not 8 times.
+    """
     global _lights_held
     _lights_held += 1
     try:
@@ -147,7 +149,9 @@ def writing_lights(before: Before = None) -> Iterator[None]:
 
 
 def set_num_lights(count: int, before: Before = None) -> None:
-    """Make ``count`` slots (at most the block holds) the lights, and commit the block unless inside :func:`writing_lights`."""
+    """Make ``count`` slots (at most the block holds) the lights, and commit the block unless inside
+    :func:`writing_lights`.
+    """
     state = _lights()
     state.set('numLights', min(int(count), blocks.MAX_LIGHTS))
     if not _lights_held:

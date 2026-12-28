@@ -1,8 +1,10 @@
-"""The buffers a frame's lights are read from: every view's light records, and the tile lists of the views that have them.
+"""The buffers a frame's lights are read from: every view's light records, and the tile lists of the views that have
+them.
 
-The lit surface (``shaders/slang/_lit_frame.slang``) reads both as storage buffers, at the places each view's ``Frame`` block names
-(:func:`~OpenGLContext.passes.device.framescene.with_light_info`).  :class:`LightStore` grows them with the lights of the frame; how many
-lights a frame may have is the device's storage buffer range divided by the size of a record.
+The lit surface (``shaders/slang/_lit_frame.slang``) reads both as storage buffers, at the places each view's ``Frame``
+block names (:func:`~OpenGLContext.passes.device.framescene.with_light_info`).  :class:`LightStore` grows them with the
+lights of the frame; how many lights a frame may have is the device's storage buffer range divided by the size of a
+record.
 
 See ``docs/vulkan.rst#vulkan-lights``.
 """
@@ -22,8 +24,8 @@ __all__ = ['LightStore', 'ViewPlace']
 #: The least bytes of either buffer: a storage buffer cannot be empty.
 _LEAST = 256
 
-#: Where a view's lights are: the index of its first light, the index of its tile lists in the tile buffer (``NO_TILES`` where it has none)
-#: and the tiles of a row.
+#: Where a view's lights are: the index of its first light, the index of its tile lists in the tile buffer (``NO_TILES``
+#: where it has none) and the tiles of a row.
 ViewPlace = tuple[int, int, int]
 
 
@@ -34,7 +36,8 @@ class LightStore:
         self._device = device
         self._lights: Buffer = device.create_buffer(BufferUsage.STORAGE, size=_LEAST)
         self._tiles: Buffer = device.create_buffer(BufferUsage.STORAGE, size=_LEAST)
-        #: Counts the times a buffer was replaced by a larger one, which a bind group made of the old ones needs to know.
+        #: Counts the times a buffer was replaced by a larger one, which a bind group made of the old ones needs to
+        #: know.
         self.serial = 0
         #: The lights every view of the last frame wrote, and those left out for want of room.
         self.written = 0
@@ -56,8 +59,9 @@ class LightStore:
     def write(self, views: Sequence[ViewLights]) -> list[ViewPlace]:
         """Write the lights and tile lists of ``views`` in turn; where each view's are.
 
-        A view's lights past the device's capacity are not written, and its count is the frame block's to lower.  The words of a view whose
-        lists the device makes (:class:`~OpenGLContext.passes.device.lighttiles.DeviceTiles`) are left for its binning to write.
+        A view's lights past the device's capacity are not written, and its count is the frame block's to lower.  The
+        words of a view whose lists the device makes (:class:`~OpenGLContext.passes.device.lighttiles.DeviceTiles`) are
+        left for its binning to write.
         """
         capacity = self.capacity
         records = bytearray()
@@ -98,6 +102,8 @@ class LightStore:
         return held
 
     def bindings(self) -> list[Any]:
-        """The bindings of the frame group that read the lights and tile lists (:data:`~OpenGLContext.passes.device.devicepass.LIGHT_BINDINGS`)."""
+        """The bindings of the frame group that read the lights and tile lists
+        (:data:`~OpenGLContext.passes.device.devicepass.LIGHT_BINDINGS`).
+        """
         from OpenGLContext.render.device import BufferBinding
         return [BufferBinding(4, self._lights), BufferBinding(5, self._tiles)]

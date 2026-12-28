@@ -2,10 +2,10 @@
 
 A volume is drawn as the back faces of its box, with no depth test, and each fragment marches its ray through the voxels
 (``shaders/volume.wgsl``, generated for the node's plan by :mod:`~OpenGLContext.passes.volumewgsl` from the same
-:class:`~OpenGLContext.scenegraph.volumestyles.Plan` that ``volume.frag`` is made from).  A ray stops at the first opaque
-surface, which it reads from the frame's own depth buffer: the volume is drawn in a pass that holds that buffer read-only
-(:attr:`~OpenGLContext.passes.device.nodedrawers.NodeDraw.reads_depth`), so the buffer is bound as a depth texture and
-nothing is copied.  Volumes blend with the other transparent draws, farthest first.
+:class:`~OpenGLContext.scenegraph.volumestyles.Plan` that ``volume.frag`` is made from).  A ray stops at the first
+opaque surface, which it reads from the frame's own depth buffer: the volume is drawn in a pass that holds that buffer
+read-only (:attr:`~OpenGLContext.passes.device.nodedrawers.NodeDraw.reads_depth`), so the buffer is bound as a depth
+texture and nothing is copied.  Volumes blend with the other transparent draws, farthest first.
 
 The voxels and each texture a style reads are 3D ``rgba8unorm`` textures kept for as long as the pixels they were made
 from are the node's; a transfer table is one slice deep when it is 2D.  The block of one draw is the plan's values
@@ -48,13 +48,15 @@ class _Program:
     def __init__(self, device: Device, plan: volumestyles.Plan) -> None:
         self.layout = volumewgsl.block_layout(plan)
         self.values = UniformValues(self.layout)
-        #: Whether the march reads the frame's depth to stop at opaque surfaces, which a device that cannot read a depth texture texel by texel does not.
+        #: Whether the march reads the frame's depth to stop at opaque surfaces, which a device that cannot read a depth
+        #: texture texel by texel does not.
         self.scene_depth = device.depth_texel_reads
         self.shader = volumewgsl.source(plan, self.scene_depth)
         self.ring = UniformRing(device, self.layout.size + _TAIL_BYTES)
         self.group = (
             BindingLayout(0, BindingKind.UNIFORM, ShaderStages.GRAPHICS, dynamic=True),
-            BindingLayout(1, BindingKind.TEXTURE_3D, ShaderStages.FRAGMENT), BindingLayout(2, BindingKind.SAMPLER, ShaderStages.FRAGMENT),
+            BindingLayout(1, BindingKind.TEXTURE_3D, ShaderStages.FRAGMENT),
+            BindingLayout(2, BindingKind.SAMPLER, ShaderStages.FRAGMENT),
             *((BindingLayout(3, BindingKind.DEPTH_TEXTURE, ShaderStages.FRAGMENT),) if self.scene_depth else ()),
             *(BindingLayout(binding, kind, ShaderStages.FRAGMENT)
               for _name, texture, sampler in volumewgsl.texture_bindings(plan)
@@ -66,10 +68,12 @@ class _Program:
         key = (target.color_format, target.depth_format, front_face, target.pick)
         found = self.pipelines.get(key)
         if found is None:
-            # The back faces of the box: the march finds the box and the opaque surfaces itself, and the camera may be inside the box.
+            # The back faces of the box: the march finds the box and the opaque surfaces itself, and the camera may be
+            # inside the box.
             if target.pick:
                 # The id and the depth of the first half opaque sample, which is also the pick's depth buffer value.
-                state = PipelineState(cull=CullMode.FRONT, front_face=FrontFace(front_face), depth=DepthState(True, CompareFunction.LESS_EQUAL))
+                state = PipelineState(cull=CullMode.FRONT, front_face=FrontFace(front_face),
+                                      depth=DepthState(True, CompareFunction.LESS_EQUAL))
                 entry = 'volume_pick_fragment'
             else:
                 state = PipelineState(cull=CullMode.FRONT, front_face=FrontFace(front_face), blend=BLEND_ALPHA)
@@ -82,7 +86,9 @@ class _Program:
 
 
 class _Held:
-    """A texture on the device and the sampler that reads it, made from ``source`` and kept while the node's pixels are it."""
+    """A texture on the device and the sampler that reads it, made from ``source`` and kept while the node's pixels are
+    it.
+    """
 
     def __init__(self, source: Any, texture: Texture, sampler: Sampler) -> None:
         self.source = source
@@ -104,7 +110,9 @@ class VolumeDrawer(NodeDrawer):
 
     # -- textures -----------------------------------------------------------------------------
     def volume(self, texture: Any) -> Optional[_Held]:
-        """The 3D texture of a volume texture node (its voxels, a segment or normal volume), or None before the node has pixels."""
+        """The 3D texture of a volume texture node (its voxels, a segment or normal volume), or None before the node has
+        pixels.
+        """
         data = texture.volumeData()
         if data is None:
             return None
@@ -113,7 +121,8 @@ class VolumeDrawer(NodeDrawer):
             depth, height, width = data.shape[:3]
             state = framescene.sampler_state(texture, (width, height, depth))
             sampler = self.device.create_sampler(
-                filter=state.filter, min_filter=state.filter, wrap=state.wrap_s, wrap_t=state.wrap_t, wrap_r=state.wrap_r or state.wrap_s)
+                filter=state.filter, min_filter=state.filter, wrap=state.wrap_s, wrap_t=state.wrap_t,
+                wrap_r=state.wrap_r or state.wrap_s)
             held = self._held[texture] = _Held(data, self.upload(data), sampler)
         return held
 
@@ -127,14 +136,17 @@ class VolumeDrawer(NodeDrawer):
                 return None
             if self._table_sampler is None:
                 self._table_sampler = self.device.create_sampler(filter='linear', wrap='clamp')
-            held = self._held[texture] = _Held(source, self.upload(pixels if pixels.ndim == 4 else pixels[None]), self._table_sampler)
+            held = self._held[texture] = _Held(source, self.upload(pixels if pixels.ndim == 4 else pixels[None]),
+                                               self._table_sampler)
         return held
 
     def upload(self, data: np.ndarray) -> Texture:
-        """``(depth, height, width, channels)`` uint8 voxels as a 3D RGBA texture, a luminance volume as (L, L, L, 1)."""
+        """``(depth, height, width, channels)`` uint8 voxels as a 3D RGBA texture, a luminance volume as (L, L, L, 1).
+        """
         rgba = np.stack([framescene.rgba_of(each) for each in data])
         depth, height, width = rgba.shape[:3]
-        made = self.device.create_texture(width, height, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST, depth=depth)
+        made = self.device.create_texture(width, height, TextureFormat.RGBA8_UNORM,
+                                          TextureUsage.SAMPLED | TextureUsage.COPY_DST, depth=depth)
         for index in range(depth):
             made.write(rgba[index], layer=index)
         return made
@@ -142,7 +154,8 @@ class VolumeDrawer(NodeDrawer):
     def stand_in(self) -> Texture:
         """A depth texture for a pass that does not hold the frame's depth, which the march does not read."""
         if self._no_depth is None:
-            self._no_depth = self.device.create_texture(1, 1, TextureFormat.DEPTH24, TextureUsage.SAMPLED | TextureUsage.RENDER)
+            self._no_depth = self.device.create_texture(1, 1, TextureFormat.DEPTH24,
+                                                        TextureUsage.SAMPLED | TextureUsage.RENDER)
         return self._no_depth
 
     def textures(self, plan: volumestyles.Plan) -> Optional[list[_Held]]:
@@ -182,7 +195,8 @@ class VolumeDrawer(NodeDrawer):
         values.set('uInverseProjection', unprojection)
         values.set('uDimensions', size)
         values.set('uVoxels', [float(each) for each in voxels])
-        values.set('uViewport', [float(frame.origin[0]), float(frame.origin[1]), float(frame.size[0]), float(frame.size[1])])
+        values.set('uViewport', [float(frame.origin[0]), float(frame.origin[1]), float(frame.size[0]),
+                                 float(frame.size[1])])
         values.set('uHasSceneDepth', 0)
         values.set('uStep', volumemath.STEP)
         values.set('uMaxSteps', volumemath.MAX_STEPS)
@@ -193,13 +207,15 @@ class VolumeDrawer(NodeDrawer):
             values.set(name, value)
         records = list(frame.lights)[:volumemath.MAX_LIGHTS] if plan.lights else []
         mask = int(frame.scopes.mask(path)) if frame.scopes is not None and records else 0
-        lights = b''.join(record.pack() for record in records).ljust(volumemath.MAX_LIGHTS * volumewgsl.LIGHT_BYTES, b'\0')
+        lights = b''.join(record.pack() for record in records).ljust(volumemath.MAX_LIGHTS * volumewgsl.LIGHT_BYTES,
+                                                                     b'\0')
         return (bytes(values.data) + nodedrawers.display_block(frame, scene_fog_only=True)
                 + np.array([len(records), mask & 0xFFFFFFFF, 0, 0], np.uint32).tobytes() + lights)
 
     def group(self, program: _Program, pipeline: Pipeline, buffer: Buffer, voxels: _Held, depth: Texture,
               held: list[_Held]) -> BindGroup:
-        key = (pipeline, buffer, voxels.texture, voxels.sampler, depth, *(each.texture for each in held), *(each.sampler for each in held))
+        key = (pipeline, buffer, voxels.texture, voxels.sampler, depth, *(each.texture for each in held),
+               *(each.sampler for each in held))
         found = self._groups.get(key)
         if found is None:
             if len(self._groups) > 16:
@@ -239,10 +255,12 @@ class VolumeDrawer(NodeDrawer):
         def record(encoder: RenderPassEncoder, target: NodeTarget) -> None:
             pipeline = program.pipeline(self.device, target, front)
             if target.depth is not None and program.scene_depth:
-                # A pass that holds the frame's depth read-only, or the pick's, which samples it: the rays stop at the opaque surfaces in it.
+                # A pass that holds the frame's depth read-only, or the pick's, which samples it: the rays stop at the
+                # opaque surfaces in it.
                 buffer.write(_ONE, offset + flag)
             encoder.set_pipeline(pipeline)
-            encoder.set_bind_group(0, self.group(program, pipeline, buffer, voxels, target.depth or self.stand_in(), held), offsets=(offset,))
+            encoder.set_bind_group(0, self.group(program, pipeline, buffer, voxels, target.depth or self.stand_in(),
+                                                 held), offsets=(offset,))
             encoder.set_vertex_buffer(0, self._box)
             encoder.draw(len(volumemath.CUBE))
 

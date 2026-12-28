@@ -31,7 +31,8 @@ class DrawRecords:
     where the determinant is singular.
     """
 
-    __slots__ = ('exact', 'held', 'modelview', 'normal', 'previous', '_derived', '_rows', '_projection', '_projection_bytes')
+    __slots__ = ('exact', 'held', 'modelview', 'normal', 'previous', '_derived', '_rows', '_projection',
+                 '_projection_bytes')
 
     def __init__(self, matrices: Sequence[Any], previous: Any = None) -> None:
         #: The matrices the rows were made from, kept so that their identities stay theirs.
@@ -40,7 +41,8 @@ class DrawRecords:
         self.previous: Any = None if previous is None else np.ascontiguousarray(previous, dtype=np.float32)
         count = len(matrices)
         if count:
-            #: The matrices as given, in the precision they were made in, for what is derived from them (a level of detail, a winding).
+            #: The matrices as given, in the precision they were made in, for what is derived from them (a level of
+            #: detail, a winding).
             self.exact = np.asarray(matrices).reshape(count, 4, 4)
             self.modelview = np.ascontiguousarray(self.exact, dtype=np.float32)
         else:
@@ -56,7 +58,9 @@ class DrawRecords:
 
     @classmethod
     def of_stack(cls, matrices: Any) -> 'DrawRecords':
-        """The records of the ``(n, 4, 4)`` array ``matrices``, for a pass that reads a draw's row by its position and does not look one up by matrix object."""
+        """The records of the ``(n, 4, 4)`` array ``matrices``, for a pass that reads a draw's row by its position and
+        does not look one up by matrix object.
+        """
         stack = np.ascontiguousarray(np.asarray(matrices), dtype=np.float32).reshape(-1, 4, 4)
         records = cls.__new__(cls)
         records.held = stack

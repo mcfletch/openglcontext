@@ -97,7 +97,9 @@ class RunBuffers:
         self._meshes: weakref.WeakKeyDictionary[Any, Any] = weakref.WeakKeyDictionary()
 
     def write(self, instances: np.ndarray, found: np.ndarray) -> None:
-        """Hold ``instances`` (:func:`~OpenGLContext.passes.instancing.pack_instance_buffer`) and the ``found`` commands for the next draw"""
+        """Hold ``instances`` (:func:`~OpenGLContext.passes.instancing.pack_instance_buffer`) and the ``found`` commands
+        for the next draw
+        """
         if self._instances is None:
             self._instances = resources.create_buffer(BufferUsage.VERTEX, data=instances, hint=BufferHint.DYNAMIC)
         elif not _same(self._held_instances, instances):
@@ -116,7 +118,8 @@ class RunBuffers:
         if mesh is None:
             from OpenGLContext.passes.instancing import INSTANCE_LAYOUT
             mesh = self._meshes[pool] = draws.create_mesh(
-                PrimitiveTopology.TRIANGLE_LIST, [*pool.vertex_inputs(), (self._instances, INSTANCE_LAYOUT)], 0, pool.index_buffer)
+                PrimitiveTopology.TRIANGLE_LIST, [*pool.vertex_inputs(), (self._instances, INSTANCE_LAYOUT)], 0,
+                pool.index_buffer)
         mesh.bind()
         try:
             draws.multi_draw_indirect(PrimitiveTopology.TRIANGLE_LIST, count, 0, IndexFormat.UINT32, self._commands)

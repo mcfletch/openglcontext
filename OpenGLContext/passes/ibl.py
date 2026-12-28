@@ -51,7 +51,8 @@ from OpenGLContext.strictfailures import release_or_log
 
 log = logging.getLogger(__name__)
 
-#: The largest value a half float holds: the probe's textures are half floats, and a driver makes a brighter value infinite.
+#: The largest value a half float holds: the probe's textures are half floats, and a driver makes a brighter value
+#: infinite.
 HALF_MAX = float(np.finfo(np.float16).max)
 
 
@@ -324,7 +325,8 @@ def _gl_context_present() -> bool:
 
 
 def _make_probe_cube(size: int, levels: int, layers: int, array: bool = False) -> TextureObject:
-    """A cube map (or an array of cube maps, ``layers`` faces in all) of RGBA16F, clamped, trilinear where it has mips."""
+    """A cube map (or an array of cube maps, ``layers`` faces in all) of RGBA16F, clamped, trilinear where it has mips.
+    """
     tex = resources.create_texture(TextureDescription(
         size, size, TextureFormat.RGBA16_FLOAT, TextureUsage.SAMPLED | TextureUsage.RENDER,
         layers=layers, cube=True, array=array, mip_levels=levels))
@@ -494,9 +496,8 @@ def _resized(pixels: np.ndarray, size: int) -> np.ndarray:
 class EnvironmentRead(NamedTuple):
     """How a convolution reads its environment cube: turned and scaled
 
-    ``turn`` is a 3x3 rotation, as :class:`~OpenGLContext.scenegraph.imagebasedlight.ImageBasedLight`
-    turns its faces (a direction ``d`` reads the cube at ``d @ turn``);
-    ``scale`` multiplies each channel.
+    ``turn`` is a 3x3 rotation, as :class:`~OpenGLContext.scenegraph.imagebasedlight.ImageBasedLight` turns its faces (a
+    direction ``d`` reads the cube at ``d @ turn``); ``scale`` multiplies each channel.
     """
 
     turn: Any = None
@@ -855,13 +856,11 @@ class IBLProbe(object):
     def convolve(self, env: int, layer: int, size: Optional[int] = None) -> bool:
         """Fill ``layer`` of the arrays from the environment cube ``env``.
 
-        ``env`` is a mip-mapped ``RGBA16F`` cube of ``size`` texels a side
-        (:attr:`ENV_SIZE` where ``size`` is None), which the prefilter samples
-        at lower mips to keep fireflies out of the rough end. Layer 0 is the scene's own, and a plain-cube probe has no
-        other layer, so either is refused. Returns whether the layer was
-        filled; the caller's framebuffer, viewport, program and depth-test,
-        culling and blending switches are as they were either way, and
-        texture unit 0 is the active one.
+        ``env`` is a mip-mapped ``RGBA16F`` cube of ``size`` texels a side (:attr:`ENV_SIZE` where ``size`` is None),
+        which the prefilter samples at lower mips to keep fireflies out of the rough end. Layer 0 is the scene's own,
+        and a plain-cube probe has no other layer, so either is refused. Returns whether the layer was filled; the
+        caller's framebuffer, viewport, program and depth-test, culling and blending switches are as they were either
+        way, and texture unit 0 is the active one.
         """
         if not self.arrayed or not 0 < layer < self.layers or not self.ready:
             return False
@@ -1022,7 +1021,8 @@ class IBLProbe(object):
 
     def _upload_face(self, texture: TextureObject, level: int, layer: int, face: int,
                      pixels: np.ndarray) -> None:
-        texture.write(half_rgba(pixels), level=level, layer=6 * layer + face if texture.kind is TextureKind.CUBE_ARRAY else face)
+        texture.write(half_rgba(pixels), level=level,
+                      layer=6 * layer + face if texture.kind is TextureKind.CUBE_ARRAY else face)
 
     def grow(self, layers: int) -> None:
         """Make room for at least ``layers`` layers, keeping those already filled.

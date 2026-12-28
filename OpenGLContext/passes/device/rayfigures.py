@@ -1,18 +1,19 @@
 """Skinned figures in the ray scene of a device frame, on a device with ray queries.
 
-A figure the static store holds is posed by the vertex stage, from the joint palette, so its triangles are nowhere in memory where a ray
-could meet them.  :class:`FigureRays` gives each such figure a :class:`~OpenGLContext.render.rays.PosedRayGeometry`: a range of positions
-in one buffer that a compute pass (``shaders/slang/ray_pose.slang``) writes each frame from the figure's vertices at rest, its joints and
-weights and the palette, as the skinned vertex stage poses them.  The ray scene builds a structure of each range once, in the figure's own
-space, and refits it over the new positions in a frame in which the palette range of its pose was written
-(:meth:`~OpenGLContext.passes.device.jointpalette.SkinPalette.written_at`): a figure the level of detail of its animation leaves still is not
-refitted (:meth:`~OpenGLContext.render.rays.RayScene.refit`).  The figure's place is its instance's transform.  :class:`RefitSchedule`
-builds one structure in :data:`REBUILD_FRAMES` anew in each frame, in turn, so that no tree is refitted from a pose far from the one it
-was built over for longer than that.
+A figure the static store holds is posed by the vertex stage, from the joint palette, so its triangles are nowhere in
+memory where a ray could meet them.  :class:`FigureRays` gives each such figure a
+:class:`~OpenGLContext.render.rays.PosedRayGeometry`: a range of positions in one buffer that a compute pass
+(``shaders/slang/ray_pose.slang``) writes each frame from the figure's vertices at rest, its joints and weights and the
+palette, as the skinned vertex stage poses them.  The ray scene builds a structure of each range once, in the figure's
+own space, and refits it over the new positions in a frame in which the palette range of its pose was written
+(:meth:`~OpenGLContext.passes.device.jointpalette.SkinPalette.written_at`): a figure the level of detail of its
+animation leaves still is not refitted (:meth:`~OpenGLContext.render.rays.RayScene.refit`).  The figure's place is its
+instance's transform.  :class:`RefitSchedule` builds one structure in :data:`REBUILD_FRAMES` anew in each frame, in
+turn, so that no tree is refitted from a pose far from the one it was built over for longer than that.
 
-The figures are casters: the rays of shadows meet them, those of reflections, occlusion and bounce light do not.  A figure whose material is
-alpha-masked is tested by its record as any masked caster is, which reads the triangles' coordinates from the mesh at rest: a pose moves a
-triangle's corners and leaves its coordinates as they were.
+The figures are casters: the rays of shadows meet them, those of reflections, occlusion and bounce light do not.  A
+figure whose material is alpha-masked is tested by its record as any masked caster is, which reads the triangles'
+coordinates from the mesh at rest: a pose moves a triangle's corners and leaves its coordinates as they were.
 """
 from __future__ import annotations
 
@@ -55,8 +56,9 @@ _LAYOUT = (
 
 
 class Rest(NamedTuple):
-    """A skinned mesh's vertices at rest, ``(n, 3)`` float32, their joints and weights as :data:`~OpenGLContext.passes.device.jointpalette.SKIN_LAYOUT` packs
-    them, and its triangles, ``(t, 3)`` uint32, in the order the ray scene's copy of the mesh numbers them."""
+    """A skinned mesh's vertices at rest, ``(n, 3)`` float32, their joints and weights as
+    :data:`~OpenGLContext.passes.device.jointpalette.SKIN_LAYOUT` packs them, and its triangles, ``(t, 3)`` uint32, in
+    the order the ray scene's copy of the mesh numbers them."""
 
     positions: np.ndarray
     skin: bytes
@@ -68,8 +70,9 @@ _RESTS: 'weakref.WeakKeyDictionary[Any, Optional[Rest]]' = weakref.WeakKeyDictio
 
 
 def rest_of(static: Any) -> Optional[Rest]:
-    """What the posed triangles of the skinned shape ``static`` are made from: the positions of its mesh, the joints and weights of its
-    geometry, one of each for each vertex, and the triangles; None where it is not a skinned mesh of triangles, or they do not agree.  Kept with the mesh."""
+    """What the posed triangles of the skinned shape ``static`` are made from: the positions of its mesh, the joints and
+    weights of its geometry, one of each for each vertex, and the triangles; None where it is not a skinned mesh of
+    triangles, or they do not agree.  Kept with the mesh."""
     mesh = static.mesh
     if mesh is None or static.skin is None or static.kind != 'mesh':
         return None
@@ -82,19 +85,24 @@ def rest_of(static: Any) -> Optional[Rest]:
     if arrays is not None and 'POSITION' in arrays.attributes:
         positions = np.ascontiguousarray(arrays.attributes['POSITION'], dtype=np.float32).reshape(-1, 3)
         indices = arrays.indices
-        # The triangles as the ray scene's geometry of the mesh has them (FrameRays.geometry), which a masked figure's record names.
-        corners = (np.arange(len(positions) - len(positions) % 3, dtype=np.uint32) if indices is None else np.asarray(indices, dtype=np.uint32)).ravel()
+        # The triangles as the ray scene's geometry of the mesh has them (FrameRays.geometry), which a masked figure's
+        # record names.
+        corners = (np.arange(len(positions) - len(positions) % 3, dtype=np.uint32) if indices is None
+                   else np.asarray(indices, dtype=np.uint32)).ravel()
         skin = jointpalette.skin_vertex_data(static.skin)
         if len(corners) >= 3 and len(skin) == len(positions) * jointpalette.SKIN_LAYOUT.stride:
-            found = Rest(positions, skin, np.ascontiguousarray(corners[:len(corners) - len(corners) % 3].reshape(-1, 3)))
+            found = Rest(
+                positions, skin, np.ascontiguousarray(corners[: len(corners) - len(corners) % 3].reshape(-1, 3))
+            )
     _RESTS[mesh] = found
     return found
 
 
 def sources_of(rows: Sequence[tuple[int, int, int, float]], count: int) -> np.ndarray:
-    """The ``(n, 2)`` uint32 table ``ray_pose.slang`` reads: for each of ``count`` positions, the vertex at rest it is posed from and the first
-    joint of its figure plus one, from rows of ``(first position, positions, first vertex at rest, joint)``, where the joint is the scope's
-    (:func:`~OpenGLContext.passes.device.jointpalette.scope_joint`: the first joint plus one, 0 at rest).  A position no row names is :data:`NOTHING`."""
+    """The ``(n, 2)`` uint32 table ``ray_pose.slang`` reads: for each of ``count`` positions, the vertex at rest it is
+    posed from and the first joint of its figure plus one, from rows of ``(first position, positions, first vertex at
+    rest, joint)``, where the joint is the scope's (:func:`~OpenGLContext.passes.device.jointpalette.scope_joint`: the
+    first joint plus one, 0 at rest).  A position no row names is :data:`NOTHING`."""
     table = np.zeros((count, 2), dtype=np.uint32)
     table[:, 1] = NOTHING
     for first, positions, rest, joint in rows:
@@ -104,7 +112,8 @@ def sources_of(rows: Sequence[tuple[int, int, int, float]], count: int) -> np.nd
 
 
 class RefitSchedule:
-    """Which of a frame's posed geometries are refitted and which are built anew: :data:`REBUILD_FRAMES` frames see each built once, in turn.
+    """Which of a frame's posed geometries are refitted and which are built anew: :data:`REBUILD_FRAMES` frames see each
+    built once, in turn.
 
     No device: :meth:`frame` takes the geometries the scene holds already, in a steady order, and answers the two lists.
     """
@@ -130,8 +139,8 @@ class RefitSchedule:
 
 
 class _Placed:
-    """A figure's posed geometry: its mesh, the geometry over its range of the buffer, its mesh's first vertex at rest, and the scope its
-    first joint was written from."""
+    """A figure's posed geometry: its mesh, the geometry over its range of the buffer, its mesh's first vertex at rest,
+    and the scope its first joint was written from."""
 
     __slots__ = ('__weakref__', 'geometry', 'mesh', 'start', 'tail')
 
@@ -147,7 +156,9 @@ _GROWN = _Placed(None, None, 0)
 
 
 class Posed(NamedTuple):
-    """What :meth:`FigureRays.pose` made of a frame's figures: each entry's geometry in their order, and those refitted and built anew."""
+    """What :meth:`FigureRays.pose` made of a frame's figures: each entry's geometry in their order, and those refitted
+    and built anew.
+    """
 
     geometries: list[PosedRayGeometry]
     refitted: list[PosedRayGeometry]
@@ -179,8 +190,9 @@ class FigureRays:
         self._written = -1
         self._extent = 0
         self._grown = False
-        #: The placed geometries the table of sources was last written for, in their order, the first joint of each one's range of the
-        #: palette (-1 at rest), whether the table was written again since the last frame, and the palette's serial the last frame read.
+        #: The placed geometries the table of sources was last written for, in their order, the first joint of each
+        #: one's range of the palette (-1 at rest), whether the table was written again since the last frame, and the
+        #: palette's serial the last frame read.
         self._order: list[_Placed] = []
         self._bases = np.zeros(0, dtype=np.intp)
         self._rewritten = False
@@ -191,8 +203,9 @@ class FigureRays:
         self.failed = False
 
     def pose(self, entries: Sequence[Any], palette: jointpalette.SkinPalette) -> Optional[Posed]:
-        """Write the posed positions of the static store's figures ``entries`` (each :func:`rest_of` its static), and answer their geometries; None
-        where the device cannot pose them, after which the caller leaves the figures to the shadow maps."""
+        """Write the posed positions of the static store's figures ``entries`` (each :func:`rest_of` its static), and
+        answer their geometries; None where the device cannot pose them, after which the caller leaves the figures to
+        the shadow maps."""
         if self.failed:
             return None
         try:
@@ -215,14 +228,17 @@ class FigureRays:
         if not written.all():
             moved = {geometry for geometry, posed in zip(geometries, written.tolist(), strict=True) if posed}
             refitted = [geometry for geometry in refitted if geometry in moved]
-            # A structure is built anew over a pose that it was not built over, so a scene in which nothing is posed changes nothing.
+            # A structure is built anew over a pose that it was not built over, so a scene in which nothing is posed
+            # changes nothing.
             rebuilt = [geometry for geometry in rebuilt if geometry in moved or geometry in self._refitted]
         self._refitted.update(refitted)
         self._refitted.difference_update(rebuilt)
         return Posed(geometries, refitted, rebuilt)
 
     def _written_since(self, palette: jointpalette.SkinPalette) -> np.ndarray:
-        """Whether the pose of each figure of the table of sources was written since the last frame: its palette range, or the table itself."""
+        """Whether the pose of each figure of the table of sources was written since the last frame: its palette range,
+        or the table itself.
+        """
         seen, self._seen = self._seen, palette.serial
         if self._rewritten:
             self._rewritten = False
@@ -248,7 +264,8 @@ class FigureRays:
             if start is None:
                 return _GROWN
             assert self._rest is not None and self._skin is not None
-            self._rest.write(np.concatenate([rest.positions, np.zeros((count, 1), np.float32)], axis=1).tobytes(), 16 * start)
+            self._rest.write(np.concatenate([rest.positions, np.zeros((count, 1), np.float32)], axis=1).tobytes(),
+                             16 * start)
             self._skin.write(rest.skin, jointpalette.SKIN_LAYOUT.stride * start)
             self._starts[mesh] = start
             weakref.finalize(mesh, _give_back, weakref.ref(self._vertices), start, count)
@@ -256,14 +273,16 @@ class FigureRays:
         if first is None:
             return _GROWN
         assert self._posed is not None
-        made = self._placed[entry] = _Placed(mesh, PosedRayGeometry(rest.positions, rest.indices, vertices=self._posed, first=first), start)
+        made = self._placed[entry] = _Placed(mesh, PosedRayGeometry(rest.positions, rest.indices, vertices=self._posed,
+                                                                    first=first), start)
         weakref.finalize(made, _give_back, weakref.ref(self._positions), first, count)
         self._layout += 1
         return made
 
     def _take(self, which: str, count: int) -> Optional[int]:
-        """The start of a range of ``count`` in the allocator ``which`` (``_vertices`` at rest or ``_positions`` posed); None where it had no room, after
-        which its buffers are larger ones, holding nothing, and every figure is placed again."""
+        """The start of a range of ``count`` in the allocator ``which`` (``_vertices`` at rest or ``_positions`` posed);
+        None where it had no room, after which its buffers are larger ones, holding nothing, and every figure is placed
+        again."""
         ranges: RangeAllocator = getattr(self, which)
         start = ranges.allocate(count)
         if start is not None:
@@ -285,7 +304,8 @@ class FigureRays:
     def _write_sources(self, entries: Sequence[Any], placed: Sequence[_Placed]) -> None:
         """Write the table of sources where a range or a figure's first joint is not what it was written with."""
         tails = [entry.tail for entry in entries]
-        if (self._written == self._layout and len(placed) == len(self._order) and all(map(operator.is_, placed, self._order))
+        if (self._written == self._layout and len(placed) == len(self._order)
+            and all(map(operator.is_, placed, self._order))
                 and all(each.tail is tail for each, tail in zip(placed, tails, strict=True))):
             return
         rows = []
@@ -296,7 +316,9 @@ class FigureRays:
         self._extent = max((first + count for first, count, _rest, _joint in rows), default=0)
         table = sources_of(rows, self._extent)
         if self._sources is None or self._sources.size < table.nbytes:
-            self._sources = self.device.create_buffer(BufferUsage.STORAGE, size=max(table.nbytes, 2 * (0 if self._sources is None else self._sources.size), 8))
+            self._sources = self.device.create_buffer(
+                BufferUsage.STORAGE, size=max(table.nbytes, 2 * (0 if self._sources is None else self._sources.size), 8)
+            )
             self._group = None
         if table.nbytes:
             self._sources.write(table.tobytes())
@@ -306,20 +328,26 @@ class FigureRays:
         self._rewritten = True
 
     def _dispatch(self, palette: jointpalette.SkinPalette) -> None:
-        """Run the compute pass that writes the posed positions, in a frame of its own that runs ahead of the next submission, with what the ray scene refits after it."""
+        """Run the compute pass that writes the posed positions, in a frame of its own that runs ahead of the next
+        submission, with what the ray scene refits after it.
+        """
         device = self.device
         if self._pipeline is None:
             self._pipeline = device.create_compute_pipeline(
-                ComputePipelineDescription(slang.module_program(device, 'ray_pose', compute='pose_vertices'), (_LAYOUT,)))
+                ComputePipelineDescription(slang.module_program(device, 'ray_pose', compute='pose_vertices'),
+                                           (_LAYOUT,)))
         if self._count != self._extent:
             self._record.write(np.array([self._extent, 0, 0, 0], dtype=np.uint32).tobytes())
             self._count = self._extent
-        assert self._sources is not None and self._rest is not None and self._skin is not None and self._posed is not None
+        assert (
+            self._sources is not None and self._rest is not None and self._skin is not None and self._posed is not None
+        )
         buffers = (self._sources, self._rest, self._skin, palette.buffer, self._posed)
         held = self._group
         if held is None or not all(map(_same, held[0], buffers)):
             group = device.create_bind_group(self._pipeline, 0, [
-                BufferBinding(0, self._record), *(BufferBinding(index, buffer) for index, buffer in enumerate(buffers, start=1))])
+                BufferBinding(0, self._record),
+                *(BufferBinding(index, buffer) for index, buffer in enumerate(buffers, start=1))])
             held = self._group = (buffers, group)
         frame = device.begin_frame()
         with frame.compute_pass() as encoder:

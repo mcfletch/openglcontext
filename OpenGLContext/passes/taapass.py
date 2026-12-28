@@ -24,7 +24,8 @@ from OpenGLContext.passes import temporalaa
 from OpenGLContext.passes.glscreenpass import ScreenPass
 from OpenGLContext.render import blocks, resources, targets, uniforms
 from OpenGLContext.render.device import (
-    FilterMode, MipmapMode, SamplerDescription, TextureDescription, TextureFormat, TextureTarget, TextureUsage, WrapMode,
+    FilterMode, MipmapMode, SamplerDescription, TextureDescription, TextureFormat, TextureTarget, TextureUsage,
+    WrapMode,
 )
 from OpenGLContext.render.resources import TextureObject
 from OpenGLContext.render.targets import RenderTarget

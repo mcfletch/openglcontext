@@ -14,16 +14,16 @@ rung         what it changes                                                    
              :data:`LEVEL_DETAIL`
 ===========  ================================================================================  =====
 
-The cost is the GPU time of a frame beside the same frame at full quality, which is what the ladder predicts
-a climb by.  :class:`QualityLadder` counts readings as :class:`~OpenGLContext.passes.dynamicresolution.DynamicResolution`
-does:
+The cost is the GPU time of a frame beside the same frame at full quality, which is what the ladder predicts a climb by.
+ :class:`QualityLadder` counts readings as :class:`~OpenGLContext.passes.dynamicresolution.DynamicResolution` does:
 
 * it goes down after :data:`DROP_AFTER` readings in a row over the target, to the dearest rung the reading
   predicts fits;
 * it goes up one rung after :data:`RAISE_AFTER` readings in a row at which that rung is predicted under
   ``headroom`` of the target;
 * a climb that is taken back soon doubles the count the next one waits for, up to :data:`MOST_PATIENCE` times as long
-  (:class:`~OpenGLContext.passes.dynamicresolution.FrameTimeSteps`), so a scene on which a rung saves more than predicted settles.
+  (:class:`~OpenGLContext.passes.dynamicresolution.FrameTimeSteps`), so a scene on which a rung saves more than
+  predicted settles.
 
 :class:`QualityGovernor` gives each reading to the ladder or to dynamic resolution, one of the two: quality
 gives way first and resolution once the ladder is on its last rung; resolution comes back first.  A reading
@@ -39,16 +39,19 @@ from typing import Any, NamedTuple, Optional
 
 from OpenGLContext.passes.dynamicresolution import MOST_PATIENCE, DynamicResolution, FrameTimeSteps
 
-__all__ = ['DROP_AFTER', 'LEVEL_DETAIL', 'MERGE_DISTANCE', 'MOST_PATIENCE', 'RAISE_AFTER', 'RUNGS', 'SETTINGS', 'QualityGovernor', 'QualityLadder', 'Rung', 'rungs_for']
+__all__ = ['DROP_AFTER', 'LEVEL_DETAIL', 'MERGE_DISTANCE', 'MOST_PATIENCE', 'RAISE_AFTER', 'RUNGS', 'SETTINGS',
+           'QualityGovernor', 'QualityLadder', 'Rung', 'rungs_for']
 
 #: The readings in a row over the target that take the ladder down.
 DROP_AFTER = 6
-#: The readings in a row with room for the rung above that take the ladder up.  A reading arrives every two or three frames.
+#: The readings in a row with room for the rung above that take the ladder up.  A reading arrives every two or three
+#: frames.
 RAISE_AFTER = 90
-#: The metres beyond which the last rung shades glowing shapes' lights that are close together as one (``lights.mergeDistance``).
+#: The metres beyond which the last rung shades glowing shapes' lights that are close together as one
+#: (``lights.mergeDistance``).
 MERGE_DISTANCE = 20.0
-#: The share of the detail the last rung draws the level-of-detail nodes with (``quality.levelDetail``): each switches to a coarser level at about
-#: the distance where it would have at twice the metres, so the shapes drawn are fewer.
+#: The share of the detail the last rung draws the level-of-detail nodes with (``quality.levelDetail``): each switches
+#: to a coarser level at about the distance where it would have at twice the metres, so the shapes drawn are fewer.
 LEVEL_DETAIL = 0.5
 
 
@@ -62,13 +65,15 @@ class Rung(NamedTuple):
     cost: float
 
 
-#: The rungs, full quality first.  Each is listed with what it adds to the ones above it; :func:`rungs_for` gives each all it holds.
+#: The rungs, full quality first.  Each is listed with what it adds to the ones above it; :func:`rungs_for` gives each
+#: all it holds.
 RUNGS: tuple[Rung, ...] = (
     Rung('full', MappingProxyType({}), 1.0),
     Rung('shared', MappingProxyType({'lights.sampleShare': 2, 'lights.sampleNearest': True, 'reflections.rayShare': 2,
                                          'occlusion.rayShare': 2, 'fog.haloLights': 4}), 0.82),
     Rung('coarse', MappingProxyType({'quality.shadingRate': '2x1'}), 0.74),
-    Rung('distant', MappingProxyType({'lights.mergeDistance': MERGE_DISTANCE, 'quality.levelDetail': LEVEL_DETAIL}), 0.52),
+    Rung('distant', MappingProxyType({'lights.mergeDistance': MERGE_DISTANCE, 'quality.levelDetail': LEVEL_DETAIL}),
+         0.52),
 )
 
 #: Every setting a rung changes.
@@ -76,7 +81,8 @@ SETTINGS: frozenset[str] = frozenset(name for rung in RUNGS for name in rung.set
 
 
 def rungs_for(allowed: Container[str], rungs: Sequence[Rung] = RUNGS) -> tuple[Rung, ...]:
-    """The rungs of ``rungs`` where only the settings in ``allowed`` may be changed, each holding its own and those of the rungs above.
+    """The rungs of ``rungs`` where only the settings in ``allowed`` may be changed, each holding its own and those of
+    the rungs above.
 
     A rung that would change nothing more than the one above it is left out; full quality is always first.
     """
@@ -100,7 +106,8 @@ class QualityLadder(FrameTimeSteps):
     def __init__(self, target: float, rungs: Optional[Sequence[Rung]] = None, drop_after: int = DROP_AFTER,
                  raise_after: int = RAISE_AFTER, headroom: float = 0.85) -> None:
         self.rungs: tuple[Rung, ...] = tuple(rungs) if rungs is not None else rungs_for(SETTINGS)
-        #: The rungs from the cheapest, as :class:`~OpenGLContext.passes.dynamicresolution.FrameTimeSteps` numbers its steps.
+        #: The rungs from the cheapest, as :class:`~OpenGLContext.passes.dynamicresolution.FrameTimeSteps` numbers its
+        #: steps.
         self._steps = self.rungs[::-1]
         super().__init__(target, len(self._steps), drop_after, raise_after, headroom)
 
@@ -124,7 +131,9 @@ class QualityLadder(FrameTimeSteps):
         return self.rung
 
     def reset(self, rung: str) -> None:
-        """Hold the rung named ``rung``, the cheapest where there is none of that name, and forget the readings in progress."""
+        """Hold the rung named ``rung``, the cheapest where there is none of that name, and forget the readings in
+        progress.
+        """
         self._index = next((index for index, each in enumerate(self._steps) if each.name == rung), 0)
         self.restart()
 
@@ -149,7 +158,11 @@ class QualityGovernor:
         resolution does; under it, the resolution comes back to its ceiling before the ladder climbs.
         """
         ladder = self.ladder
-        if rung != ladder.rung.name or gpu_milliseconds < 0.0 or (resolution is not None and abs(scale - resolution.scale) > 1e-6):
+        if (
+            rung != ladder.rung.name
+            or gpu_milliseconds < 0.0
+            or (resolution is not None and abs(scale - resolution.scale) > 1e-6)
+        ):
             return
         over = gpu_milliseconds > ladder.target
         if over and cpu_milliseconds is not None and cpu_milliseconds >= gpu_milliseconds:

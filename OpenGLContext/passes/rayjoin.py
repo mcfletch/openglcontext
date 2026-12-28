@@ -1,11 +1,12 @@
 """Which placements of the ray scene are traced as the parts of one structure.
 
-A ray goes into the structure of every placement whose box it crosses.  Meshes that overlap (the leaves, bark and trunk of a tree; the
-surfaces of one block of a town) make it do that many times over.  Meshes placed at one transform with one mask are traced faster as the
-parts of one structure (:class:`~OpenGLContext.render.rays.JoinedRayGeometry`).
+A ray goes into the structure of every placement whose box it crosses.  Meshes that overlap (the leaves, bark and trunk
+of a tree; the surfaces of one block of a town) make it do that many times over.  Meshes placed at one transform with
+one mask are traced faster as the parts of one structure (:class:`~OpenGLContext.render.rays.JoinedRayGeometry`).
 
-:func:`groups_of` says which rows of a set of placements go together.  :class:`RayJoins` keeps the joined geometries and has the ray scene
-make their structures, a few a frame: the placements are traced one by one until the structures wanted are made.
+:func:`groups_of` says which rows of a set of placements go together.  :class:`RayJoins` keeps the joined geometries and
+has the ray scene make their structures, a few a frame: the placements are traced one by one until the structures wanted
+are made.
 """
 from __future__ import annotations
 
@@ -20,8 +21,8 @@ from OpenGLContext.render.rays import JoinedRayGeometry, PosedRayGeometry, RayGe
 
 __all__ = ['CELL', 'TRIANGLES', 'RayJoins', 'groups_of']
 
-#: The side of a cell, in the units of the geometry: parts centred in one cell may be joined, so that what arrives or leaves in one place makes
-#: the structures of that place again and no others.
+#: The side of a cell, in the units of the geometry: parts centred in one cell may be joined, so that what arrives or
+#: leaves in one place makes the structures of that place again and no others.
 CELL = 256.0
 #: The most triangles of a joined structure, which bounds the time one takes to make.
 TRIANGLES = 1 << 18
@@ -49,9 +50,11 @@ def _shape(geometry: RayGeometry) -> _Shape:
 
 
 def groups_of(geometries: Sequence[RayGeometry], keys: Sequence[Optional[Hashable]]) -> list[list[int]]:
-    """The rows to join, each group a list of two rows or more that have one key and geometry centred in one cell, with :data:`TRIANGLES` triangles at most.
+    """The rows to join, each group a list of two rows or more that have one key and geometry centred in one cell, with
+    :data:`TRIANGLES` triangles at most.
 
-    A row whose key is None, or whose geometry is posed, is not joined.  The rows of a group are in the order their geometries were first seen.
+    A row whose key is None, or whose geometry is posed, is not joined.  The rows of a group are in the order their
+    geometries were first seen.
     """
     together: dict[tuple[Hashable, tuple[int, ...]], list[tuple[int, int, int]]] = {}
     # Many rows share a geometry: each is measured once for the call.
@@ -83,26 +86,32 @@ def groups_of(geometries: Sequence[RayGeometry], keys: Sequence[Optional[Hashabl
 
 
 class RayJoins:
-    """The joined geometries of the placements of a ray ``scene``, kept for each set of placements (``'fixed'``, ``'moving'``) while the set uses them."""
+    """The joined geometries of the placements of a ray ``scene``, kept for each set of placements (``'fixed'``,
+    ``'moving'``) while the set uses them.
+    """
 
     def __init__(self, scene: RayScene) -> None:
         self.scene = scene
-        #: Counts the times :meth:`prepare` finished the structures that were wanted, after which a set of placements made from
-        #: :meth:`join` is out of date.
+        #: Counts the times :meth:`prepare` finished the structures that were wanted, after which a set of placements
+        #: made from :meth:`join` is out of date.
         self.version = 0
         #: Whether a structure has been made since :attr:`version` last counted.
         self._fresh = False
         self._sets: dict[str, dict[tuple[RayGeometry, ...], JoinedRayGeometry]] = {}
-        #: Those of each set whose structures were not made when it was last looked at: a frame with none of them does nothing here.
+        #: Those of each set whose structures were not made when it was last looked at: a frame with none of them does
+        #: nothing here.
         self._unmade: dict[str, list[JoinedRayGeometry]] = {}
-        #: Geometries whose places are not always those of what they were joined with, which a set of moving placements leaves alone.
+        #: Geometries whose places are not always those of what they were joined with, which a set of moving placements
+        #: leaves alone.
         self._apart: weakref.WeakSet[RayGeometry] = weakref.WeakSet()
 
-    def join(self, name: str, geometries: Sequence[RayGeometry], keys: Sequence[Optional[Hashable]]) -> list[tuple[list[int], JoinedRayGeometry]]:
-        """``(rows, joined geometry)`` of each group of the set ``name`` whose structure is made: the rows, in the order of the parts, are placed as that one.
+    def join(self, name: str, geometries: Sequence[RayGeometry],
+             keys: Sequence[Optional[Hashable]]) -> list[tuple[list[int], JoinedRayGeometry]]:
+        """``(rows, joined geometry)`` of each group of the set ``name`` whose structure is made: the rows, in the order
+        of the parts, are placed as that one.
 
-        ``keys`` names what must be the same of two rows for them to be one placement: its transform, mask and the like.  The groups whose
-        structures are not made are those :meth:`prepare` makes.
+        ``keys`` names what must be the same of two rows for them to be one placement: its transform, mask and the like.
+         The groups whose structures are not made are those :meth:`prepare` makes.
         """
         if name == 'moving' and self._apart:
             keys = [None if geometry in self._apart else key for geometry, key in zip(geometries, keys, strict=True)]
@@ -134,9 +143,11 @@ class RayJoins:
         return list(dict.fromkeys(joined for unmade in self._unmade.values() for joined in unmade))
 
     def prepare(self) -> None:
-        """Have the scene make structures of :meth:`wanted`, as many as a frame has time for, and count :attr:`version` when none is left to make.
+        """Have the scene make structures of :meth:`wanted`, as many as a frame has time for, and count :attr:`version`
+        when none is left to make.
 
-        Structures that take several frames are counted once, since making a set of placements again takes some milliseconds of a frame.
+        Structures that take several frames are counted once, since making a set of placements again takes some
+        milliseconds of a frame.
         """
         wanted = self.wanted()
         if wanted:
@@ -170,5 +181,7 @@ class RayJoins:
         self._unmade.pop(name, None)
 
     def part_ways(self, geometries: Iterable[RayGeometry]) -> None:
-        """Leave ``geometries`` out of the groups of moving placements from now on: their places were one when they were joined and are not."""
+        """Leave ``geometries`` out of the groups of moving placements from now on: their places were one when they were
+        joined and are not.
+        """
         self._apart.update(geometries)

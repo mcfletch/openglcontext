@@ -28,7 +28,8 @@ from OpenGLContext.render.compat import Face
 from OpenGLContext.render import state as render_state
 from OpenGLContext.render.capabilities import RenderCapabilities
 from OpenGLContext.render.device import (
-    BufferHint, BufferUsage, CullMode, FrontFace, PrimitiveTopology, VertexAttribute, VertexFormat, VertexLayout, VertexStep,
+    BufferHint, BufferUsage, CullMode, FrontFace, PrimitiveTopology, VertexAttribute, VertexFormat, VertexLayout,
+    VertexStep,
 )
 from OpenGLContext.scenegraph import vertexsemantics
 from OpenGLContext.scenegraph.geometryarrays import FLOAT_ROWS
@@ -593,7 +594,8 @@ class InstanceGroup:
     placement set is among them.
     """
 
-    __slots__ = ('key', 'geometry', 'appearance', 'members', 'needs', 'packed', 'rows', 'run', 'sets', 'stack', 'table', 'master', 'world')
+    __slots__ = ('key', 'geometry', 'appearance', 'members', 'needs', 'packed', 'rows', 'run', 'sets', 'stack', 'table',
+                 'master', 'world')
 
     def __init__(self, key: Any, geometry: Any, appearance: Any,
                  members: list) -> None:
@@ -601,7 +603,8 @@ class InstanceGroup:
         self.geometry = geometry
         self.appearance = appearance
         self.members = members
-        #: The members' modelviews as one ``(N,4,4)`` array, where the pass that made the group held them stacked; else None.
+        #: The members' modelviews as one ``(N,4,4)`` array, where the pass that made the group held them stacked; else
+        #: None.
         self.stack: Optional[np.ndarray] = None
         #: What :func:`group_material_table` answered and what it was worked out against.
         self.table: Optional[tuple[Any, tuple[list, list]]] = None
@@ -610,8 +613,9 @@ class InstanceGroup:
         #: The optional parts of the lit program its members need, and the
         #: :func:`~OpenGLContext.passes.shapestate.generation` they were worked out at.
         self.needs: Optional[tuple[int, frozenset[str]]] = None
-        #: The :func:`~OpenGLContext.passes.shapestate.generation` the rest was worked out at, what of the group decides which
-        #: neighbours it is drawn with in one call (:mod:`~OpenGLContext.passes.instanceruns`), and the mesh's place in its pool.
+        #: The :func:`~OpenGLContext.passes.shapestate.generation` the rest was worked out at, what of the group decides
+        #: which neighbours it is drawn with in one call (:mod:`~OpenGLContext.passes.instanceruns`), and the mesh's
+        #: place in its pool.
         self.run: Optional[tuple[int, Optional[Hashable], Any]] = None
         #: The world matrices of the members stacked, which a shadow pass places them from in each cascade.
         self.world: Optional[np.ndarray] = None
@@ -902,7 +906,8 @@ class GroupMemo:
     (``apart``) are all as they were.
     """
 
-    __slots__ = ('answered', 'apart', 'arrangement', 'generation', 'groups', 'minimum', 'shapes', 'signs', 'singles', 'states')
+    __slots__ = ('answered', 'apart', 'arrangement', 'generation', 'groups', 'minimum', 'shapes', 'signs', 'singles',
+                 'states')
 
     def __init__(self) -> None:
         self.shapes: Optional[list[Any]] = None

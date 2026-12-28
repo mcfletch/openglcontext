@@ -1,6 +1,5 @@
 """One view of a device pass's frame as the parts of the pass pass it between them: what is asked for, what the walk of
-its shapes made, and
-what its text and shapes are compiled with."""
+its shapes made, and what its text and shapes are compiled with."""
 
 from __future__ import annotations
 
@@ -107,7 +106,8 @@ class ViewShapes:
     crowd_casters: list[CasterBatch] = dataclasses.field(default_factory=list)
     crowd_shapes: set[Any] = dataclasses.field(default_factory=set)
     crowd_used: int = 0
-    #: The crowds made this walk from the shapes themselves, for :meth:`~OpenGLContext.passes.device.crowddraws.DeviceCrowds.record_crowds`.
+    #: The crowds made this walk from the shapes themselves, for
+    #: :meth:`~OpenGLContext.passes.device.crowddraws.DeviceCrowds.record_crowds`.
     made_crowds: Optional[tuple] = None
     #: Whether everything drawn has bounds.
     bounded: bool = True

@@ -41,20 +41,18 @@ log = logging.getLogger(__name__)
 #: draws a mirror is faster without the mirror's code in it.
 #:
 #: ``clearcoat``, ``sheen`` and ``transmission`` are the lobes of
-#: :data:`~OpenGLContext.passes.pbrpass.PBR_OPTIONAL_FEATURES`; ``extension-textures`` the
-#: maps of the glTF material extensions (iridescence thickness, transmission and the like);
-#: ``texture-layers`` an X3D appearance's texture layers and projectors;
-#: ``planar-reflection`` the reflection atlas; ``zone-probes`` a zone's own environment
-#: probe; ``volume-scatter`` the volume scattering buffer; ``probe-grid`` a LightProbeGrid's
-#: coefficients and visibility records; ``alpha-test`` the ``discard`` of an alpha-masked
-#: material and of an unfilled polygon, which a program of opaque surfaces does without so that
-#: the depth test runs before the fragment is shaded; ``extension-lobes`` iridescence, anisotropy,
-#: retroreflection, diffuse transmission and the absorption of a volume; ``phong`` X3D's Phong
-#: equation for a document's Material; ``water`` the ripple of a surface with a wave style;
-#: ``zone-loops`` the loops over the zones a draw is inside, which a frame with no environment
-#: zone does without; ``zone-own-probes`` the reads of the probes that zones carry of their own,
-#: which a frame whose zones only scale the scene's environment does without; ``vertex-lit`` the diffuse light of the class that works it out at the vertices
-#: (:func:`lighting_class`), which no program holds unless it is named; ``lightmap`` the baked light of a material's lightmap.
+#: :data:`~OpenGLContext.passes.pbrpass.PBR_OPTIONAL_FEATURES`; ``extension-textures`` the maps of the glTF material
+#: extensions (iridescence thickness, transmission and the like); ``texture-layers`` an X3D appearance's texture layers
+#: and projectors; ``planar-reflection`` the reflection atlas; ``zone-probes`` a zone's own environment probe;
+#: ``volume-scatter`` the volume scattering buffer; ``probe-grid`` a LightProbeGrid's coefficients and visibility
+#: records; ``alpha-test`` the ``discard`` of an alpha-masked material and of an unfilled polygon, which a program of
+#: opaque surfaces does without so that the depth test runs before the fragment is shaded; ``extension-lobes``
+#: iridescence, anisotropy, retroreflection, diffuse transmission and the absorption of a volume; ``phong`` X3D's Phong
+#: equation for a document's Material; ``water`` the ripple of a surface with a wave style; ``zone-loops`` the loops
+#: over the zones a draw is inside, which a frame with no environment zone does without; ``zone-own-probes`` the reads
+#: of the probes that zones carry of their own, which a frame whose zones only scale the scene's environment does
+#: without; ``vertex-lit`` the diffuse light of the class that works it out at the vertices (:func:`lighting_class`),
+#: which no program holds unless it is named; ``lightmap`` the baked light of a material's lightmap.
 SHADER_FEATURES: tuple[str, ...] = (
     'clearcoat', 'sheen', 'transmission', 'extension-textures', 'texture-layers',
     'planar-reflection', 'zone-probes', 'volume-scatter', 'probe-grid', 'alpha-test',
@@ -66,15 +64,17 @@ VERTEX_LIT = 'vertex-lit'
 #: What a material that says its lighting is per pixel adds to its needs; :func:`lighting_class` removes it.
 PIXEL_LIT = 'pixel-lit'
 
-#: What a frame adds to every draw's needs for each value of ``drawing.vertexLighting`` but ``off``; :func:`lighting_class` removes it.
+#: What a frame adds to every draw's needs for each value of ``drawing.vertexLighting`` but ``off``;
+#: :func:`lighting_class` removes it.
 POLICIES: dict[str, str] = {'cutouts': 'vertex-lit-cutouts', 'all': 'vertex-lit-all'}
 
 #: The parts a draw may need and still be given the vertex-lit class by the context's rule: the class has no
 #: clearcoat, sheen, transmission, layers, mirrors, scattering, Phong or water.
 VERTEX_LIT_PARTS = frozenset({'alpha-test', 'extension-lobes', 'extension-textures', 'lightmap'})
 
-#: The part of a variant that ends the fragment shader once the alpha test is made, for the depth pass of the alpha-masked
-#: surfaces (:mod:`OpenGLContext.passes.depthprepass`). It is not one of the parts ``shaderFeatures`` names.
+#: The part of a variant that ends the fragment shader once the alpha test is made, for the depth pass of the
+#: alpha-masked surfaces (:mod:`OpenGLContext.passes.depthprepass`). It is not one of the parts ``shaderFeatures``
+#: names.
 CUTOUT_DEPTH = 'cutout-depth'
 
 #: The parts that decide what alpha a fragment has: the test, and the layers and maps it is read through.
@@ -342,11 +342,13 @@ def frame_needs(*, environment_zones: bool = False, own_zone_probes: bool = Fals
 
 
 def lighting_class(needs: frozenset[str]) -> frozenset[str]:
-    """``needs`` with the marks of how a draw is lit resolved: the parts of the program, with ``vertex-lit`` where the draw has the class
+    """``needs`` with the marks of how a draw is lit resolved: the parts of the program, with ``vertex-lit`` where the
+    draw has the class
 
     A material's ``lighting`` of ``vertex`` has it, and one of ``pixel`` has not. For a material that says ``auto`` the
-    frame's mark (``drawing.vertexLighting``) gives it to a cutout (``cutouts``) or to any draw (``all``) whose other parts
-    are ones the class has (:data:`VERTEX_LIT_PARTS`). The depth pass of the cutouts is not lit, so it never has it.
+    frame's mark (``drawing.vertexLighting``) gives it to a cutout (``cutouts``) or to any draw (``all``) whose other
+    parts are ones the class has (:data:`VERTEX_LIT_PARTS`). The depth pass of the cutouts is not lit, so it never has
+    it.
     """
     marks = {PIXEL_LIT, *POLICIES.values()}
     parts = needs - marks

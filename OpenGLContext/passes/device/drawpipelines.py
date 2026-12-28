@@ -1,8 +1,9 @@
 """The pipelines, bind groups and draw recording of a device pass.
 
-:func:`describe` is the pipeline of a draw from its :class:`DrawTraits` and the :class:`~OpenGLContext.passes.device.passstates.PassState`
-of the pass, with no device.  A :class:`DevicePipelines` keeps the pipelines, bind groups and plans made on one device and records
-draws into a render pass with them.  The buffers of the frame being drawn are its host's (:class:`DrawSources`).
+:func:`describe` is the pipeline of a draw from its :class:`DrawTraits` and the
+:class:`~OpenGLContext.passes.device.passstates.PassState` of the pass, with no device.  A :class:`DevicePipelines`
+keeps the pipelines, bind groups and plans made on one device and records draws into a render pass with them.  The
+buffers of the frame being drawn are its host's (:class:`DrawSources`).
 """
 
 from __future__ import annotations
@@ -39,24 +40,27 @@ if TYPE_CHECKING:
     from OpenGLContext.passes.device.devicepass import DevicePass
 
 
-#: The Slang module of the lit surface, which also draws the backgrounds, lines, points, shadow casters, picks, G-buffer and motion.
+#: The Slang module of the lit surface, which also draws the backgrounds, lines, points, shadow casters, picks, G-buffer
+#: and motion.
 LIT_MODULE = 'pbr_lit'
 
 
 def lit_defines(layers: bool = True, blockers: bool = True, rays: bool = False, tabled: bool = False) -> dict[str, int]:
-    """The definitions of the variant of :data:`LIT_MODULE` for a choice of ``layers``, ``blockers``, ``rays`` and ``tabled``.
+    """The definitions of the variant of :data:`LIT_MODULE` for a choice of ``layers``, ``blockers``, ``rays`` and
+    ``tabled``.
 
     With ``layers`` false the module has no texture layer bindings and a chain reads white, for a device whose stages
     bind fewer than :data:`LIT_TEXTURES` textures (:func:`layers_fit`).  With ``blockers`` false a soft spot shadow
     filters over a fixed radius where the module would search the shadow map for the blockers, for a device that cannot
     read a depth texture texel by texel.  With ``rays`` its lights' shadows are traced
-    (:mod:`~OpenGLContext.passes.device.rayshadows`), which Vulkan alone has.  With ``tabled`` the maps are read from a table of
-    textures (:mod:`~OpenGLContext.passes.device.maptables`), which Vulkan alone binds.
+    (:mod:`~OpenGLContext.passes.device.rayshadows`), which Vulkan alone has.  With ``tabled`` the maps are read from a
+    table of textures (:mod:`~OpenGLContext.passes.device.maptables`), which Vulkan alone binds.
     """
     return {'LAYERS': int(layers), 'BLOCKERS': int(blockers), 'RAY_SHADOWS': int(rays), 'TABLE': int(tabled)}
 
 
-#: The sampled textures the lit pipelines bind to the fragment stage: 13 in the object group, the shadow maps' 2 and the environment's 7.
+#: The sampled textures the lit pipelines bind to the fragment stage: 13 in the object group, the shadow maps' 2 and the
+#: environment's 7.
 LIT_TEXTURES = 22
 #: Those the lit pipelines bind without the texture layers, which are 4 textures, a cube array and a 3D texture.
 LIT_TEXTURES_WITHOUT_LAYERS = 16
@@ -83,11 +87,13 @@ def lit_groups(group: tuple[BindingLayout, ...], layers: bool) -> tuple[BindingL
     return tuple(each for each in group if each.index not in LAYER_BINDINGS)
 
 
-#: The frame's bind group: the view's ``Frame`` block, the lights of the frame and the tile lists of the views that have them.
+#: The frame's bind group: the view's ``Frame`` block, the lights of the frame and the tile lists of the views that have
+#: them.
 FRAME_GROUP = (BindingLayout(0, BindingKind.UNIFORM, ShaderStages.GRAPHICS, dynamic=True),
-               BindingLayout(4, BindingKind.STORAGE, ShaderStages.FRAGMENT), BindingLayout(5, BindingKind.STORAGE, ShaderStages.FRAGMENT))
-#: The motion pass's frame group: the frame block, the table of the matrices of the draws that moved, the joint palette of the frame before
-#: and the model-view each instance of an instanced draw had.
+               BindingLayout(4, BindingKind.STORAGE, ShaderStages.FRAGMENT),
+               BindingLayout(5, BindingKind.STORAGE, ShaderStages.FRAGMENT))
+#: The motion pass's frame group: the frame block, the table of the matrices of the draws that moved, the joint palette
+#: of the frame before and the model-view each instance of an instanced draw had.
 MOTION_FRAME_GROUP = (*FRAME_GROUP, *motionbuffers.FRAME_BINDINGS)
 #: A draw of lines, points, a background or a shadow caster reads its object block alone.
 PLAIN_GROUP = (BindingLayout(0, BindingKind.UNIFORM, ShaderStages.GRAPHICS, dynamic=True),)
@@ -98,17 +104,20 @@ PLAIN_GROUP = (BindingLayout(0, BindingKind.UNIFORM, ShaderStages.GRAPHICS, dyna
 OBJECT_GROUP = (
     BindingLayout(0, BindingKind.UNIFORM, ShaderStages.GRAPHICS, dynamic=True),
     BindingLayout(1, BindingKind.UNIFORM, ShaderStages.GRAPHICS, dynamic=True),
-    *(BindingLayout(2 + index, BindingKind.TEXTURE, ShaderStages.FRAGMENT) for index in range(len(framescene.MAP_CHANNELS))),
+    *(BindingLayout(2 + index, BindingKind.TEXTURE, ShaderStages.FRAGMENT)
+      for index in range(len(framescene.MAP_CHANNELS))),
     *(BindingLayout(2 + len(framescene.MAP_CHANNELS) + index, BindingKind.SAMPLER, ShaderStages.FRAGMENT)
       for index in range(len(framescene.MAP_CHANNELS))),
     BindingLayout(16, BindingKind.TEXTURE_ARRAY, ShaderStages.FRAGMENT),
     BindingLayout(17, BindingKind.SAMPLER, ShaderStages.FRAGMENT),
     # The texture layers: a 2D texture and a sampler for each place in the chain, a cube map and a 3D texture.
     *(BindingLayout(20 + index, BindingKind.TEXTURE, ShaderStages.FRAGMENT) for index in range(MAX_LAYERS)),
-    *(BindingLayout(20 + MAX_LAYERS + index, BindingKind.SAMPLER, ShaderStages.FRAGMENT) for index in range(MAX_LAYERS)),
+    *(BindingLayout(20 + MAX_LAYERS + index, BindingKind.SAMPLER, ShaderStages.FRAGMENT)
+      for index in range(MAX_LAYERS)),
     BindingLayout(28, BindingKind.TEXTURE_CUBE_ARRAY, ShaderStages.FRAGMENT),
     BindingLayout(29, BindingKind.TEXTURE_3D, ShaderStages.FRAGMENT),
-    # The table of states: a draw's LocalFog, ClipPlanes, baked light and wave (statetable.py), which water's vertex stage reads too.
+    # The table of states: a draw's LocalFog, ClipPlanes, baked light and wave (statetable.py), which water's vertex
+    # stage reads too.
     BindingLayout(31, BindingKind.STORAGE, ShaderStages.GRAPHICS),
     # The table of zone states: the environment layers of the zones that reach a draw (framezones.py).
     BindingLayout(32, BindingKind.STORAGE, ShaderStages.FRAGMENT),
@@ -118,11 +127,14 @@ OBJECT_GROUP = (
 
 
 #: A lit surface drawn as lines or points reads its mesh as storage: the vertices and the corner indices.
-WIRE_GROUP = (*OBJECT_GROUP, BindingLayout(18, BindingKind.STORAGE, ShaderStages.VERTEX), BindingLayout(19, BindingKind.STORAGE, ShaderStages.VERTEX))
+WIRE_GROUP = (*OBJECT_GROUP, BindingLayout(18, BindingKind.STORAGE, ShaderStages.VERTEX),
+              BindingLayout(19, BindingKind.STORAGE, ShaderStages.VERTEX))
 #: A skinned mesh drawn as lines or points also reads each vertex's joints and weights, and the joint palette.
-SKINNED_WIRE_GROUP = (*WIRE_GROUP, BindingLayout(30, BindingKind.STORAGE, ShaderStages.VERTEX), BindingLayout(35, BindingKind.STORAGE, ShaderStages.VERTEX))
+SKINNED_WIRE_GROUP = (*WIRE_GROUP, BindingLayout(30, BindingKind.STORAGE, ShaderStages.VERTEX),
+                      BindingLayout(35, BindingKind.STORAGE, ShaderStages.VERTEX))
 
-#: A skinned lit surface also reads the joint palette, which is binding 30 of the group (``joint_palette`` in the shader).
+#: A skinned lit surface also reads the joint palette, which is binding 30 of the group (``joint_palette`` in the
+#: shader).
 SKINNED_OBJECT_GROUP = (*OBJECT_GROUP, BindingLayout(30, BindingKind.STORAGE, ShaderStages.VERTEX))
 #: A skinned shadow caster reads its object block and the palette.
 SKINNED_PLAIN_GROUP = (*PLAIN_GROUP, BindingLayout(30, BindingKind.STORAGE, ShaderStages.VERTEX))
@@ -140,7 +152,8 @@ INSTANCED_OBJECT_GROUP = (
 )
 #: The same for the static store's draws on a device with a table of textures: the maps are the table's, whose group
 #: (:data:`~OpenGLContext.passes.device.maptables.TABLE_GROUP`) is the pipeline's last.
-TABLED_OBJECT_GROUP = tuple(each for each in INSTANCED_OBJECT_GROUP if each.index not in range(2, 2 + len(framescene.MAP_CHANNELS)))
+TABLED_OBJECT_GROUP = tuple(each for each in INSTANCED_OBJECT_GROUP
+                            if each.index not in range(2, 2 + len(framescene.MAP_CHANNELS)))
 #: A skinned shape of placements also reads the joint palette.
 SKINNED_INSTANCED_OBJECT_GROUP = (*INSTANCED_OBJECT_GROUP, BindingLayout(30, BindingKind.STORAGE, ShaderStages.VERTEX))
 #: So does a run of the static store's skinned figures whose maps are the table's.
@@ -150,11 +163,13 @@ SHADOW_INSTANCED_GROUP = (BindingLayout(15, BindingKind.STORAGE, ShaderStages.VE
 SKINNED_SHADOW_INSTANCED_GROUP = (*SHADOW_INSTANCED_GROUP, BindingLayout(30, BindingKind.STORAGE, ShaderStages.VERTEX))
 
 
-#: What a lit draw reads beside its shadows: the probe of :data:`~OpenGLContext.passes.device.environmentprobe.ENVIRONMENT_GROUP`
-#: the backdrop a transmissive draw refracts, and the light-probe grid (:mod:`~OpenGLContext.passes.device.probegridbuffers`).
+#: What a lit draw reads beside its shadows: the probe of
+#: :data:`~OpenGLContext.passes.device.environmentprobe.ENVIRONMENT_GROUP` the backdrop a transmissive draw refracts,
+#: and the light-probe grid (:mod:`~OpenGLContext.passes.device.probegridbuffers`).
 ENVIRONMENT_GROUP = (*environmentprobe.ENVIRONMENT_GROUP, BindingLayout(4, BindingKind.TEXTURE, ShaderStages.FRAGMENT),
                      BindingLayout(5, BindingKind.TEXTURE_ARRAY, ShaderStages.FRAGMENT),
-                     BindingLayout(6, BindingKind.TEXTURE_UNFILTERABLE, ShaderStages.FRAGMENT), BindingLayout(7, BindingKind.UNIFORM, ShaderStages.FRAGMENT),
+                     BindingLayout(6, BindingKind.TEXTURE_UNFILTERABLE, ShaderStages.FRAGMENT),
+                     BindingLayout(7, BindingKind.UNIFORM, ShaderStages.FRAGMENT),
                      BindingLayout(8, BindingKind.TEXTURE, ShaderStages.FRAGMENT), *probegridbuffers.layouts())
 
 SHADOW_GROUP = (
@@ -166,7 +181,8 @@ SHADOW_GROUP = (
 
 #: What a shadow map's depth pass adds to a fragment's depth: GL's polygon offset.
 SHADOW_FORMAT = TextureFormat.DEPTH32_FLOAT
-SHADOW_DEPTH_BIAS = DepthState(True, CompareFunction.LESS, shadowmath.SHADOW_POLYGON_OFFSET_UNITS, shadowmath.SHADOW_POLYGON_OFFSET_FACTOR)
+SHADOW_DEPTH_BIAS = DepthState(True, CompareFunction.LESS, shadowmath.SHADOW_POLYGON_OFFSET_UNITS,
+                               shadowmath.SHADOW_POLYGON_OFFSET_FACTOR)
 
 
 #: The linear HDR format the scene is drawn in while bloom is on, and the bloom chain's.
@@ -177,12 +193,15 @@ GROUP_FRAMES = 16
 
 
 class GroupTable(dict):
-    """Bind groups by key, and the :class:`~OpenGLContext.render.batcheddraws.RunPlan` of each run of draws made from them, which go when the table is cleared."""
+    """Bind groups by key, and the :class:`~OpenGLContext.render.batcheddraws.RunPlan` of each run of draws made from
+    them, which go when the table is cleared.
+    """
 
     def __init__(self, *given: Any) -> None:
         super().__init__(*given)
         self.plans: dict[tuple, Union[RunPlan, MeshPlan]] = {}
-        #: Counts the times the table was cleared, which what is made of its plans is kept for as long as it is the same.
+        #: Counts the times the table was cleared, which what is made of its plans is kept for as long as it is the
+        #: same.
         self.epoch = 0
 
     def clear(self) -> None:
@@ -191,9 +210,11 @@ class GroupTable(dict):
         self.epoch += 1
 
     def let_go(self, asked: dict[tuple, int], oldest: int) -> None:
-        """Remove the groups asked for no later than frame ``oldest`` and the plans last used no later than it, keeping the table, its epoch and the rest.
+        """Remove the groups asked for no later than frame ``oldest`` and the plans last used no later than it, keeping
+        the table, its epoch and the rest.
 
-        ``asked`` is each group's last frame and loses the keys removed.  What a pass made of the groups that remain stays valid, so a caster set is not made again.
+        ``asked`` is each group's last frame and loses the keys removed.  What a pass made of the groups that remain
+        stays valid, so a caster set is not made again.
         """
         for key in [key for key in self if asked.get(key, oldest) <= oldest]:
             del self[key]
@@ -203,11 +224,14 @@ class GroupTable(dict):
 
 
 class CasterSetPlan:
-    """What a pass made of the templates of a :class:`~OpenGLContext.passes.device.castercolumns.CasterColumns` for the state it drew them in."""
+    """What a pass made of the templates of a :class:`~OpenGLContext.passes.device.castercolumns.CasterColumns` for the
+    state it drew them in.
+    """
 
     __slots__ = ('drafts', 'epoch', 'meshes', 'pipelines', 'state', 'table', 'used')
 
-    def __init__(self, meshes: MeshSet, drafts: list[Draw], pipelines: list[Pipeline], state: tuple, table: GroupTable) -> None:
+    def __init__(self, meshes: MeshSet, drafts: list[Draw], pipelines: list[Pipeline], state: tuple,
+                 table: GroupTable) -> None:
         self.meshes = meshes
         #: The template each list of shared groups is made for, and the pipeline of each list.
         self.drafts = drafts
@@ -221,9 +245,11 @@ class CasterSetPlan:
 
 
 def _moded_state(state: PipelineState, blend: Optional[BlendState], depth: Optional[DepthState]) -> PipelineState:
-    """``state`` with the blending of a BlendMode and the depth state of a DepthMode, each None where the appearance has none.
+    """``state`` with the blending of a BlendMode and the depth state of a DepthMode, each None where the appearance has
+    none.
 
-    A polygon offset is of polygons, so a line's or a point's depth state is taken without it, on a whole number of steps.
+    A polygon offset is of polygons, so a line's or a point's depth state is taken without it, on a whole number of
+    steps.
     """
     if blend is not None:
         state = state.but(blend=blend)
@@ -291,10 +317,16 @@ class DrawTraits(NamedTuple):
     def of(cls, draw: Draw) -> 'DrawTraits':
         """The traits of ``draw``."""
         shadow = draw.kind == 'shadow'
-        omitted = materialextensions.omissions(draw.mapping) if draw.mapping is not None and not draw.wire and (draw.kind == 'mesh' or draw.lit_stream) else 0
-        return cls(draw.kind, draw.blended, draw.cull, draw.front_face, draw.extras, draw.instanced, draw.weighted, draw.pick, draw.wire,
+        omitted = (
+            materialextensions.omissions(draw.mapping)
+            if draw.mapping is not None and not draw.wire and (draw.kind == 'mesh' or draw.lit_stream)
+            else 0
+        )
+        return cls(draw.kind, draw.blended, draw.cull, draw.front_face, draw.extras, draw.instanced, draw.weighted,
+                   draw.pick, draw.wire,
                    draw.stream, draw.skin is not None, getattr(draw.mesh, 'shaded_stream', False), draw.lit_stream,
-                   draw.clipped and shadow, draw.waved and shadow, draw.features, draw.prepassed, draw.tabled, draw.discards, draw.modes, omitted)
+                   draw.clipped and shadow, draw.waved and shadow, draw.features, draw.prepassed, draw.tabled,
+                   draw.discards, draw.modes, omitted)
 
 
 class Description(NamedTuple):
@@ -338,7 +370,8 @@ def describe(traits: DrawTraits, state: PassState) -> Description:
         entries = ('line_vertex', 'line_fragment')
         layouts = (framescene.VERTEX_LAYOUT if traits.shaded else framescene.BACKGROUND_LAYOUT,)
         topology = PrimitiveTopology.LINE_LIST
-        # The fragment stage reads the table of states, which every pipeline that has it declares whether or not its draws carry a state.
+        # The fragment stage reads the table of states, which every pipeline that has it declares whether or not its
+        # draws carry a state.
         groups = (FRAME_GROUP, CLIPPED_PLAIN_GROUP)
     elif traits.kind == 'point' and not traits.lit_stream:
         entries = ('point_vertex', 'line_fragment')
@@ -359,7 +392,8 @@ def describe(traits: DrawTraits, state: PassState) -> Description:
             entries = ('shadow_waved_vertex', None)
             groups = (FRAME_GROUP, WAVED_PLAIN_GROUP)
         if traits.clipped and traits.stream is None:
-            # The planes of ClipPlanes discard fragments of a depth pass of its own, since a vertex stage has no clip distances.
+            # The planes of ClipPlanes discard fragments of a depth pass of its own, since a vertex stage has no clip
+            # distances.
             entries = ('shadow_skinned_clipped_vertex' if traits.skinned else 'shadow_clipped_vertex',
                        'shadow_clipped_fragment')
             groups = (FRAME_GROUP, SKINNED_CLIPPED_PLAIN_GROUP if traits.skinned else CLIPPED_PLAIN_GROUP)
@@ -380,18 +414,22 @@ def describe(traits: DrawTraits, state: PassState) -> Description:
                    'fragment_instanced' if traits.instanced else 'fragment_main')
         layouts = ((framescene.VERTEX_LAYOUT, framescene.EXTRAS_LAYOUT) if traits.extras
                    else (framescene.VERTEX_LAYOUT,))
-        groups = (FRAME_GROUP, TABLED_OBJECT_GROUP if traits.tabled else INSTANCED_OBJECT_GROUP if traits.instanced else OBJECT_GROUP,
+        groups = (FRAME_GROUP, TABLED_OBJECT_GROUP if traits.tabled else INSTANCED_OBJECT_GROUP if traits.instanced
+                  else OBJECT_GROUP,
                   SHADOW_GROUP, ENVIRONMENT_GROUP)
         if traits.skinned:
             entries = ('vertex_skinned_instanced' if traits.instanced else 'vertex_skinned', entries[1])
             layouts = (framescene.VERTEX_LAYOUT, framescene.EXTRAS_LAYOUT, jointpalette.SKIN_LAYOUT)
-            groups = (FRAME_GROUP, SKINNED_TABLED_OBJECT_GROUP if traits.tabled else SKINNED_INSTANCED_OBJECT_GROUP if traits.instanced
+            groups = (FRAME_GROUP, SKINNED_TABLED_OBJECT_GROUP if traits.tabled else SKINNED_INSTANCED_OBJECT_GROUP
+                      if traits.instanced
                       else SKINNED_OBJECT_GROUP, SHADOW_GROUP, ENVIRONMENT_GROUP)
         if traits.wire is not None:
             # Edges or corners of the triangles, fetched from the mesh's storage.
-            entries = ('vertex_wire_%ss' % traits.wire if not traits.skinned else 'vertex_wire_skinned_%ss' % traits.wire, 'fragment_main')
+            entries = ('vertex_wire_%ss' % traits.wire if not traits.skinned
+                       else 'vertex_wire_skinned_%ss' % traits.wire, 'fragment_main')
             layouts = ()
-            groups = (FRAME_GROUP, WIRE_GROUP if not traits.skinned else SKINNED_WIRE_GROUP, SHADOW_GROUP, ENVIRONMENT_GROUP)
+            groups = (FRAME_GROUP, WIRE_GROUP if not traits.skinned else SKINNED_WIRE_GROUP, SHADOW_GROUP,
+                      ENVIRONMENT_GROUP)
             topology = PrimitiveTopology.LINE_LIST if traits.wire == 'line' else PrimitiveTopology.POINT_LIST
         if traits.kind == 'line':
             topology = PrimitiveTopology.LINE_LIST
@@ -411,7 +449,8 @@ def describe(traits: DrawTraits, state: PassState) -> Description:
         entries = (entries[0], 'fragment_instanced_scatter' if traits.instanced else 'fragment_scatter')
         blend, color, depth_format = None, scattertargets.COLOR_FORMAT, scattertargets.DEPTH_FORMAT
     constants: dict[str, float] = (
-        {'FEATURES': float(traits.features | (traits.omitted if lit else 0))} if lit or (traits.kind in ('line', 'point') and not traits.pick) else {})
+        {'FEATURES': float(traits.features | (traits.omitted if lit else 0))} if lit
+        or (traits.kind in ('line', 'point') and not traits.pick) else {})
     if lit and state.weathered:
         constants['WEATHER'] = 1.0
     if lit and not state.mapped:
@@ -440,7 +479,8 @@ def describe(traits: DrawTraits, state: PassState) -> Description:
         if state.weighing:
             constants.update(gbuffertargets.LIT_TRACED_CONSTANTS)
     if state.moving:
-        # How far the surface moved since the frame before, in the motion texture, against the depth the colour passes left.
+        # How far the surface moved since the frame before, in the motion texture, against the depth the colour passes
+        # left.
         entries = motionbuffers.entries(traits.instanced, traits.skinned, traits.extras, traits.wire, traits.discards)
         blend, color, extra = None, motionbuffers.FORMAT, ()
         depth = motionbuffers.DEPTH
@@ -462,7 +502,8 @@ def describe(traits: DrawTraits, state: PassState) -> Description:
         blend, color, extra = oittargets.ACCUMULATE_BLEND, oittargets.ACCUMULATED_FORMAT, (oittargets.WEIGHT_FORMAT,)
         depth = DepthState(write=False, compare=CompareFunction.LESS_EQUAL)
     fixed = PipelineState(
-        topology=topology, cull=CullMode.NONE if traits.wire else CullMode(traits.cull), front_face=FrontFace(traits.front_face),
+        topology=topology, cull=CullMode.NONE if traits.wire else CullMode(traits.cull),
+        front_face=FrontFace(traits.front_face),
         depth=depth, blend=blend)
     if state.sighting:
         # Depth tested against what the frame drew, and nothing written: what passes is what shows.
@@ -471,12 +512,15 @@ def describe(traits: DrawTraits, state: PassState) -> Description:
             topology=topology, cull=fixed.cull, front_face=fixed.front_face,
             depth=DepthState(write=False, compare=CompareFunction.LESS_EQUAL))
     if state.depth_only and lit:
-        # The depth of what a later pass shows over it, the nearest kept: the vertex stage alone, or for a draw that may discard
-        # the fragment stage with no colour to write.  A prepass the shadow pass wants normals from writes them as its colour.
+        # The depth of what a later pass shows over it, the nearest kept: the vertex stage alone, or for a draw that may
+        # discard the fragment stage with no colour to write.  A prepass the shadow pass wants normals from writes them
+        # as its colour.
         color, extra = rayshadows.NORMAL_FORMAT if state.writing_normals else None, ()
         if traits.discards:
             if state.writing_normals:
-                fragment = rayshadows.CUTOUT_INSTANCED_NORMAL_ENTRY if traits.instanced else rayshadows.CUTOUT_NORMAL_ENTRY
+                fragment = (
+                    rayshadows.CUTOUT_INSTANCED_NORMAL_ENTRY if traits.instanced else rayshadows.CUTOUT_NORMAL_ENTRY
+                )
             else:
                 fragment = gbuffertargets.CUTOUT_INSTANCED_ENTRY if traits.instanced else gbuffertargets.CUTOUT_ENTRY
             entries = (entries[0], fragment)
@@ -492,14 +536,16 @@ def describe(traits: DrawTraits, state: PassState) -> Description:
             depth=DepthState(write=state.primed == 1, compare=CompareFunction.LESS_EQUAL),
             blend=fixed.blend)
     if state.back_facing and lit:
-        # The eye-space point of the nearest back face, front faces culled, into the glass's back faces (glassdraws.BackFaces).
+        # The eye-space point of the nearest back face, front faces culled, into the glass's back faces
+        # (glassdraws.BackFaces).
         entries, constants = (entries[0], 'fragment_back_face'), {}
         color, extra, depth_format = scattertargets.COLOR_FORMAT, (), scattertargets.DEPTH_FORMAT
         fixed = PipelineState(
             topology=topology, cull=CullMode.FRONT, front_face=fixed.front_face,
             depth=DepthState(write=True, compare=CompareFunction.LESS))
     if traits.modes is not None and not (
-            traits.kind in ('shadow', 'background', 'face', 'panorama') or traits.pick or traits.weighted or state.gbuffering
+            traits.kind in ('shadow', 'background', 'face', 'panorama') or traits.pick or traits.weighted
+            or state.gbuffering
             or state.moving or state.depth_only or state.sighting or state.scattering or state.back_facing):
         fixed = _moded_state(fixed, *traits.modes)
     return Description(entries, layouts, groups, color, depth_format, extra, constants, fixed)
@@ -508,7 +554,8 @@ def describe(traits: DrawTraits, state: PassState) -> Description:
 class DevicePipelines:
     """The pipelines, bind groups and plans of one device, and the recording of draws with them."""
 
-    #: Whether the draws of meshes with a plan are recorded together (:meth:`mesh_plan`); a device that records them in one call is faster for it.
+    #: Whether the draws of meshes with a plan are recorded together (:meth:`mesh_plan`); a device that records them in
+    #: one call is faster for it.
     MESH_PLANS = True
 
     def __init__(self, host: DevicePass) -> None:
@@ -520,10 +567,14 @@ class DevicePipelines:
         self._asked: dict[tuple, int] = {}
         self._shadow_sampler: Optional[Sampler] = None
 
-    def lit_program(self, device: Device, vertex: str, fragment: Optional[str] = None, tabled: bool = False, traced: bool = False) -> SourceProgram:
-        """The lit surface's program with the entry points named, in the variant this pass's device takes for draws that are ``tabled`` and trace shadows (``traced``)."""
+    def lit_program(self, device: Device, vertex: str, fragment: Optional[str] = None, tabled: bool = False,
+                    traced: bool = False) -> SourceProgram:
+        """The lit surface's program with the entry points named, in the variant this pass's device takes for draws that
+        are ``tabled`` and trace shadows (``traced``).
+        """
         return slang.module_program(device, LIT_MODULE, vertex=vertex, fragment=fragment,
-                                    defines=lit_defines(self._host.layers_bound, self._host.depth_loads, traced, tabled))
+                                    defines=lit_defines(self._host.layers_bound, self._host.depth_loads, traced,
+                                                        tabled))
 
     def pipeline(self, device: Device, draw: Draw, state: PassState) -> Pipeline:
         """The pipeline that draws ``draw`` in a pass of ``state``, made the first time one like it is asked for."""
@@ -534,8 +585,10 @@ class DevicePipelines:
             of = describe(traits, state)
             layers = self._host.layers_bound
             found = self.made[key] = device.create_pipeline(pipelines.description(
-                of.fixed, program=self.lit_program(device, of.entries[0], of.entries[1], traits.tabled, traced=state.traced),
-                vertex_layouts=of.layouts, bind_groups=tuple(lit_groups(group, layers) for group in of.groups), color_format=of.color,
+                of.fixed, program=self.lit_program(device, of.entries[0], of.entries[1], traits.tabled,
+                                                   traced=state.traced),
+                vertex_layouts=of.layouts, bind_groups=tuple(lit_groups(group, layers) for group in of.groups),
+                color_format=of.color,
                 depth_format=of.depth_format, extra_color_formats=of.extra, constants=of.constants))
         return found
 
@@ -552,12 +605,15 @@ class DevicePipelines:
         return group
 
     def let_go(self, frame: int) -> None:
-        """Forget the bind groups and plans nothing has asked for in :data:`GROUP_FRAMES` frames before ``frame``, so a texture that has been replaced is not held by one."""
+        """Forget the bind groups and plans nothing has asked for in :data:`GROUP_FRAMES` frames before ``frame``, so a
+        texture that has been replaced is not held by one.
+        """
         self.groups.let_go(self._asked, frame - GROUP_FRAMES)
 
     def encode(self, device: Device, encoder: RenderPassEncoder, draws: list[Draw],
                frame_index: int, reads: PassReads, state: PassState, backwards: bool = False) -> None:
-        """Record ``draws`` into ``encoder``, a pass of ``state`` that reads ``reads``: frame block ``frame_index``, each draw's own object block.
+        """Record ``draws`` into ``encoder``, a pass of ``state`` that reads ``reads``: frame block ``frame_index``,
+        each draw's own object block.
 
         ``backwards`` makes the parts of each multi-draw in the reverse of their order, as ``draws`` are given
         reversed, so that the surfaces at one depth are met in reverse.
@@ -572,15 +628,16 @@ class DevicePipelines:
         bound: Optional[Mesh] = None    # the mesh the pass's vertex and index buffers hold
         verbs = PassDraws(encoder)
         common: dict[tuple, list[tuple[int, BindGroup, tuple[int, ...]]]] = {}
-        # The runs of the static store are rows in the same way (``RenderPassEncoder.draw_run_rows``): a row of ``runs`` names its plan by its
-        # place in ``run_table``, and the groups it reads by theirs in ``run_lists``.
+        # The runs of the static store are rows in the same way (``RenderPassEncoder.draw_run_rows``): a row of ``runs``
+        # names its plan by its place in ``run_table``, and the groups it reads by theirs in ``run_lists``.
         runs: list[int] = []
         run_table: list[RunPlan] = []
         run_slots: dict[RunPlan, int] = {}
         run_lists: list[list[tuple[int, BindGroup, tuple[int, ...]]]] = []
         run_listed: dict[tuple, int] = {}
-        # Draws of meshes that have a plan are recorded together as rows (see ``RenderPassEncoder.draw_mesh_rows``), each with the groups its
-        # pipeline reads: ``lists`` are those, ``listed`` where each is, ``table`` the plans the rows name and ``slots`` where each is.
+        # Draws of meshes that have a plan are recorded together as rows (see ``RenderPassEncoder.draw_mesh_rows``),
+        # each with the groups its pipeline reads: ``lists`` are those, ``listed`` where each is, ``table`` the plans
+        # the rows name and ``slots`` where each is.
         rows: list[int] = []
         table: list[MeshPlan] = []
         slots: dict[MeshPlan, int] = {}
@@ -590,7 +647,8 @@ class DevicePipelines:
         def record_runs() -> None:
             if runs:
                 assert of.indirect is not None
-                encoder.draw_run_rows(run_lists, run_table, np.array(runs, dtype=np.int64).reshape(-1, RUN_ROW_WIDTH), of.indirect)
+                encoder.draw_run_rows(run_lists, run_table, np.array(runs, dtype=np.int64).reshape(-1, RUN_ROW_WIDTH),
+                                      of.indirect)
                 runs.clear()
                 run_table.clear()
                 run_slots.clear()
@@ -610,11 +668,13 @@ class DevicePipelines:
         palette = None if of.skin is None else of.skin.buffer
         for draw in draws:
             if draw.run_key is not None and not state.sighting:
-                # A run of the static store: its plan is made once, and each frame adds one record to the call that makes them.
+                # A run of the static store: its plan is made once, and each frame adds one record to the call that
+                # makes them.
                 if rows:
                     record_meshes()
                     current = bound = None
-                plan = self.groups.plans.get((draw.run_key, state, draw.prepassed, None if draw.skin is None else palette))
+                plan = self.groups.plans.get((draw.run_key, state, draw.prepassed,
+                                              None if draw.skin is None else palette))
                 if plan is None:
                     plan = self.run_plan(device, of, draw, state)
                 assert isinstance(plan, RunPlan)
@@ -625,7 +685,8 @@ class DevicePipelines:
                 if at is None:
                     shared = common.get(reads_key)
                     if shared is None:
-                        shared = common[reads_key] = self.shared_groups(device, of, plan.pipeline, draw, reads, frame_index, state)
+                        shared = common[reads_key] = self.shared_groups(device, of, plan.pipeline, draw, reads,
+                                                                        frame_index, state)
                     at = run_listed[reads_key] = len(run_lists)
                     run_lists.append(shared)
                 slot = run_slots.get(plan)
@@ -633,7 +694,8 @@ class DevicePipelines:
                     slot = run_slots[plan] = len(run_table)
                     run_table.append(plan)
                 assert draw.parts is not None
-                runs.extend((slot, at, draw.mapping_offset, draw.parts_back_at if backwards else draw.parts_at, len(draw.parts)))
+                runs.extend((slot, at, draw.mapping_offset, draw.parts_back_at if backwards else draw.parts_at,
+                             len(draw.parts)))
                 continue
             if runs:
                 record_runs()
@@ -645,12 +707,15 @@ class DevicePipelines:
                 current = bound = None
                 continue
             if meshing and draw.token is not None and draw.wire is None and draw.parts is None and draw.stream is None \
-                    and (draw.resources is not None if draw.kind == 'mesh' else draw.kind == 'shadow' and draw.resources is None):
+                    and (draw.resources is not None if draw.kind == 'mesh' else draw.kind == 'shadow'
+                         and draw.resources is None):
                 made = self.mesh_plan(device, of, draw, state, palette)
                 if made is not None:
                     found = common.get(made.shared_key)
                     if found is None:
-                        found = common[made.shared_key] = self.shared_groups(device, of, made.pipeline, draw, reads, frame_index, state)
+                        found = common[made.shared_key] = self.shared_groups(
+                            device, of, made.pipeline, draw, reads, frame_index, state
+                        )
                     at = listed.get(made.shared_key)
                     if at is None:
                         at = listed[made.shared_key] = len(lists)
@@ -663,22 +728,27 @@ class DevicePipelines:
                         table.append(made)
                     if made.mapped:
                         if draw.instanced:
-                            rows.extend((slot, at, 1, draw.mapping_offset, 0, mesh.index_count, draw.instances, mesh.first_index, mesh.base_vertex,
+                            rows.extend((slot, at, 1, draw.mapping_offset, 0, mesh.index_count, draw.instances,
+                                         mesh.first_index, mesh.base_vertex,
                                          draw.first_instance))
                         else:
-                            rows.extend((slot, at, 2, draw.offset, draw.mapping_offset, mesh.index_count, draw.instances, mesh.first_index,
+                            rows.extend((slot, at, 2, draw.offset, draw.mapping_offset, mesh.index_count,
+                                         draw.instances, mesh.first_index,
                                          mesh.base_vertex, draw.first_instance))
                     elif draw.instanced:
-                        rows.extend((slot, at, 0, 0, 0, mesh.index_count, draw.instances, mesh.first_index, mesh.base_vertex, draw.first_instance))
+                        rows.extend((slot, at, 0, 0, 0, mesh.index_count, draw.instances, mesh.first_index,
+                                     mesh.base_vertex, draw.first_instance))
                     else:
-                        rows.extend((slot, at, 1, draw.offset, 0, mesh.index_count, draw.instances, mesh.first_index, mesh.base_vertex,
+                        rows.extend((slot, at, 1, draw.offset, 0, mesh.index_count, draw.instances, mesh.first_index,
+                                     mesh.base_vertex,
                                      draw.first_instance))
                     continue
             if rows:
                 record_meshes()
                 current = bound = None
             if draw.kind == 'node':
-                host.layer_nodes.record_node(draw.node, draw.node.record, encoder, host.layer_nodes.node_target(draw, state, reads))
+                host.layer_nodes.record_node(draw.node, draw.node.record, encoder,
+                                             host.layer_nodes.node_target(draw, state, reads))
                 current = bound = None
                 continue
             pipeline = self.pipeline(device, draw, state)
@@ -714,7 +784,8 @@ class DevicePipelines:
                 verbs.draw_arrays(PrimitiveTopology.TRIANGLE_LIST, 6, instances=draw.mesh.vertex_count)
             elif draw.parts is not None:
                 assert of.indirect is not None
-                encoder.draw_indexed_indirect_many(of.indirect, draw.parts_back_at if backwards else draw.parts_at, len(draw.parts))
+                encoder.draw_indexed_indirect_many(of.indirect, draw.parts_back_at if backwards else draw.parts_at,
+                                                   len(draw.parts))
             else:
                 verbs.draw_elements(PrimitiveTopology.TRIANGLE_LIST, draw.mesh.index_count, IndexFormat.UINT32,
                                     first_index=draw.mesh.first_index, base_vertex=draw.mesh.base_vertex,
@@ -724,11 +795,16 @@ class DevicePipelines:
         record_runs()
         record_meshes()
 
-    #: Whether the draws of meshes with a plan are recorded together (:meth:`mesh_plan`); a device that records them in one call is faster for it.
-    def encode_caster_run(self, device: Device, of: DrawSources, encoder: RenderPassEncoder, run: CasterRun, state: PassState, planned: bool,
+    #: Whether the draws of meshes with a plan are recorded together (:meth:`mesh_plan`); a device that records them in
+    #: one call is faster for it.
+    def encode_caster_run(self, device: Device, of: DrawSources, encoder: RenderPassEncoder, run: CasterRun,
+                          state: PassState, planned: bool,
                           reads: PassReads, frame_index: int) -> None:
-        """Record the draws of ``run``, a shadow map's single casters: in one call where every template has a plan and the pass records meshes together (``planned``), else one at a time."""
-        found = self.caster_set_plan(device, of, run.columns, state, None if of.skin is None else of.skin.buffer) if planned else None
+        """Record the draws of ``run``, a shadow map's single casters: in one call where every template has a plan and
+        the pass records meshes together (``planned``), else one at a time.
+        """
+        found = self.caster_set_plan(device, of, run.columns, state,
+                                     None if of.skin is None else of.skin.buffer) if planned else None
         if found is None:
             self.encode(device, encoder, run.expanded(), frame_index, reads, state)
             return
@@ -738,7 +814,9 @@ class DevicePipelines:
 
     def caster_set_plan(self, device: Device, of: DrawSources, columns: castercolumns.CasterColumns, state: PassState,
                         palette: Optional[Buffer]) -> Optional[CasterSetPlan]:
-        """What the pass records the templates of ``columns`` with in ``state``, kept with the columns while the pass's bind groups are those it was made from; None where a template has no plan."""
+        """What the pass records the templates of ``columns`` with in ``state``, kept with the columns while the pass's
+        bind groups are those it was made from; None where a template has no plan.
+        """
         found = columns.resolved
         table = self.groups
         # A set no frame drew for GROUP_FRAMES frames has had its plans let go from the table, and is made again.
@@ -761,8 +839,10 @@ class DevicePipelines:
                     pipelines.append(made.pipeline)
                 plans.append(made)
                 index.append(at)
-            args = np.asarray([(each.mesh.index_count, each.mesh.first_index, each.mesh.base_vertex) for each in columns.templates], dtype=np.int32).reshape(-1, 3)
-            found = columns.resolved = CasterSetPlan(MeshSet(tuple(plans), np.asarray(index, dtype=np.uint32), args), drafts, pipelines, (state, palette), table)
+            args = np.asarray([(each.mesh.index_count, each.mesh.first_index, each.mesh.base_vertex)
+                               for each in columns.templates], dtype=np.int32).reshape(-1, 3)
+            found = columns.resolved = CasterSetPlan(MeshSet(tuple(plans), np.asarray(index, dtype=np.uint32), args),
+                                                     drafts, pipelines, (state, palette), table)
         if found.used != of.frame:
             # The plans are kept with the bind groups for as long as a frame has drawn them.
             found.used = of.frame
@@ -771,7 +851,9 @@ class DevicePipelines:
         return cast(CasterSetPlan, found)
 
     def vertex_buffers_of(self, draw: Draw) -> list[tuple[int, Buffer]]:
-        """The vertex buffers ``draw`` reads, with the slot of each: its vertices, its tangents and second coordinates, and its joints and weights."""
+        """The vertex buffers ``draw`` reads, with the slot of each: its vertices, its tangents and second coordinates,
+        and its joints and weights.
+        """
         found: list[tuple[int, Buffer]] = [(0, draw.mesh.vertices)]
         if draw.extras:
             found.append((1, draw.mesh.extras()))
@@ -781,43 +863,58 @@ class DevicePipelines:
 
     def mesh_plan(self, device: Device, of: DrawSources, draw: Draw, state: PassState,
                   palette: Optional[Buffer]) -> Optional[MeshPlan]:
-        """What a pass of ``state`` binds for ``draw``, made once for the static it is made from, the state and the ``palette`` of joints there is; None where the draw is bound by itself.
+        """What a pass of ``state`` binds for ``draw``, made once for the static it is made from, the state and the
+        ``palette`` of joints there is; None where the draw is bound by itself.
 
         The plans go with the bind groups, so a group made again makes them again.
         """
-        key = ('mesh', draw.kind, draw.token, draw.front_face, draw.features, draw.clipped, draw.waved, draw.skin is not None, draw.prepassed, draw.pick,
+        key = ('mesh', draw.kind, draw.token, draw.front_face, draw.features, draw.clipped, draw.waved,
+               draw.skin is not None, draw.prepassed, draw.pick,
                draw.instanced, draw.glass, draw.weighted, state, palette)
         found = self.groups.plans.get(key)
         if isinstance(found, MeshPlan):
             return found
-        made = self.make_mesh_plan(device, of, draw, state, None if draw.skin is None else self._host.skin.skin_palette().buffer)
+        made = self.make_mesh_plan(device, of, draw, state, None if draw.skin is None
+                                   else self._host.skin.skin_palette().buffer)
         if made is not None:
             self.groups.plans[key] = made
         return made
 
-    def make_mesh_plan(self, device: Device, of: DrawSources, draw: Draw, state: PassState, palette: Optional[Buffer]) -> Optional[MeshPlan]:
-        """The plan of ``draw``: its pipeline, its group at index 1, its vertex and index buffers; None where its slots are not the first few."""
+    def make_mesh_plan(self, device: Device, of: DrawSources, draw: Draw, state: PassState,
+                       palette: Optional[Buffer]) -> Optional[MeshPlan]:
+        """The plan of ``draw``: its pipeline, its group at index 1, its vertex and index buffers; None where its slots
+        are not the first few.
+        """
         buffers = self.vertex_buffers_of(draw)
         if [slot for slot, _buffer in buffers] != list(range(len(buffers))) or draw.mesh.index_buffer is None:
             return None
         pipeline = self.pipeline(device, draw, state)
         kind = self.draw_kind(draw, state)
-        group = self.object_group(device, of, pipeline, draw, kind, palette) if draw.resources is not None else self.bare_group(device, of, pipeline, draw, kind, palette)
+        group = (
+            self.object_group(device, of, pipeline, draw, kind, palette)
+            if draw.resources is not None
+            else self.bare_group(device, of, pipeline, draw, kind, palette)
+        )
         assert group is not None
-        made = MeshPlan(pipeline, group, tuple(buffer for _slot, buffer in buffers), draw.mesh.index_buffer, mapped=draw.resources is not None)
+        made = MeshPlan(pipeline, group, tuple(buffer for _slot, buffer in buffers), draw.mesh.index_buffer,
+                        mapped=draw.resources is not None)
         made.shared_key = (pipeline, kind, draw.blended, draw.pick)
         return made
 
     @staticmethod
     def draw_kind(draw: Draw, state: PassState) -> tuple:
-        """What the bind groups of ``draw`` are keyed by besides what they show: the ``state`` of the pass and what of the draw makes its pipeline.
+        """What the bind groups of ``draw`` are keyed by besides what they show: the ``state`` of the pass and what of
+        the draw makes its pipeline.
 
-        Last is whether the draw reads the back faces of the glass where others read the scatter buffer (:func:`~OpenGLContext.passes.device.glassdraws.measures`).
+        Last is whether the draw reads the back faces of the glass where others read the scatter buffer
+        (:func:`~OpenGLContext.passes.device.glassdraws.measures`).
         """
         return (draw.kind, draw.blended, draw.cull, draw.front_face, draw.extras, draw.instanced, draw.weighted,
-                draw.pick, draw.wire, state.scattering, draw.skin is not None, draw.clipped and draw.kind == 'shadow', state.gbuffering,
+                draw.pick, draw.wire, state.scattering, draw.skin is not None, draw.clipped and draw.kind == 'shadow',
+                state.gbuffering,
                 state.over_prepass and draw.prepassed, state.sighting,
-                state.moving, draw.tabled, state.depth_only, state.writing_normals, state.primed * draw.prepassed, state.lit_gbuffer,
+                state.moving, draw.tabled, state.depth_only, state.writing_normals, state.primed * draw.prepassed,
+                state.lit_gbuffer,
                 state.back_facing, glassdraws.measures(draw))
 
     def run_plan(self, device: Device, of: DrawSources, draw: Draw, state: PassState) -> RunPlan:
@@ -828,8 +925,13 @@ class DevicePipelines:
         assert resources is not None and of.instances is not None and mesh.index_buffer is not None
         table = of.instances
         palette = None if draw.skin is None else self._host.skin.skin_palette().buffer
-        group = self.group_for(device, pipeline, 1, ('instances', kind, resources, palette),
-                               lambda: self.map_bindings(of, resources, self.skin_bindings([BufferBinding(14, table)], palette)))
+        group = self.group_for(
+            device,
+            pipeline,
+            1,
+            ('instances', kind, resources, palette),
+            lambda: self.map_bindings(of, resources, self.skin_bindings([BufferBinding(14, table)], palette)),
+        )
         made = RunPlan(pipeline, group, mesh.vertices, mesh.extras() if draw.extras else None, mesh.index_buffer,
                        skin=None if draw.skin is None else mesh.skin_buffer())
         assert draw.run_key is not None
@@ -839,7 +941,9 @@ class DevicePipelines:
 
     def shared_groups(self, device: Device, of: DrawSources, pipeline: Pipeline, draw: Draw, reads: PassReads,
                       frame_index: int, state: PassState) -> list[tuple[int, BindGroup, tuple[int, ...]]]:
-        """The bind groups every draw of a pass reads under ``pipeline``: the frame, and for a lit draw the shadows, the environment and the rays."""
+        """The bind groups every draw of a pass reads under ``pipeline``: the frame, and for a lit draw the shadows, the
+        environment and the rays.
+        """
         kind = self.draw_kind(draw, state)
         host = self._host
         frames, shadows = of.frames, of.shadows
@@ -850,7 +954,8 @@ class DevicePipelines:
         if draw.kind == 'mesh' or draw.lit_stream:
             found.append((2, self.group_for(
                 device, pipeline, 2, ('shadows', kind, reads.maps, reads.cubes),
-                functools.partial(self.shadow_bindings, shadows, reads.maps, reads.cubes)), (reads.shadow_slot * of.shadow_stride,)))
+                functools.partial(self.shadow_bindings, shadows, reads.maps, reads.cubes)),
+                (reads.shadow_slot * of.shadow_stride,)))
             probe = reads.probe
             scatter = host.scatter_texture(device, draw, state, reads)
             found.append((3, self.group_for(
@@ -877,8 +982,8 @@ class DevicePipelines:
     def draw_wire(verbs: PassDraws, draw: Draw, state: PassState) -> None:
         """Record a draw of the triangles' edges (``line``) or corners (``point``) of the mesh.
 
-        The colour pass draws a triangle to each instance. The motion pass draws every triangle's vertices as one instance, which
-        is the draw's place in the motion table (``first_instance``).
+        The colour pass draws a triangle to each instance. The motion pass draws every triangle's vertices as one
+        instance, which is the draw's place in the motion table (``first_instance``).
         """
         corners = 6 if draw.wire == 'line' else 3
         topology = PrimitiveTopology.LINE_LIST if draw.wire == 'line' else PrimitiveTopology.POINT_LIST
@@ -890,7 +995,9 @@ class DevicePipelines:
 
     @staticmethod
     def frame_bindings(of: DrawSources, moving: bool = False) -> list[Any]:
-        """The bindings of group 0: the frame block, and in the motion pass (``moving``) the buffers it reads (:class:`~OpenGLContext.passes.device.motionbuffers.MotionBuffers`)."""
+        """The bindings of group 0: the frame block, and in the motion pass (``moving``) the buffers it reads
+        (:class:`~OpenGLContext.passes.device.motionbuffers.MotionBuffers`).
+        """
         assert of.frames is not None and of.light_store is not None
         bindings: list[Any] = [BufferBinding(0, of.frames, size=framescene.FRAME_BYTES), *of.light_store.bindings()]
         if moving:
@@ -899,9 +1006,12 @@ class DevicePipelines:
         return bindings
 
     def shadow_bindings(self, block: Buffer, maps: Texture, cubes: Texture) -> list[Any]:
-        """The bindings of a lit draw's shadows: the ``Shadows`` block, the depth array, the comparison sampler and the cube array."""
+        """The bindings of a lit draw's shadows: the ``Shadows`` block, the depth array, the comparison sampler and the
+        cube array.
+        """
         assert self._shadow_sampler is not None
-        return [BufferBinding(0, block, size=shadowlayers.SHADOWS_BYTES), TextureBinding(1, maps), SamplerBinding(2, self._shadow_sampler),
+        return [BufferBinding(0, block, size=shadowlayers.SHADOWS_BYTES), TextureBinding(1, maps),
+                SamplerBinding(2, self._shadow_sampler),
                 TextureBinding(3, cubes)]
 
     def bind_object(self, device: Device, of: DrawSources, encoder: RenderPassEncoder, pipeline: Pipeline,
@@ -910,7 +1020,8 @@ class DevicePipelines:
         resources = draw.resources
         palette = None if draw.skin is None else self._host.skin.skin_palette().buffer
         if resources is None:
-            encoder.set_bind_group(1, self.bare_group(device, of, pipeline, draw, kind, palette), offsets=() if draw.instanced else (draw.offset,))
+            encoder.set_bind_group(1, self.bare_group(device, of, pipeline, draw, kind, palette),
+                                   offsets=() if draw.instanced else (draw.offset,))
             return
         if draw.wire is not None:
             objects = of.objects
@@ -927,12 +1038,16 @@ class DevicePipelines:
             return
         group = self.object_group(device, of, pipeline, draw, kind, palette)
         assert group is not None
-        encoder.set_bind_group(1, group, offsets=(draw.mapping_offset,) if draw.instanced else (draw.offset, draw.mapping_offset))
+        encoder.set_bind_group(1, group, offsets=(draw.mapping_offset,) if draw.instanced
+                               else (draw.offset, draw.mapping_offset))
 
-    def object_group(self, device: Device, of: DrawSources, pipeline: Pipeline, draw: Draw, kind: tuple, palette: Optional[Buffer]) -> Optional[BindGroup]:
-        """The group at index 1 of a lit ``draw`` that has maps and is not a wireframe: its object block or the table of its instances, and its maps and mapping.
+    def object_group(self, device: Device, of: DrawSources, pipeline: Pipeline, draw: Draw, kind: tuple,
+                     palette: Optional[Buffer]) -> Optional[BindGroup]:
+        """The group at index 1 of a lit ``draw`` that has maps and is not a wireframe: its object block or the table of
+        its instances, and its maps and mapping.
 
-        Its dynamic offsets are the mapping block's alone for an instanced draw, and its object block's and the mapping block's for another.
+        Its dynamic offsets are the mapping block's alone for an instanced draw, and its object block's and the mapping
+        block's for another.
         """
         resources = draw.resources
         if resources is None or draw.wire is not None:
@@ -951,8 +1066,10 @@ class DevicePipelines:
             lambda: self.map_bindings(of, resources, self.skin_bindings(
                 [BufferBinding(0, objects, size=framescene.OBJECT_BYTES)], palette)))
 
-    def bare_group(self, device: Device, of: DrawSources, pipeline: Pipeline, draw: Draw, kind: tuple, palette: Optional[Buffer]) -> BindGroup:
-        """The group at index 1 of a draw that has no maps (a shadow map's, a line's or a point's): its object block or the table of its instances.
+    def bare_group(self, device: Device, of: DrawSources, pipeline: Pipeline, draw: Draw, kind: tuple,
+                   palette: Optional[Buffer]) -> BindGroup:
+        """The group at index 1 of a draw that has no maps (a shadow map's, a line's or a point's): its object block or
+        the table of its instances.
 
         Its dynamic offset is its object block's, and an instanced draw has none.
         """
@@ -974,7 +1091,9 @@ class DevicePipelines:
     @staticmethod
     def skin_bindings(bindings: list[Any], palette: Optional[Buffer], states: Optional[Buffer] = None,
                       wire_skin: Optional[Buffer] = None) -> list[Any]:
-        """``bindings`` with the joint palette beside them for a draw that is skinned, the table of states for a shadow caster that is clipped or is water, and the vertices' joints and weights for a skinned draw of lines or points."""
+        """``bindings`` with the joint palette beside them for a draw that is skinned, the table of states for a shadow
+        caster that is clipped or is water, and the vertices' joints and weights for a skinned draw of lines or points.
+        """
         found = list(bindings)
         if palette is not None:
             found.append(BufferBinding(30, palette))

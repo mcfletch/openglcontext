@@ -98,37 +98,43 @@ NO_EXTENSION = pack_extension(dict(
     multiscatter_color=(0.0, 0.0, 0.0), scatter_distance=0.0))
 
 
-#: The bits of a pipeline's ``FEATURES`` that leave a part of the lit surface out of its fragment stage (``_lit_frame.slang``'s ``OMIT_*``).
+#: The bits of a pipeline's ``FEATURES`` that leave a part of the lit surface out of its fragment stage
+#: (``_lit_frame.slang``'s ``OMIT_*``).
 OMISSIONS = {
     'coat': 64, 'sheen': 128, 'anisotropy': 256, 'iridescence': 512, 'translucency': 1024, 'transmission': 2048,
     'extension maps': 4096, 'document': 8192,
 }
-#: Where the extension block, and the texture layers after it, start in a ``Mapping`` block: after the codes, the transforms' rows and the glass.
+#: Where the extension block, and the texture layers after it, start in a ``Mapping`` block: after the codes, the
+#: transforms' rows and the glass.
 EXTENSION_OFFSET = 16 + 8 * 16 + 2 * 16
 LAYERS_OFFSET = EXTENSION_OFFSET + EXTENSION_BYTES
-#: The words of a ``Mapping`` block that :func:`omissions` reads, counted in 32-bit words: the glass's transmission, the extension's layer words,
-#: its rows, and the number of texture layers.
+#: The words of a ``Mapping`` block that :func:`omissions` reads, counted in 32-bit words: the glass's transmission, the
+#: extension's layer words, its rows, and the number of texture layers.
 _GLASS = 144 // 4
 _LAYER_WORDS = EXTENSION_OFFSET // 4
 _COAT, _SHEEN, _IRIDESCENCE, _ANISOTROPY, _TRANSLUCENCY, _X3D, _HATCH = (
     _LAYER_WORDS + 4 + 4 * row for row in (0, 1, 3, 4, 5, 6, 7))
 _LAYER_COUNT = LAYERS_OFFSET // 4
-#: ``Mapping.x3d.x``'s bits that say a draw is lit by X3D's equation and that its material scatters light beneath its surface.
+#: ``Mapping.x3d.x``'s bits that say a draw is lit by X3D's equation and that its material scatters light beneath its
+#: surface.
 _PHONG_BIT, _SCATTER_BIT = 128, 256
 
 
-#: :func:`omissions` of the blocks asked about, by the block's bytes; a frame asks it of every draw, and the blocks of a scene are a few.
+#: :func:`omissions` of the blocks asked about, by the block's bytes; a frame asks it of every draw, and the blocks of a
+#: scene are a few.
 _OMITTED: dict[bytes, int] = {}
 #: Blocks kept before the table starts again.
 _OMITTED_KEPT = 4096
 
 
 def omissions(mapping: bytes) -> int:
-    """The ``OMISSIONS`` bits of the parts of the lit surface that a draw with the ``Mapping`` block ``mapping`` makes nothing of.
+    """The ``OMISSIONS`` bits of the parts of the lit surface that a draw with the ``Mapping`` block ``mapping`` makes
+    nothing of.
 
-    A part is left out where the block's factors for it are zero, which is where the shader's own arithmetic gives it nothing: a coat
-    (and retroreflection), sheen, anisotropy, iridescence, diffuse transmission with the scattering volume, the transmission of glass, the
-    extension maps, and what a document's draw has (X3D's lighting, its texture chain, hatches and unfilled polygons).
+    A part is left out where the block's factors for it are zero, which is where the shader's own arithmetic gives it
+    nothing: a coat (and retroreflection), sheen, anisotropy, iridescence, diffuse transmission with the scattering
+    volume, the transmission of glass, the extension maps, and what a document's draw has (X3D's lighting, its texture
+    chain, hatches and unfilled polygons).
     """
     if not isinstance(mapping, bytes):
         return _omissions(mapping)

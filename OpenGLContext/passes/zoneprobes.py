@@ -76,7 +76,8 @@ ATTEMPTS = 3
 
 
 def capture_size(requested: int, default: int) -> int:
-    """The width of a capture's faces for a zone that asks for ``requested`` texels, or ``default`` where it asks for none.
+    """The width of a capture's faces for a zone that asks for ``requested`` texels, or ``default`` where it asks for
+    none.
 
     A request is rounded down to a power of two and held between :data:`MINIMUM_CAPTURE_SIZE` and
     :data:`MAXIMUM_CAPTURE_SIZE`.
@@ -308,7 +309,8 @@ class CaptureTarget:
             WrapMode.CLAMP_TO_EDGE, WrapMode.CLAMP_TO_EDGE, WrapMode.CLAMP_TO_EDGE))
         cube.unbind()
         # A texture rather than a renderbuffer: OpenGL ES reads depth back only from a texture.
-        self._depth = resources.create_texture(TextureDescription(size, size, TextureFormat.DEPTH24, TextureUsage.RENDER | TextureUsage.SAMPLED))
+        self._depth = resources.create_texture(TextureDescription(size, size, TextureFormat.DEPTH24,
+                                                                  TextureUsage.RENDER | TextureUsage.SAMPLED))
         self.cube = cube
         self._target = targets.create_target([TextureTarget(cube, 0, 0)], TextureTarget(self._depth), 'zone capture')
 

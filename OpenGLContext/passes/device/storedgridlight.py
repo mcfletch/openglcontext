@@ -1,8 +1,10 @@
 """The light of a LightGrid on the shapes of the static store (:mod:`~OpenGLContext.passes.device.staticstore`).
 
-Each shape the grid lights has a row of its own in the table of states (:class:`~OpenGLContext.passes.device.statetable.StateTable`), which stays from frame to frame, and its
-record names that row.  The rows are written for the shapes that came or moved since they were last written, and for all of them where a
-field of the grid was set, the grid being read at the middles of all those shapes in one call.  This module names no graphics API.
+Each shape the grid lights has a row of its own in the table of states
+(:class:`~OpenGLContext.passes.device.statetable.StateTable`), which stays from frame to frame, and its record names
+that row.  The rows are written for the shapes that came or moved since they were last written, and for all of them
+where a field of the grid was set, the grid being read at the middles of all those shapes in one call.  This module
+names no graphics API.
 """
 from __future__ import annotations
 
@@ -41,17 +43,22 @@ class StoredGridLights:
         self.grid: Optional[Any] = None
         self._frame = -1
         self._read: Any = None
-        #: The row of each column of the store, 0 for a column no grid lights, and the middle of its shape in the shape's own space.
+        #: The row of each column of the store, 0 for a column no grid lights, and the middle of its shape in the
+        #: shape's own space.
         self._rows = np.zeros(0, np.int64)
         self._centres = np.zeros((0, 3))
         self._came: list[int] = []
 
     def serves(self, grid: Any, frame: int) -> bool:
-        """Whether a view lit by ``grid`` may draw from the store in ``frame``: the views of a frame that do have one grid, or none."""
+        """Whether a view lit by ``grid`` may draw from the store in ``frame``: the views of a frame that do have one
+        grid, or none.
+        """
         return self._frame != frame or grid is self.grid
 
     def follow(self, grid: Any, frame: int) -> bool:
-        """Light the store by ``grid`` in ``frame``; whether there is a grid now where there was none, or the other way, so that every shape is to be held anew."""
+        """Light the store by ``grid`` in ``frame``; whether there is a grid now where there was none, or the other way,
+        so that every shape is to be held anew.
+        """
         self._frame = frame
         if grid is self.grid:
             return False
@@ -65,9 +72,11 @@ class StoredGridLights:
         return turned
 
     def hold(self, entry: staticstore.Entry, bounds: Any, tabled: bool) -> None:
-        """Give ``entry``, held just now, a row for the grid's light at the middle of ``bounds``, a bounding volume or None for one that has none.
+        """Give ``entry``, held just now, a row for the grid's light at the middle of ``bounds``, a bounding volume or
+        None for one that has none.
 
-        ``tabled`` is whether the shape's maps are in the table of textures (:func:`~OpenGLContext.passes.device.statetable.state_scope`).
+        ``tabled`` is whether the shape's maps are in the table of textures
+        (:func:`~OpenGLContext.passes.device.statetable.state_scope`).
         """
         slot = entry.slot
         if slot >= len(self._rows):
@@ -89,7 +98,9 @@ class StoredGridLights:
                 self._rows[slot] = 0
 
     def light(self) -> None:
-        """Write the rows of the shapes that came or moved since the last call, or of all of them where the grid's light changed."""
+        """Write the rows of the shapes that came or moved since the last call, or of all of them where the grid's light
+        changed.
+        """
         moved = self._store.take_placed()
         if self.grid is None:
             return
@@ -106,4 +117,5 @@ class StoredGridLights:
             return
         worlds = self._store.worlds_at(slots)
         points = np.einsum('ni,nij->nj', self._centres[slots], worlds[:, :3, :3]) + worlds[:, 3, :3]
-        self._states.write(self._rows[slots].tolist(), statetable.pack_grid_states(*self.grid.samples(np.nan_to_num(points))))
+        self._states.write(self._rows[slots].tolist(),
+                           statetable.pack_grid_states(*self.grid.samples(np.nan_to_num(points))))

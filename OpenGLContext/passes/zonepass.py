@@ -62,17 +62,22 @@ class ZonesMixin(PassResources):
     _probeServeCost: Optional[float] = None
     #: The zone whose probe is being drawn, while it is.
     _zoneCapturing: Any = None
-    #: True while a capture draws the scene's background: what a capture holds is the light surfaces are lit and reflected by, so a
-    #: sky is drawn in linear radiance, and without the sun the scene is lit by as a directional light.
+    #: True while a capture draws the scene's background: what a capture holds is the light surfaces are lit and
+    #: reflected by, so a sky is drawn in linear radiance, and without the sun the scene is lit by as a directional
+    #: light.
     capturingLight: bool = False
-    #: Whether the frame's own shadow maps are drawn after the captures being drawn now (:meth:`Zones.shadowsAround <OpenGLContext.passes.glzones.Zones.shadowsAround>`).
+    #: Whether the frame's own shadow maps are drawn after the captures being drawn now (:meth:`Zones.shadowsAround
+    #: <OpenGLContext.passes.glzones.Zones.shadowsAround>`).
     _frameShadowsPending: bool = False
-    #: The glow cut-off of the captures being drawn (:meth:`~OpenGLContext.passes.pbrpass.PBRShaderProgram.set_glow_cutoff`): a probe
-    #: grid's with ``lights.emissive`` on, 0 for every other.
+    #: The glow cut-off of the captures being drawn
+    #: (:meth:`~OpenGLContext.passes.pbrpass.PBRShaderProgram.set_glow_cutoff`): a probe grid's with ``lights.emissive``
+    #: on, 0 for every other.
     captureGlowCutoff: float = 0.0
 
     def applyCaptureGlow(self, shader: Any, capturing: bool = True) -> None:
-        """Tell ``shader`` the glow cut-off of the capture being drawn, or 0 where ``capturing`` is False and the frame is drawn"""
+        """Tell ``shader`` the glow cut-off of the capture being drawn, or 0 where ``capturing`` is False and the frame
+        is drawn
+        """
         setter = getattr(shader, 'set_glow_cutoff', None)
         if setter is not None:
             setter(self.captureGlowCutoff if capturing else 0.0)
@@ -120,7 +125,9 @@ class ZonesMixin(PassResources):
             shader.set_lights_off(0)
 
     def zoneState(self, path: Any, tmatrix: Any, bvolume: Any) -> tuple[Optional[ZonePack], int]:
-        """The environment layers and light mask the zones give one object (:meth:`ZonePlanner.state <OpenGLContext.passes.zoneplan.ZonePlanner.state>`)."""
+        """The environment layers and light mask the zones give one object (:meth:`ZonePlanner.state
+        <OpenGLContext.passes.zoneplan.ZonePlanner.state>`).
+        """
         return self.zonePlanner.state(path, tmatrix, bvolume)
 
     def refreshZones(self, records: Sequence[Any]) -> None:
@@ -163,7 +170,9 @@ class ZonesMixin(PassResources):
         self._applyZoneState(shader, pack, mask | scope, program)
 
     def lightsOffFor(self, path: Any, tmatrix: Any, bvolume: Any) -> int:
-        """The mask of the lights that are off for an object: those the zones switch off and the scoped lights it is outside"""
+        """The mask of the lights that are off for an object: those the zones switch off and the scoped lights it is
+        outside
+        """
         scope = self.lightScopes.mask(path)
         return self.zonePlanner.stateFor(path, tmatrix, bvolume)[1] | scope if self.zonePlanner.zones else scope
 
@@ -183,7 +192,9 @@ class ZonesMixin(PassResources):
                                None if clip is None else clip(record))
 
     def zoneKey(self, path: Any, tmatrix: Any, bvolume: Any) -> Hashable:
-        """What :meth:`applyZones` would hand the program for an object: equal for two objects given the same zones and lights off"""
+        """What :meth:`applyZones` would hand the program for an object: equal for two objects given the same zones and
+        lights off
+        """
         scope = self.lightScopes.mask(path)
         if not self.zonePlanner.zones:
             return scope
@@ -194,14 +205,11 @@ class ZonesMixin(PassResources):
                           program: Any = None, *, key: Hashable) -> None:
         """Hand the program the zones reaching any member of an instanced group.
 
-        The group draws as one, so it takes the environment of the zones reaching
-        the box around all of its members; per fragment, each member is weighted
-        where it stands. The lights are those of the members, which
-        :meth:`groupApart` gives the same mask. ``key`` is the group's own, the same from frame to frame
-        whichever of its members are drawn
-        (:attr:`~OpenGLContext.passes.instancing.InstanceGroup.key`); the box
-        is made again when the members drawn, or their matrices or bounds,
-        are other objects than it was made from.
+        The group draws as one, so it takes the environment of the zones reaching the box around all of its members; per
+        fragment, each member is weighted where it stands. The lights are those of the members, which :meth:`groupApart`
+        gives the same mask. ``key`` is the group's own, the same from frame to frame whichever of its members are drawn
+        (:attr:`~OpenGLContext.passes.instancing.InstanceGroup.key`); the box is made again when the members drawn, or
+        their matrices or bounds, are other objects than it was made from.
         """
         if not members:
             return
@@ -224,7 +232,9 @@ class ZonesMixin(PassResources):
         self._applyZoneState(shader, pack, mask, program)
 
     def _groupScope(self, members: Sequence[Any]) -> int:
-        """The lights that are off for the shapes of an instanced group: the scoped lights none of its members is inside the scope of"""
+        """The lights that are off for the shapes of an instanced group: the scoped lights none of its members is inside
+        the scope of
+        """
         scope = 0
         if self.lightScopes:
             for record in members:
@@ -232,13 +242,20 @@ class ZonesMixin(PassResources):
         return scope
 
     def _groupZoneState(self, members: Sequence[Any], key: Hashable) -> tuple[Optional[ZonePack], int]:
-        """The zone pack of the box round an instanced group of two or more members, and the lights off for its members"""
+        """The zone pack of the box round an instanced group of two or more members, and the lights off for its members
+        """
         first = members[0]
-        mask = self.lightsOffFor(first[4], first[2], first[3]) if self.zonePlanner.lightZones else self._groupScope(members)
+        mask = (
+            self.lightsOffFor(first[4], first[2], first[3])
+            if self.zonePlanner.lightZones
+            else self._groupScope(members)
+        )
         return self.zonePlanner.groupPack(members, key), mask
 
     def groupZoneKey(self, members: Sequence[Any], key: Hashable) -> Hashable:
-        """What :meth:`applyZonesToGroup` hands the program for an instanced group: equal for two groups given the same zones and lights off"""
+        """What :meth:`applyZonesToGroup` hands the program for an instanced group: equal for two groups given the same
+        zones and lights off
+        """
         if not self.zonePlanner.zones:
             return self._groupScope(members)
         if len(members) == 1:
@@ -281,7 +298,9 @@ class ZonesMixin(PassResources):
         return False
 
     def zoneProbeLayer(self, zone: PlacedZone) -> float:
-        """Which probe layer ``zone``'s environment reads this frame (:meth:`Zones.probeLayer <OpenGLContext.passes.glzones.Zones.probeLayer>`)."""
+        """Which probe layer ``zone``'s environment reads this frame (:meth:`Zones.probeLayer
+        <OpenGLContext.passes.glzones.Zones.probeLayer>`).
+        """
         return self.zoneStage.probeLayer(zone)
 
     def zoneCaptureSettled(self, zone: Any) -> bool:
@@ -289,7 +308,9 @@ class ZonesMixin(PassResources):
         return self.zoneStage.captureSettled(zone)
 
     def zoneLightImage(self, zone: Any) -> Optional[tuple[Any, Any]]:
-        """``(irradiance, mips)`` of the ``Zone`` node ``zone``'s captured probe, or None (:meth:`Zones.lightImage <OpenGLContext.passes.glzones.Zones.lightImage>`)."""
+        """``(irradiance, mips)`` of the ``Zone`` node ``zone``'s captured probe, or None (:meth:`Zones.lightImage
+        <OpenGLContext.passes.glzones.Zones.lightImage>`).
+        """
         return self.zoneStage.lightImage(zone)
 
     def uploadImageLights(self, probe: Any) -> None:
@@ -335,9 +356,12 @@ class ZonesMixin(PassResources):
         return max(1, min(6, renderoptions.option_integer(self, 'zoneCaptureFaces')))
 
     def updateProbeGrids(self, frames: Sequence[Any]) -> None:
-        """Take in the captures of the grids kept fresh, and ask for more; :class:`~OpenGLContext.passes.probegridpass.ProbeGridMixin` does."""
+        """Take in the captures of the grids kept fresh, and ask for more;
+        :class:`~OpenGLContext.passes.probegridpass.ProbeGridMixin` does.
+        """
 
-    #: The captures a frame serves when a bake asks for many at once; :func:`~OpenGLContext.passes.lightmapcapture.capture_cubes` sets it.
+    #: The captures a frame serves when a bake asks for many at once;
+    #: :func:`~OpenGLContext.passes.lightmapcapture.capture_cubes` sets it.
     captureBatch = 1
 
     #: The near plane of the captures asked for, or None for the camera's own.
@@ -360,7 +384,9 @@ class ZonesMixin(PassResources):
     _zoneHidden: frozenset[Any] = frozenset()
 
     def zoneHiddenAt(self, point: Optional[Any]) -> frozenset[Any]:
-        """The nodes the zones hide from a camera at ``point`` (:meth:`ZonePlanner.hiddenAt <OpenGLContext.passes.zoneplan.ZonePlanner.hiddenAt>`)."""
+        """The nodes the zones hide from a camera at ``point`` (:meth:`ZonePlanner.hiddenAt
+        <OpenGLContext.passes.zoneplan.ZonePlanner.hiddenAt>`).
+        """
         return self.zonePlanner.hiddenAt(point)
 
     def mirrorsZoned(self) -> bool:

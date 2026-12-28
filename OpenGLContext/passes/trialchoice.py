@@ -25,7 +25,9 @@ __all__ = ['Draw', 'TrialChoice']
 
 
 class Draw(NamedTuple):
-    """The arm a frame is drawn with and what to hand back to :meth:`TrialChoice.record_cpu` and :meth:`~TrialChoice.record_gpu`."""
+    """The arm a frame is drawn with and what to hand back to :meth:`TrialChoice.record_cpu` and
+    :meth:`~TrialChoice.record_gpu`.
+    """
 
     arm: str
     #: Whether the frame's cost counts towards the choice.
@@ -41,9 +43,9 @@ class TrialChoice:
                  margin: float = 0.03, patience: int = 8) -> None:
         """``block`` frames of each arm, ``rounds`` times round; ``settle`` of each block are not counted.
 
-        ``hold`` frames are drawn with the chosen arm before the next trial. After the last block the incumbent is drawn for up to
-        ``patience`` frames while the GPU's readings arrive. The first of ``arms`` is the one drawn unless another is cheaper by ``margin``
-        (a share of its cost).
+        ``hold`` frames are drawn with the chosen arm before the next trial. After the last block the incumbent is drawn
+        for up to ``patience`` frames while the GPU's readings arrive. The first of ``arms`` is the one drawn unless
+        another is cheaper by ``margin`` (a share of its cost).
         """
         if not arms:
             raise ValueError('a choice needs at least one arm')
@@ -114,7 +116,9 @@ class TrialChoice:
             self._gpu.setdefault(draw.arm, []).append(float(milliseconds))
 
     def cost(self, arm: str) -> Optional[float]:
-        """What ``arm`` costs a frame in this trial's readings: the larger of its CPU and GPU medians, or None before any."""
+        """What ``arm`` costs a frame in this trial's readings: the larger of its CPU and GPU medians, or None before
+        any.
+        """
         medians = [statistics.median(readings[arm]) for readings in (self._cpu, self._gpu) if readings.get(arm)]
         return max(medians) if medians else None
 
@@ -133,7 +137,8 @@ class TrialChoice:
     def _decide(self) -> None:
         costs = {arm: self.cost(arm) for arm in self.arms}
         first = costs[self.arms[0]]
-        best = min((arm for arm in self.arms if costs[arm] is not None), key=lambda arm: costs[arm] or 0.0, default=None)
+        best = min((arm for arm in self.arms if costs[arm] is not None), key=lambda arm: costs[arm] or 0.0,
+                   default=None)
         self.chosen = self.arms[0]
         if best is not None and first is not None and (costs[best] or 0.0) <= first * (1.0 - self.margin):
             self.chosen = best

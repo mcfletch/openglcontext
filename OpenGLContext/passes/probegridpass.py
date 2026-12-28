@@ -1,10 +1,11 @@
 """The render pass's side of a LightProbeGrid: which grid a frame uses, its textures and its uniforms.
 
-A frame is lit from the filled :class:`~OpenGLContext.scenegraph.lightprobegrid.LightProbeGrid` of the
-scene whose box holds the camera, or is nearest it, while the context's ``gi.probeGrid`` option is on. What is chosen, and what the
-shader is told about it, is :mod:`~OpenGLContext.passes.probegridstate`'s, with no GL; :class:`ProbeGridTextures` holds the two textures the lookup reads (the coefficients
-as a 3D texture, the visibility records as a 2D atlas) and writes only the probes a node says changed;
-:class:`ProbeGridMixin` is the pass's once-a-frame step. ``shaders/_probegrid_inc.glsl`` reads them.
+A frame is lit from the filled :class:`~OpenGLContext.scenegraph.lightprobegrid.LightProbeGrid` of the scene whose box
+holds the camera, or is nearest it, while the context's ``gi.probeGrid`` option is on. What is chosen, and what the
+shader is told about it, is :mod:`~OpenGLContext.passes.probegridstate`'s, with no GL; :class:`ProbeGridTextures` holds
+the two textures the lookup reads (the coefficients as a 3D texture, the visibility records as a 2D atlas) and writes
+only the probes a node says changed; :class:`ProbeGridMixin` is the pass's once-a-frame step.
+``shaders/_probegrid_inc.glsl`` reads them.
 """
 from __future__ import annotations
 
@@ -91,7 +92,8 @@ class ProbeGridTextures:
         else:
             self._upload_probes(node, layout, stored, changed)
 
-    def _upload_all(self, node: lightprobegrid.LightProbeGrid, layout: probegrid.ProbeLayout, stored: np.ndarray) -> None:
+    def _upload_all(self, node: lightprobegrid.LightProbeGrid, layout: probegrid.ProbeLayout,
+                    stored: np.ndarray) -> None:
         nx, ny, nz = layout.counts
         self.release_textures()
         volume = resources.create_texture(TextureDescription(
@@ -123,7 +125,8 @@ class ProbeGridTextures:
                 self.visibility.write(tiles[probe].astype('e'), x=probegrid.TILE * i, y=probegrid.TILE * (j + ny * k))
 
     def bind(self) -> None:
-        """Put the textures on :data:`PROBE_GRID_UNITS`; the visibility unit holds none where the grid has no records."""
+        """Put the textures on :data:`PROBE_GRID_UNITS`; the visibility unit holds none where the grid has no records.
+        """
         if self.coefficients is not None:
             self.coefficients.bind(PROBE_GRID_UNITS[0])
         if self.visibility is not None:
@@ -149,8 +152,8 @@ class ProbeGridTextures:
 class ProbeGridMixin(PassResources):
     """A pass's once-a-frame choice of its probe grid, and the handing of it to the lit program.
 
-    What is chosen and captured is :class:`~OpenGLContext.passes.probegridstate.ProbeGridState`'s; the mixin gives it what it
-    asks of the pass and makes the textures.
+    What is chosen and captured is :class:`~OpenGLContext.passes.probegridstate.ProbeGridState`'s; the mixin gives it
+    what it asks of the pass and makes the textures.
     """
 
     #: What the pass the mixin is part of provides: the scene, its paths by node class, and the lit program.
@@ -210,7 +213,8 @@ class ProbeGridMixin(PassResources):
         return self.probeGrids.current(self.probeGridPaths(), eye)
 
     def probeGridCaptureLimit(self) -> int:
-        """How many probe captures a frame may serve: one, or as many as a recaptured grid or a bake asks for a frame."""
+        """How many probe captures a frame may serve: one, or as many as a recaptured grid or a bake asks for a frame.
+        """
         return max(self.probeGrids.capture_limit, int(self.captureBatch))
 
     def updateProbeGrids(self, frames: Sequence[Any]) -> None:
@@ -252,8 +256,8 @@ class ProbeGridMixin(PassResources):
                                      0 if uploads is None else uploads.deferred)
 
     def probeGlowCutoff(self) -> float:
-        """The glow a probe grid's captures leave out: the ``lights.emissive`` threshold, whose shapes have lights of their own that light
-        their surroundings directly; 0 with the option off."""
+        """The glow a probe grid's captures leave out: the ``lights.emissive`` threshold, whose shapes have lights of
+        their own that light their surroundings directly; 0 with the option off."""
         return glowlights.lamp_threshold(getattr(self, 'context', None))
 
     def probeGridFramesToSettle(self) -> int:
@@ -267,7 +271,8 @@ class ProbeGridMixin(PassResources):
         return self.probeGrids.recaptured(self.probeGridPaths())
 
     def lightPositions(self) -> list[Any]:
-        """Where the scene's point and spot lights are in the world, for the probes nearest them to be captured first."""
+        """Where the scene's point and spot lights are in the world, for the probes nearest them to be captured first.
+        """
         return light_positions(self.probeGrids.declared_lights(self.paths))
 
     def setupProbeGrid(self) -> None:

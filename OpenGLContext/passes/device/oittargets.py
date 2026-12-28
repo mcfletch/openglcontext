@@ -26,9 +26,11 @@ __all__ = ['ACCUMULATED_FORMAT', 'ACCUMULATE_BLEND', 'COMPOSE_BLEND', 'Targets',
 ACCUMULATED_FORMAT = TextureFormat.RGBA16_FLOAT
 WEIGHT_FORMAT = TextureFormat.R16_FLOAT
 #: A fragment adds its colour and weight, and takes the product of what its opacity lets through in alpha.
-ACCUMULATE_BLEND = BlendState(BlendFactor.ONE, BlendFactor.ONE, BlendOperation.ADD, BlendFactor.ZERO, BlendFactor.ONE_MINUS_SRC_ALPHA)
+ACCUMULATE_BLEND = BlendState(BlendFactor.ONE, BlendFactor.ONE, BlendOperation.ADD, BlendFactor.ZERO,
+                              BlendFactor.ONE_MINUS_SRC_ALPHA)
 #: The composite is premultiplied: its colour is already times its coverage.
-COMPOSE_BLEND = BlendState(BlendFactor.ONE, BlendFactor.ONE_MINUS_SRC_ALPHA, BlendOperation.ADD, BlendFactor.ONE, BlendFactor.ONE_MINUS_SRC_ALPHA)
+COMPOSE_BLEND = BlendState(BlendFactor.ONE, BlendFactor.ONE_MINUS_SRC_ALPHA, BlendOperation.ADD, BlendFactor.ONE,
+                           BlendFactor.ONE_MINUS_SRC_ALPHA)
 #: What the targets start as: nothing added, and all of the light let through.
 CLEAR = (0.0, 0.0, 0.0, 1.0)
 
@@ -52,7 +54,8 @@ def runs_of(weighted: list[bool]) -> list[tuple[bool, int, int]]:
 class Targets:
     """The two targets of a frame's size and the composite over the frame's colour target."""
 
-    GROUP = (BindingLayout(0, BindingKind.TEXTURE, ShaderStages.FRAGMENT), BindingLayout(1, BindingKind.TEXTURE, ShaderStages.FRAGMENT))
+    GROUP = (BindingLayout(0, BindingKind.TEXTURE, ShaderStages.FRAGMENT),
+             BindingLayout(1, BindingKind.TEXTURE, ShaderStages.FRAGMENT))
 
     def __init__(self, device: Device, width: int, height: int) -> None:
         usage = (TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC
@@ -68,7 +71,8 @@ class Targets:
         """The composite into a colour target of ``color_format``."""
         if color_format not in self._pipelines:
             self._pipelines[color_format] = self.device.create_pipeline(pipelines.description(
-                PipelineState(blend=COMPOSE_BLEND), program=slang.module_program(self.device, 'oit', vertex='screen_vertex', fragment='compose_fragment'),
+                PipelineState(blend=COMPOSE_BLEND),
+                program=slang.module_program(self.device, 'oit', vertex='screen_vertex', fragment='compose_fragment'),
                 bind_groups=(self.GROUP,), color_format=color_format))
         return self._pipelines[color_format]
 

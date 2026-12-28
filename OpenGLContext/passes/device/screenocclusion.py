@@ -1,11 +1,12 @@
-"""Ambient occlusion on a render device: the search and the correction of one view's frames, from the G-buffer of :mod:`OpenGLContext.passes.device.gbuffertargets`.
+"""Ambient occlusion on a render device: the search and the correction of one view's frames, from the G-buffer of
+:mod:`OpenGLContext.passes.device.gbuffertargets`.
 
-The draws of :class:`~OpenGLContext.passes.ambientocclusion.AmbientOcclusion`, in Slang: ``shaders/slang/gtao.slang`` finds the
-visibility and the bent normal of each pixel at half the scene's size, ``shaders/slang/ao_denoise.slang`` averages them over the
-neighbouring texels of the same surface, and ``shaders/slang/ao_apply.slang`` upsamples that with a
-joint bilateral filter and takes the occluded share of the image-based light out of the lit colour. Direct light is not
-occluded, and a pixel no lit draw wrote (surface class 0) is left as it was. The projection is the one the frame was drawn
-with, the jittered one for a frame resolved over time. Where occlusion is traced by ray query, the search is
+The draws of :class:`~OpenGLContext.passes.ambientocclusion.AmbientOcclusion`, in Slang: ``shaders/slang/gtao.slang``
+finds the visibility and the bent normal of each pixel at half the scene's size, ``shaders/slang/ao_denoise.slang``
+averages them over the neighbouring texels of the same surface, and ``shaders/slang/ao_apply.slang`` upsamples that with
+a joint bilateral filter and takes the occluded share of the image-based light out of the lit colour. Direct light is
+not occluded, and a pixel no lit draw wrote (surface class 0) is left as it was. The projection is the one the frame was
+drawn with, the jittered one for a frame resolved over time. Where occlusion is traced by ray query, the search is
 :class:`~OpenGLContext.passes.device.rayocclusion.RayOcclusion` and the correction is the same.
 """
 from __future__ import annotations
@@ -29,7 +30,8 @@ BLOCK_BYTES = 64 + 3 * 16
 _USAGE = TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC
 
 
-def block(projection: np.ndarray, size: tuple[int, int], half: tuple[int, int], radius: float, intensity: float, frame: int) -> bytes:
+def block(projection: np.ndarray, size: tuple[int, int], half: tuple[int, int], radius: float, intensity: float,
+          frame: int) -> bytes:
     """The uniform block of a frame ``size`` pixels across and high, whose occlusion target is ``half`` of it.
 
     ``projection`` is the row-vector matrix the frame was drawn with, in the depth range of OpenGL's -1 to 1.
@@ -50,7 +52,8 @@ class ScreenOcclusion:
         self._search = ScreenPass(
             device, 'gtao', 'search_fragment', (TextureFormat.RGBA8_UNORM,), (DEPTH, COLOUR, COLOUR), BLOCK_BYTES)
         self._denoise = ScreenPass(
-            device, 'ao_denoise', 'denoise_fragment', (TextureFormat.RGBA8_UNORM,), (COLOUR, DEPTH, COLOUR, COLOUR), BLOCK_BYTES)
+            device, 'ao_denoise', 'denoise_fragment', (TextureFormat.RGBA8_UNORM,), (COLOUR, DEPTH, COLOUR, COLOUR),
+            BLOCK_BYTES)
         self._correct = ScreenPass(
             device, 'ao_apply', 'apply_fragment', (TextureFormat.RGBA16_FLOAT,),
             (COLOUR, DEPTH, COLOUR, COLOUR, COLOUR, COLOUR, COLOUR), BLOCK_BYTES)
@@ -65,7 +68,9 @@ class ScreenOcclusion:
         self._found: Optional[Texture] = None
 
     def _fit(self, size: tuple[int, int]) -> Texture:
-        """The occlusion target for a frame ``size`` pixels across and high; the corrected colour is made where the correction is drawn."""
+        """The occlusion target for a frame ``size`` pixels across and high; the corrected colour is made where the
+        correction is drawn.
+        """
         if self._size != size or self._occlusion is None:
             width, height = size
             self._search.release()
@@ -80,15 +85,18 @@ class ScreenOcclusion:
 
     @property
     def converging(self) -> int:
-        """The frames a view that stays as it is still wants for traced occlusion to settle; 0 where it is searched on screen."""
+        """The frames a view that stays as it is still wants for traced occlusion to settle; 0 where it is searched on
+        screen.
+        """
         return 0 if self._rays is None else self._rays.converging
 
     def search(self, frame: Frame, depth: Texture, gbuffer: GBufferTextures, projection: np.ndarray, radius: float,
                number: int = 0, traced: Optional[TracedOcclusion] = None, share: int = 1) -> Texture:
-        """Record the search; the visibility (alpha) and bent normal (rgb) of the frame at half its size, valid until the next call.
+        """Record the search; the visibility (alpha) and bent normal (rgb) of the frame at half its size, valid until
+        the next call.
 
-        ``traced`` is what the occlusion is traced with by ray query, None for the search in the depth buffer; with ``share`` 2 half its
-        pixels trace a frame.
+        ``traced`` is what the occlusion is traced with by ray query, None for the search in the depth buffer; with
+        ``share`` 2 half its pixels trace a frame.
         """
         occlusion = self._fit(gbuffer.size)
         packed = block(projection, gbuffer.size, (occlusion.width, occlusion.height), radius, 1.0, number)
@@ -108,31 +116,42 @@ class ScreenOcclusion:
         return found
 
     def apply(self, frame: Frame, scene: Texture, depth: Texture, gbuffer: GBufferTextures, projection: np.ndarray,
-              radius: float = DEFAULT_RADIUS, intensity: float = 1.0, number: int = 0, ambient_specular: Optional[Texture] = None,
-              ambient_diffuse: Optional[Texture] = None, traced: Optional[TracedOcclusion] = None, share: int = 1) -> Texture:
-        """Record the search and the correction; ``scene`` with the occlusion taken out of its image-based light, valid until the next call.
+              radius: float = DEFAULT_RADIUS, intensity: float = 1.0, number: int = 0,
+              ambient_specular: Optional[Texture] = None,
+              ambient_diffuse: Optional[Texture] = None, traced: Optional[TracedOcclusion] = None,
+              share: int = 1) -> Texture:
+        """Record the search and the correction; ``scene`` with the occlusion taken out of its image-based light, valid
+        until the next call.
 
-        ``ambient_specular`` and ``ambient_diffuse`` are the image-based light to scale where it is not the G-buffer's: what is left of it
-        once reflections and bounce light have replaced part.  ``share`` is :meth:`search`'s.
+        ``ambient_specular`` and ``ambient_diffuse`` are the image-based light to scale where it is not the G-buffer's:
+        what is left of it once reflections and bounce light have replaced part.  ``share`` is :meth:`search`'s.
         """
         occlusion = self.search(frame, depth, gbuffer, projection, radius, number, traced, share)
-        return self.correct(frame, scene, depth, gbuffer, projection, occlusion, radius, intensity, number, ambient_specular, ambient_diffuse)
+        return self.correct(frame, scene, depth, gbuffer, projection, occlusion, radius, intensity, number,
+                            ambient_specular, ambient_diffuse)
 
-    def correct(self, frame: Frame, scene: Texture, depth: Texture, gbuffer: GBufferTextures, projection: np.ndarray, occlusion: Texture,
-                radius: float = DEFAULT_RADIUS, intensity: float = 1.0, number: int = 0, ambient_specular: Optional[Texture] = None,
+    def correct(self, frame: Frame, scene: Texture, depth: Texture, gbuffer: GBufferTextures, projection: np.ndarray,
+                occlusion: Texture,
+                radius: float = DEFAULT_RADIUS, intensity: float = 1.0, number: int = 0,
+                ambient_specular: Optional[Texture] = None,
                 ambient_diffuse: Optional[Texture] = None) -> Texture:
-        """Record the correction of ``scene`` by the ``occlusion`` that :meth:`search` answered; the arguments are :meth:`apply`'s."""
+        """Record the correction of ``scene`` by the ``occlusion`` that :meth:`search` answered; the arguments are
+        :meth:`apply`'s.
+        """
         if self._corrected is None:
             self._corrected = self._device.create_texture(*gbuffer.size, TextureFormat.RGBA16_FLOAT, _USAGE)
         corrected = self._corrected
         self._correct.run(
-            frame, (corrected,), block(projection, gbuffer.size, (occlusion.width, occlusion.height), radius, intensity, number),
-            (scene, depth, gbuffer.normal, gbuffer.surface, ambient_diffuse if ambient_diffuse is not None else gbuffer.ambient_diffuse,
+            frame, (corrected,), block(projection, gbuffer.size, (occlusion.width, occlusion.height), radius, intensity,
+                                       number),
+            (scene, depth, gbuffer.normal, gbuffer.surface,
+             ambient_diffuse if ambient_diffuse is not None else gbuffer.ambient_diffuse,
              ambient_specular if ambient_specular is not None else gbuffer.ambient_specular, occlusion))
         return corrected
 
     def debug_textures(self) -> dict[str, Texture]:
-        """The occlusion the last frame read, the corrected colour and, where the rays are traced, their samples, by name.
+        """The occlusion the last frame read, the corrected colour and, where the rays are traced, their samples, by
+        name.
 
         For :mod:`~OpenGLContext.passes.device.debugtargets`.
         """

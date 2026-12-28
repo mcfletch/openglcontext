@@ -1,8 +1,7 @@
 """The shapes a device pass draws from its static store: which it may hold, the draws of their runs and what they cast.
 
-The store itself is :class:`~OpenGLContext.passes.device.staticstore.StaticStore`; :class:`DeviceStored` keeps what the walk of
-the shapes remembers
-of it from frame to frame.
+The store itself is :class:`~OpenGLContext.passes.device.staticstore.StaticStore`; :class:`DeviceStored` keeps what the
+walk of the shapes remembers of it from frame to frame.
 """
 
 from __future__ import annotations
@@ -46,8 +45,7 @@ class DeviceStored:
         self._changes = changes
         self._grid_lights = grid_lights
         #: What each ``InstancedShape`` the store may come to hold was last seen at: its path's matrix, its placements,
-        #: and the frame they were first seen
-        #: (:meth:`still_placements`).
+        #: and the frame they were first seen (:meth:`still_placements`).
         self._placed_shapes: weakref.WeakKeyDictionary[Any, tuple[Any, Optional[bytes],
             int]] = weakref.WeakKeyDictionary()
         #: Whether the frame draws blended surfaces in any order, and so whether the static store holds them
@@ -83,9 +81,9 @@ class DeviceStored:
         hold them: the same, at the same place, for :data:`PLACED_STILL` frames.  None where it may not.
 
         Placements that change are made into one instanced draw each frame, which costs less than holding them anew.  So
-        are those one draw treats as one: a skinned shape,
-        blended or glass, a shape the light of a grid is read for in the middle of all its placements, and one with a
-        placement turned inside out, which one draw winds as the others.
+        are those one draw treats as one: a skinned shape, blended or glass, a shape the light of a grid is read for in
+        the middle of all its placements, and one with a placement turned inside out, which one draw winds as the
+        others.
         """
         placements = shape.instancePlacements()
         if (placements is None or static.skin is not None or static.through or static.modes is not None
@@ -105,14 +103,12 @@ class DeviceStored:
         """Whether every view that stores draws a shape of ``static`` alike but for where it is seen from.
 
         A blended shape is where it may be drawn in any order (order-independent transparency), and is then in runs of
-        its own.
-        Glass is where it refracts the picture behind it: it writes its depth and blends with nothing, so the nearest
-        shows in whatever order it is drawn.
+        its own. Glass is where it refracts the picture behind it: it writes its depth and blends with nothing, so the
+        nearest shows in whatever order it is drawn.
 
         A skinned figure is, its pose being the palette's: its record names the first joint of its range, which the
-        frame keeps
-        (:meth:`pose_stored`).  The store's skinned runs are recorded natively where the native loop binds their joints
-        and weights.
+        frame keeps (:meth:`pose_stored`).  The store's skinned runs are recorded natively where the native loop binds
+        their joints and weights.
         """
         return (static.kind == 'mesh' and static.mesh is not None and static.mesh.pooled is not None
                 and static.group_key is not None and not (static.scatters
@@ -124,8 +120,7 @@ class DeviceStored:
 
     def solid_stored(self, shapes: ViewShapes) -> list[tuple[Any, Static, Any, Any]]:
         """The store's shapes that a capture draws otherwise than the frame does (glass, as a solid), taken out of what
-        the view draws from the store,
-        as the ``(shape, static, matrix, path)`` of a shape drawn by itself."""
+        the view draws from the store, as the ``(shape, static, matrix, path)`` of a shape drawn by itself."""
         found = []
         for entry in shapes.stored:
             path = entry.path() if entry.static.captured is not None else None
@@ -169,8 +164,8 @@ class DeviceStored:
         """The blended ``runs`` of the store as draws to sort among ``blended``, the frame's other blended draws.
 
         The shapes of a run may be drawn in any order among themselves and not across a draw that blends in order, so a
-        run is split
-        where such a draw is between two of its shapes: each piece has the depth of the farthest of its shapes.
+        run is split where such a draw is between two of its shapes: each piece has the depth of the farthest of its
+        shapes.
         """
         if not runs:
             return []
@@ -266,7 +261,9 @@ class DeviceStored:
         return sorted((entry for entry in plan.stored if entry.dynamic), key=operator.attrgetter('slot'))
 
     def posed_entries(self, plan: 'Planned') -> list[staticstore.Entry]:
-        """The entries of ``plan`` that are skinned figures (:attr:`~OpenGLContext.passes.device.staticstore.Entry.posed`)."""
+        """The entries of ``plan`` that are skinned figures
+        (:attr:`~OpenGLContext.passes.device.staticstore.Entry.posed`).
+        """
         walk = plan.kept_walk()
         if walk is not None:
             return walk.among('posed', self._store.generation, self._store.posed_entries)

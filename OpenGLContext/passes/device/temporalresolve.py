@@ -1,11 +1,11 @@
 """Temporal anti-aliasing and upscaling on a render device: the scene target, the history and the resolve.
 
 ``quality.temporalAA`` of ``taa`` or ``taau`` draws the frame of a one-part window through a projection moved by the
-sub-pixel offset of :class:`~OpenGLContext.passes.temporalaa.ProjectionJitter`, into a linear HDR colour target and
-a depth target of ``quality.renderScale`` times the window's size, and :class:`HistoryResolve` blends that frame into the
-history of the frames before it: a compute shader on a Vulkan device (``shaders/slang/taa_compute.slang``), a draw elsewhere
-(``taa_resolve.slang``), with the same arithmetic (``_taa.slang``). The bloom composite then reads the resolved
-image, tone-maps it and writes the window's colour target.
+sub-pixel offset of :class:`~OpenGLContext.passes.temporalaa.ProjectionJitter`, into a linear HDR colour target and a
+depth target of ``quality.renderScale`` times the window's size, and :class:`HistoryResolve` blends that frame into the
+history of the frames before it: a compute shader on a Vulkan device (``shaders/slang/taa_compute.slang``), a draw
+elsewhere (``taa_resolve.slang``), with the same arithmetic (``_taa.slang``). The bloom composite then reads the
+resolved image, tone-maps it and writes the window's colour target.
 
 The frame plan, the jitter and the arithmetic of the resolve's settings are those of the GL resolve
 (:mod:`~OpenGLContext.passes.temporaldriver`, :mod:`~OpenGLContext.passes.taapass`). A frame is resolved only where
@@ -29,7 +29,8 @@ from OpenGLContext.passes.device import framescene
 from OpenGLContext.passes.taapass import camera_motion_pixels, colour_box_sigmas, kernel_sigma
 from OpenGLContext.passes.temporaldriver import TemporalDriver
 from OpenGLContext.render.device import (
-    BindGroup, BindingKind, BindingLayout, BufferBinding, BufferUsage, ComputePipelineDescription, Device, Frame, GpuTimer, Pipeline,
+    BindGroup, BindingKind, BindingLayout, BufferBinding, BufferUsage, ComputePipelineDescription, Device, Frame,
+    GpuTimer, Pipeline,
     Sampler, SamplerBinding, ShaderStages, Texture, TextureBinding, TextureFormat, TextureUsage,
 )
 from OpenGLContext.render import slang
@@ -56,7 +57,8 @@ _IMAGE_GROUP = (
 )
 
 
-#: The same for the compute shader, which writes the history and the bloom's bright pass as the second and third bindings of the settings' group.
+#: The same for the compute shader, which writes the history and the bloom's bright pass as the second and third
+#: bindings of the settings' group.
 _GROUPED_SETTINGS_GROUP = (BindingLayout(0, BindingKind.UNIFORM, ShaderStages.COMPUTE),
                            BindingLayout(1, BindingKind.STORAGE_TEXTURE, ShaderStages.COMPUTE),
                            BindingLayout(2, BindingKind.STORAGE_TEXTURE, ShaderStages.COMPUTE))
@@ -87,8 +89,8 @@ class ResolveSettings:
     jitter: tuple[float, float, float, float]
     #: One output texel and one scene texel, in texture coordinates.
     texel: tuple[float, float, float, float]
-    #: The colour box's half-width in standard deviations, the kernel's 1 / (2 sigma^2), the cap on the weight a history keeps, and 1 where the
-    #: motion texture is read.
+    #: The colour box's half-width in standard deviations, the kernel's 1 / (2 sigma^2), the cap on the weight a history
+    #: keeps, and 1 where the motion texture is read.
     clip: tuple[float, float, float, float]
     #: The bloom's bright-pass threshold, and 1 where the compute shader writes the bright pass.
     glow: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0)
@@ -101,10 +103,11 @@ class ResolveSettings:
 
 def resolve_settings(frame: temporalaa.FramePlan, current: np.ndarray, previous: Optional[np.ndarray],
                      history_length: int, fresh: bool = False, own_motion: bool = False) -> ResolveSettings:
-    """The resolve's block for ``frame``, whose camera's world-to-clip matrix is ``current`` and the frame before's ``previous``.
+    """The resolve's block for ``frame``, whose camera's world-to-clip matrix is ``current`` and the frame before's
+    ``previous``.
 
-    ``fresh`` is True where the history textures were made for this frame, so that there is nothing in them to read; ``own_motion`` where the
-    frame has a motion texture (:mod:`~OpenGLContext.passes.device.motionbuffers`).
+    ``fresh`` is True where the history textures were made for this frame, so that there is nothing in them to read;
+    ``own_motion`` where the frame has a motion texture (:mod:`~OpenGLContext.passes.device.motionbuffers`).
     """
     width, height = frame.output_size
     inside_width, inside_height = frame.internal_size
@@ -118,15 +121,18 @@ def resolve_settings(frame: temporalaa.FramePlan, current: np.ndarray, previous:
     sigma = kernel_sigma(inside_width / width)
     return ResolveSettings(
         reproject=reproject,
-        jitter=(2.0 * frame.jitter[0] / inside_width, 2.0 * frame.jitter[1] / inside_height, 1.0 if usable else 0.0, weight),
+        jitter=(2.0 * frame.jitter[0] / inside_width, 2.0 * frame.jitter[1] / inside_height, 1.0 if usable else 0.0,
+                weight),
         texel=(1.0 / width, 1.0 / height, 1.0 / inside_width, 1.0 / inside_height),
-        clip=(colour_box_sigmas(speed), 1.0 / (2.0 * sigma * sigma), max(1, history_length) * 2.0 * math.pi * sigma * sigma, 1.0 if own_motion else 0.0))
+        clip=(colour_box_sigmas(speed), 1.0 / (2.0 * sigma * sigma),
+              max(1, history_length) * 2.0 * math.pi * sigma * sigma, 1.0 if own_motion else 0.0))
 
 
 class SceneTarget:
     """The colour and depth targets a resolved frame is drawn into, ``size`` pixels across and high."""
 
-    def __init__(self, device: Device, size: tuple[int, int], depth_format: TextureFormat, readable: bool = False) -> None:
+    def __init__(self, device: Device, size: tuple[int, int], depth_format: TextureFormat,
+                 readable: bool = False) -> None:
         width, height = size
         self.size = size
         usage = TextureUsage.RENDER | TextureUsage.SAMPLED | (TextureUsage.COPY_SRC if readable else TextureUsage(0))
@@ -140,11 +146,12 @@ class HistoryResolve:
     :meth:`begin` names the :class:`~OpenGLContext.render.device.Frame` that :meth:`resolve` records into.
     The history is two textures of the window's size, written in turn; the one the last resolve wrote is read.
 
-    ``compute`` says whether a compute shader writes it, which needs a device that binds storage textures; None asks the device.
-    A frame whose scene is larger than its history is drawn either way, since a group of the compute shader holds no more scene
-    pixels than one for each of its own.
+    ``compute`` says whether a compute shader writes it, which needs a device that binds storage textures; None asks the
+    device. A frame whose scene is larger than its history is drawn either way, since a group of the compute shader
+    holds no more scene pixels than one for each of its own.
 
-    :attr:`glow` is a target for the bloom's bright pass, which the compute shader writes while it holds the pixels it resolves.
+    :attr:`glow` is a target for the bloom's bright pass, which the compute shader writes while it holds the pixels it
+    resolves.
     """
 
     def __init__(self, device: Device, compute: Optional[bool] = None) -> None:
@@ -155,8 +162,8 @@ class HistoryResolve:
         self._grouped: Optional[Pipeline] = None
         #: The compute shader's bind group of the settings and the textures it writes, by those textures.
         self._grouped_targets: dict[tuple[Texture, Texture], BindGroup] = {}
-        #: The target of the bloom's bright pass and its threshold, which the next :meth:`resolve` writes where it can and then forgets; what
-        #: the last resolve wrote it into, None where it did not.
+        #: The target of the bloom's bright pass and its threshold, which the next :meth:`resolve` writes where it can
+        #: and then forgets; what the last resolve wrote it into, None where it did not.
         self.glow: Optional[tuple[Texture, float]] = None
         self.glowed: Optional[Texture] = None
         #: What the compute shader writes where there is no bright pass to write.
@@ -209,7 +216,8 @@ class HistoryResolve:
             return self._grouped
         if self._pipeline is None:
             self._pipeline = self._device.create_pipeline(pipelines.description(
-                PipelineState(), program=slang.module_program(self._device, 'taa_resolve', vertex='screen_vertex', fragment='resolve_fragment'),
+                PipelineState(), program=slang.module_program(self._device, 'taa_resolve', vertex='screen_vertex',
+                                                              fragment='resolve_fragment'),
                 bind_groups=(_SETTINGS_GROUP, _IMAGE_GROUP), color_format=HDR_FORMAT))
         return self._pipeline
 
@@ -218,10 +226,11 @@ class HistoryResolve:
         """Record the blend of the frame into the history; answers the texture that will hold the result.
 
         ``scene`` and ``depth`` are the frame as drawn with ``frame.jitter``, ``frame.internal_size`` pixels across and
-        high, and the texture answered is ``frame.output_size``. ``view_projection`` is the camera's world-to-clip matrix
-        without the jitter, in the row-vector convention and the depth range of OpenGL's -1 to 1. ``motion`` is the texture the motion
-        pass drew (:mod:`~OpenGLContext.passes.device.motionbuffers`) or None: where its alpha is 1 the history is found by the motion it holds in
-        place of the camera's. ``surface`` is accepted for the GL resolve's signature and unused. The texture answered is valid until the next call.
+        high, and the texture answered is ``frame.output_size``. ``view_projection`` is the camera's world-to-clip
+        matrix without the jitter, in the row-vector convention and the depth range of OpenGL's -1 to 1. ``motion`` is
+        the texture the motion pass drew (:mod:`~OpenGLContext.passes.device.motionbuffers`) or None: where its alpha is
+        1 the history is found by the motion it holds in place of the camera's. ``surface`` is accepted for the GL
+        resolve's signature and unused. The texture answered is valid until the next call.
         """
         commands = self._commands
         if commands is None:
@@ -247,7 +256,8 @@ class HistoryResolve:
             if len(self._groups) > 8:
                 self._groups.clear()
             images = self._groups[key] = self._device.create_bind_group(pipeline, 1, [
-                TextureBinding(0, scene), TextureBinding(1, depth), TextureBinding(2, read), SamplerBinding(3, self._sampler), TextureBinding(4, own)])
+                TextureBinding(0, scene), TextureBinding(1, depth), TextureBinding(2, read),
+                SamplerBinding(3, self._sampler), TextureBinding(4, own)])
         if compute:
             beside = bright if bright is not None else self._nothing_to_glow()
             targets = self._grouped_targets.get((write, beside))
@@ -255,15 +265,19 @@ class HistoryResolve:
                 if len(self._grouped_targets) > 8:
                     self._grouped_targets.clear()
                 targets = self._grouped_targets[write, beside] = self._device.create_bind_group(pipeline, 0, [
-                    BufferBinding(0, self._buffer, size=RESOLVE_BYTES), TextureBinding(1, write), TextureBinding(2, beside)])
+                    BufferBinding(0, self._buffer, size=RESOLVE_BYTES), TextureBinding(1, write),
+                    TextureBinding(2, beside)])
             with commands.compute_pass(writes=(write,) if bright is None else (write, bright)) as grouped:
                 grouped.set_pipeline(pipeline)
                 grouped.set_bind_group(0, targets)
                 grouped.set_bind_group(1, images)
-                grouped.dispatch((width + _GROUP_PIXELS - 1) // _GROUP_PIXELS, (height + _GROUP_PIXELS - 1) // _GROUP_PIXELS, 1)
+                grouped.dispatch((width + _GROUP_PIXELS - 1) // _GROUP_PIXELS,
+                                 (height + _GROUP_PIXELS - 1) // _GROUP_PIXELS, 1)
         else:
             if self._settings_group is None:
-                self._settings_group = self._device.create_bind_group(pipeline, 0, [BufferBinding(0, self._buffer, size=RESOLVE_BYTES)])
+                self._settings_group = self._device.create_bind_group(
+                    pipeline, 0, [BufferBinding(0, self._buffer, size=RESOLVE_BYTES)]
+                )
             with commands.render_pass(write, None, clear=(0.0, 0.0, 0.0, 1.0)) as encoder:
                 encoder.set_pipeline(pipeline)
                 encoder.set_bind_group(0, self._settings_group)
@@ -277,8 +291,12 @@ class HistoryResolve:
 
     @staticmethod
     def _takes_glow(target: Texture, size: tuple[int, int]) -> bool:
-        """Whether a shader writes ``target`` as the bright pass of a picture of ``size``: it is half the size, whole pixels of it a 2 by 2 of the picture's."""
-        return bool(target.usage & TextureUsage.STORAGE) and size[0] == 2 * target.width and size[1] == 2 * target.height
+        """Whether a shader writes ``target`` as the bright pass of a picture of ``size``: it is half the size, whole
+        pixels of it a 2 by 2 of the picture's.
+        """
+        return (
+            bool(target.usage & TextureUsage.STORAGE) and size[0] == 2 * target.width and size[1] == 2 * target.height
+        )
 
     def _nothing_to_glow(self) -> Texture:
         if self._no_glow is None:
@@ -317,8 +335,8 @@ class DeviceTemporal:
         self._reason = unsupported_reason(device)
         #: Whether the frame being drawn was planned to be resolved.
         self._planned = False
-        #: The GPU timer ``quality.adapt`` is driven by, made when the option is first on; whether the device has none; the readings
-        #: taken from it; and the scale of the frame whose passes are being timed, None while none is.
+        #: The GPU timer ``quality.adapt`` is driven by, made when the option is first on; whether the device has none;
+        #: the readings taken from it; and the scale of the frame whose passes are being timed, None while none is.
         self._timer: Optional[GpuTimer] = None
         self._no_timer = False
         self._readings = 0
@@ -335,7 +353,8 @@ class DeviceTemporal:
 
     def begin(self, context: Any, scene: Any, platform: Any, projection: np.ndarray, model_view: np.ndarray,
               window: tuple[int, int]) -> Optional[tuple[int, int]]:
-        """Plan the frame about to be drawn with ``projection``; the size it is drawn at, or None where it is drawn as it would be with the option off.
+        """Plan the frame about to be drawn with ``projection``; the size it is drawn at, or None where it is drawn as
+        it would be with the option off.
 
         ``projection`` and ``model_view`` are the camera's, row-vector, without a jitter. A frame the option cannot
         resolve says why once.
@@ -368,12 +387,15 @@ class DeviceTemporal:
             self._scene = SceneTarget(self._device, size, depth_format, self.readable)
         return self._scene
 
-    def resolve(self, commands: Frame, scene: SceneTarget, color: Optional[Texture] = None, motion: Optional[Texture] = None,
+    def resolve(self, commands: Frame, scene: SceneTarget, color: Optional[Texture] = None,
+                motion: Optional[Texture] = None,
                 glow: Optional[tuple[Texture, float]] = None) -> Optional[Texture]:
-        """Record the resolve of the frame just drawn into ``scene``; the texture holding the image, or None where it failed.
+        """Record the resolve of the frame just drawn into ``scene``; the texture holding the image, or None where it
+        failed.
 
-        ``color`` is the frame's colour where a pass has corrected what the scene target holds, ``motion`` the texture the motion pass drew.
-        ``glow`` is the target of the bloom's bright pass and its threshold, which the resolve writes where it can: :attr:`glowed` says whether it did.
+        ``color`` is the frame's colour where a pass has corrected what the scene target holds, ``motion`` the texture
+        the motion pass drew. ``glow`` is the target of the bloom's bright pass and its threshold, which the resolve
+        writes where it can: :attr:`glowed` says whether it did.
         """
         self._resolve.begin(commands)
         self._resolve.glow, self._resolve.glowed = glow, None
@@ -386,11 +408,13 @@ class DeviceTemporal:
         return self._resolve.glowed
 
     def start_timing(self, frame: Frame) -> None:
-        """Stamp the start of the passes the controller of ``quality.adapt`` is given the time of, and take the readings that have arrived.
+        """Stamp the start of the passes the controller of ``quality.adapt`` is given the time of, and take the readings
+        that have arrived.
 
-        The passes are the frame's colour passes, the screen-space passes and the resolve. A frame is timed where the last measurement has been
-        read; a reading is a frame or two late and carries the scale its frame was drawn at. A device with no timestamp queries leaves the scale
-        at ``quality.renderScale``. While the quality ladder runs it measures the frame and moves the scale itself.
+        The passes are the frame's colour passes, the screen-space passes and the resolve. A frame is timed where the
+        last measurement has been read; a reading is a frame or two late and carries the scale its frame was drawn at. A
+        device with no timestamp queries leaves the scale at ``quality.renderScale``. While the quality ladder runs it
+        measures the frame and moves the scale itself.
         """
         self._timing = None
         if self.driver.dynamic is None or self.driver.governed or not self._planned:
@@ -399,7 +423,10 @@ class DeviceTemporal:
             self._timer = self._device.create_timer()
             if self._timer is None:
                 self._no_timer = True
-                self._note('dynamic-resolution', 'quality.adapt is off: the device has no timestamp queries, so the scale is quality.renderScale')
+                self._note(
+                    'dynamic-resolution',
+                    'quality.adapt is off: the device has no timestamp queries, so the scale is quality.renderScale',
+                )
         timer = self._timer
         if timer is None:
             return
@@ -416,7 +443,9 @@ class DeviceTemporal:
             self.driver.observe_gpu(timer.milliseconds, float(timer.tag))
 
     def stop_timing(self, frame: Frame) -> None:
-        """Stamp the end of the passes :meth:`start_timing` began, and have the measurement resolved with the scale they drew at."""
+        """Stamp the end of the passes :meth:`start_timing` began, and have the measurement resolved with the scale they
+        drew at.
+        """
         if self._timing is not None and self._timer is not None:
             frame.stamp(self._timer, 1)
             frame.resolve(self._timer, self._timing)
@@ -427,7 +456,8 @@ class DeviceTemporal:
         return self.driver.frames_to_converge() if self._planned else 0
 
     def debug_textures(self) -> dict[str, Texture]:
-        """The resolved history and, where the targets were made readable, the frame as it was drawn (``scene``) and its depth.
+        """The resolved history and, where the targets were made readable, the frame as it was drawn (``scene``) and its
+        depth.
 
         For :mod:`~OpenGLContext.passes.device.debugtargets`.
         """

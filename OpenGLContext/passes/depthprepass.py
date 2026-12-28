@@ -64,7 +64,8 @@ if TYPE_CHECKING:
     from OpenGLContext.passes.shaderpass import SceneShaderProgram
 
 __all__ = [
-    'CUTOUT_MINIMUM', 'DepthPrepassMixin', 'PREPASS_ARMS', 'PREPASS_MINIMUM', 'cutout_shape', 'depth_geometry', 'writes_cutout_surface',
+    'CUTOUT_MINIMUM', 'DepthPrepassMixin', 'PREPASS_ARMS', 'PREPASS_MINIMUM', 'cutout_shape', 'depth_geometry',
+    'writes_cutout_surface',
     'writes_whole_surface',
 ]
 
@@ -75,7 +76,8 @@ PREPASS_MINIMUM = 32
 #: Fewer alpha-masked shapes than this are left to the lit pass alone.
 CUTOUT_MINIMUM = 4
 
-#: The forms of the pre-pass ``drawing.depthPrepass`` of ``auto`` chooses among: none, the opaque surfaces, and those and the alpha-masked ones.
+#: The forms of the pre-pass ``drawing.depthPrepass`` of ``auto`` chooses among: none, the opaque surfaces, and those
+#: and the alpha-masked ones.
 PREPASS_ARMS = ('off', 'opaque', 'cutouts')
 
 #: The polygon offset the depth is written behind its surface by, as ``glPolygonOffset`` takes it. The lit
@@ -199,7 +201,8 @@ class DepthPrepassMixin:
         def renderFailed(self, where: str, node: Any, err: BaseException) -> None: ...
         def recoverFromFailedDraw(self, shader: Any) -> None: ...
 
-    #: The form of the pre-pass the opaque draws now under way are given by ``drawing.depthPrepass`` of ``auto``, or None.
+    #: The form of the pre-pass the opaque draws now under way are given by ``drawing.depthPrepass`` of ``auto``, or
+    #: None.
     _prepass_arm: Optional[str] = None
     _prepass_choice: Optional[TrialChoice] = None
     _prepass_timer: Optional[GpuTimer] = None
@@ -212,8 +215,9 @@ class DepthPrepassMixin:
     def beginPrepassTrial(self) -> Optional[tuple[Draw, float, bool]]:
         """Give the opaque draws of a frame the form of the pre-pass to be timed with, and start timing them
 
-        Only where ``drawing.depthPrepass`` of ``auto`` is on and the frame can take a pre-pass. The GPU's reading of an earlier stretch
-        is handed to the choice here. Returns what :meth:`endPrepassTrial` is given, or None where nothing is timed.
+        Only where ``drawing.depthPrepass`` of ``auto`` is on and the frame can take a pre-pass. The GPU's reading of an
+        earlier stretch is handed to the choice here. Returns what :meth:`endPrepassTrial` is given, or None where
+        nothing is timed.
         """
         self._prepass_arm = None
         if not self.depthPrepassAutoEnabled() or not self.depthPrepassPossible():
@@ -329,7 +333,8 @@ class DepthPrepassMixin:
                     end_queue()
 
     def renderCutoutDepth(self, records: Sequence[Any], shape_class: Any) -> int:
-        """Write the depth of the alpha-masked records, each drawn as the lit pass draws it with the program that ends after its alpha test; the count drawn
+        """Write the depth of the alpha-masked records, each drawn as the lit pass draws it with the program that ends
+        after its alpha test; the count drawn
 
         The offset and the depth function are those of :meth:`renderDepthPrepass`. Nothing is drawn where fewer
         than :data:`CUTOUT_MINIMUM` records qualify or the lit program is not automatic. A shape whose variant is

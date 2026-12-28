@@ -2,8 +2,7 @@
 layers and the captures that fill them.
 
 :class:`DeviceEnvironment` keeps the probe from frame to frame.  :class:`AdaptedIbl` is the frame rate's choice of
-environment, which
-outlives a device.
+environment, which outlives a device.
 """
 
 from __future__ import annotations
@@ -42,8 +41,7 @@ log = logging.getLogger(__name__)
 
 
 #: The passes of a new panorama's environment probe a frame submits where the frame already has a probe to light with:
-#: about 4 ms of
-#: recording of the 85 or so a panorama takes.
+#: about 4 ms of recording of the 85 or so a panorama takes.
 PROBE_STEP_PASSES = 8
 
 
@@ -211,8 +209,7 @@ class DeviceEnvironment:
         its first drawing.
 
         The light asks for the cube to be drawn from the origin of its ``EnvironmentLight``, as a shape wearing it asks.
-        The probe is
-        made again each time the cube is drawn again.
+        The probe is made again each time the cube is drawn again.
         """
         device = self.state.device
         assert device is not None
@@ -228,17 +225,17 @@ class DeviceEnvironment:
         drawn = self._textures.generated_schedule().drawn(generated)
         if not drawn:
             return studio
-        return environmentprobe.EnvironmentSource('generated', ('generated', drawn, light.version, tuple(light.rotation)),
+        return environmentprobe.EnvironmentSource('generated', ('generated', drawn, light.version,
+                                                                tuple(light.rotation)),
             (target.color, light))
 
     def probe_for(self, device: Device, source: environmentprobe.EnvironmentSource) -> Optional[environmentprobe.Probe]:
         """The probe of ``source``, started on the first frame that asks for it; None where it cannot be built.
 
         Where the frame has no probe, the source is not a panorama, or the frame is a capture's, the build is finished
-        at once.  A panorama
-        that replaces the one a probe was made from is otherwise drawn :data:`PROBE_STEP_PASSES` passes a frame, and the
-        previous probe lights the frames until the last
-        pass is submitted.  A build that fails is logged once, and the frame is lit by the analytic sky.
+        at once.  A panorama that replaces the one a probe was made from is otherwise drawn :data:`PROBE_STEP_PASSES`
+        passes a frame, and the previous probe lights the frames until the last pass is submitted.  A build that fails
+        is logged once, and the frame is lit by the analytic sky.
         """
         held = self.probe
         if held is not None and held.source.same_as(source):
@@ -268,8 +265,9 @@ class DeviceEnvironment:
         self._forget_bindings()
         return built
 
-    def environment_probe(self, device: Device, probe: Optional[environmentprobe.Probe]) -> tuple[Texture, Texture, Texture,
-        Sampler]:
+    def environment_probe(
+        self, device: Device, probe: Optional[environmentprobe.Probe]
+    ) -> tuple[Texture, Texture, Texture, Sampler]:
         """The irradiance and specular cubes, the BRDF table and the sampler of ``probe``, or one-texel stand-ins where
         there is none."""
         if probe is not None:
@@ -289,12 +287,10 @@ class DeviceEnvironment:
 
     def update_probe_grid(self, context: Any, scene: Any, walked: Any, device: Device, off: bool) -> None:
         """Keep the grids captured from the scene fresh, and choose the one this frame is lit from: none where the
-        bounce light
-        is traced, which the traced irradiance stands for.
+        bounce light is traced, which the traced irradiance stands for.
 
         Nothing is captured while the pass is loading a scene's shapes: a capture of part of a scene lets light into
-        what its
-        walls close, and the captures after it are lit by what that one recorded."""
+        what its walls close, and the captures after it are lit by what that one recorded."""
         grid = self.probe_grid(device)
         held = grid.buffers.generation
         structure = self._scene_walk.generation
@@ -321,8 +317,7 @@ class DeviceEnvironment:
 
     def plan_probe_captures(self, context: Any, scene: Any, walked: Any) -> list['Planned']:
         """This frame's share of the light-probe grid's captures: faces of the cubes around the probes asked for, drawn
-        before
-        the frame as linear HDR, lit by the grid as the frame before left it."""
+        before the frame as linear HDR, lit by the grid as the frame before left it."""
         grid = self.grid
         if grid is None or not grid.captures.waiting:
             return []
@@ -370,8 +365,7 @@ class DeviceEnvironment:
         """The 3x3 turn from a world direction to the direction the environment is read in, None for none.
 
         The inverse of the rotation the bound background is drawn with, where the environment is that background's
-        panorama; an
-        environment light has a ``rotation`` of its own.  As the GL pass's ``environmentTurn``.
+        panorama; an environment light has a ``rotation`` of its own.  As the GL pass's ``environmentTurn``.
         """
         from OpenGLContext.passes import ibl  # noqa: PLC0415 kept with its use
 
@@ -390,10 +384,9 @@ class DeviceEnvironment:
         """Which layer of the probe ``zone``'s environment reads this frame.
 
         The scene's own environment for a zone that captures nothing, or whose probe is not the prefiltered one a frame
-        lit by the
-        probe reads.  A capturing zone is asked for here, since this is where the pass is told that something it lights
-        is being drawn;
-        until its first capture it reads the scene's environment, except inside that capture, where it reads none.
+        lit by the probe reads.  A capturing zone is asked for here, since this is where the pass is told that something
+        it lights is being drawn; until its first capture it reads the scene's environment, except inside that capture,
+        where it reads none.
         """
         from OpenGLContext.scenegraph.imagebasedlight import ImageBasedLight  # noqa: PLC0415 kept with its use
 
@@ -493,10 +486,9 @@ class DeviceEnvironment:
         frame as linear HDR.
 
         A zone is captured as GL captures it (:class:`~OpenGLContext.passes.zoneprobes.CaptureSchedule`): twice when
-        something it lights is first drawn and once
-        more when the camera is first inside it, the first time with no environment of its own and each later one lit by
-        the capture
-        before.  The cube is convolved into the zone's layer of the probe after its last face (``Planned.convolve``).
+        something it lights is first drawn and once more when the camera is first inside it, the first time with no
+        environment of its own and each later one lit by the capture before.  The cube is convolved into the zone's
+        layer of the probe after its last face (``Planned.convolve``).
         """
         from OpenGLContext.multiview.views import View  # noqa: PLC0415 kept with its use
         from OpenGLContext.passes import shadowmath  # noqa: PLC0415 kept with its use

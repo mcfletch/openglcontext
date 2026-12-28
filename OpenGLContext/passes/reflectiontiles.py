@@ -395,7 +395,8 @@ class ReflectionSchedule:
         # A mirror with no reflection it can use goes before one that has an
         # older one: showing nothing is the larger error.
         must = sorted((c for c in ranked if c.must), key=lambda c: c.valid)
-        optional = [c for c in ranked if not c.must and (c.age is None or c.age >= min(c.rest, max(1, int(c.interval))))]
+        optional = [c for c in ranked if not c.must
+                    and (c.age is None or c.age >= min(c.rest, max(1, int(c.interval))))]
         for candidate in must:
             if not chosen.room(candidate):
                 continue

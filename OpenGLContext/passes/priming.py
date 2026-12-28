@@ -30,7 +30,8 @@ log = logging.getLogger(__name__)
 
 CHILD_FIELDS = ('children',)
 
-#: The matrices of a transform that is made from its own fields alone, which a transform that is posed, faces the view or is moved by physics is not.
+#: The matrices of a transform that is made from its own fields alone, which a transform that is posed, faces the view
+#: or is moved by physics is not.
 _PLAIN_MATRICES = behaviours.LocalMatrices.localMatrices
 
 
@@ -48,7 +49,8 @@ def also_prepare(preparer: Callable[[Any], None]) -> None:
 
 
 def prime(root: Any) -> int:
-    """Make the state, the needs of the lit program and the bounding volume of every shape under ``root`` and the matrices of every transform, returning the number of shapes
+    """Make the state, the needs of the lit program and the bounding volume of every shape under ``root`` and the
+    matrices of every transform, returning the number of shapes
 
     The nodes are reached through ``children``. A geometry whose volume is made against a render mode, as the
     extent of text is, has none made. Any thread may call it, while no other thread is drawing ``root``.

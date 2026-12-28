@@ -36,7 +36,8 @@ SPOT_PERSPECTIVE_LIMIT = light_module.SPOT_PERSPECTIVE_LIMIT
 #: The most lights whose reach answers are kept for one caster set.
 _MOST_REACHES = 64
 
-#: The most caster lists whose boxes are kept: the frame's pool, what the camera sees and what each light and view keep of them.
+#: The most caster lists whose boxes are kept: the frame's pool, what the camera sees and what each light and view keep
+#: of them.
 _MOST_BOX_LISTS = 16
 
 
@@ -78,7 +79,9 @@ def _local_box(volume: Any, box_visible: Any) -> Optional[tuple[Any, Any]]:
 
 
 class CasterBoxes:
-    """The boxes of a list of casters' volumes: which records they are, and each box's centre, half-extents and world matrix"""
+    """The boxes of a list of casters' volumes: which records they are, and each box's centre, half-extents and world
+    matrix
+    """
 
     __slots__ = ('_beyond', '_boxed_at', '_placed', 'boxed', 'centres', 'halves', 'matrices', 'others')
 
@@ -93,14 +96,17 @@ class CasterBoxes:
         self._boxed_at: Optional[np.ndarray] = None
 
     def subset(self, chosen: np.ndarray, count: int) -> 'CasterBoxes':
-        """The boxes of the records at the ``chosen`` positions (increasing) of a list of ``count``, as a list of just those records has them"""
+        """The boxes of the records at the ``chosen`` positions (increasing) of a list of ``count``, as a list of just
+        those records has them
+        """
         member = np.zeros(count, dtype=bool)
         member[chosen] = True
         places = np.cumsum(member) - 1
         boxed_at = self.boxed_at
         taken = member[boxed_at]
         others = [int(places[at]) for at in self.others if member[at]]
-        return CasterBoxes(places[boxed_at[taken]].tolist(), others, self.centres[taken], self.halves[taken], self.matrices[taken])
+        return CasterBoxes(places[boxed_at[taken]].tolist(), others, self.centres[taken], self.halves[taken],
+                           self.matrices[taken])
 
     @property
     def boxed_at(self) -> np.ndarray:
@@ -111,7 +117,9 @@ class CasterBoxes:
 
     @property
     def placed(self) -> tuple[np.ndarray, np.ndarray]:
-        """The boxes carried into world space, for :func:`~OpenGLContext.frustum.placed_boxes_outside`: made once, as the casters stand"""
+        """The boxes carried into world space, for :func:`~OpenGLContext.frustum.placed_boxes_outside`: made once, as
+        the casters stand
+        """
         if self._placed is None:
             self._placed = frustum_module.place_boxes(self.centres, self.halves, self.matrices)
         return self._placed
@@ -133,7 +141,8 @@ class CasterBoxes:
 
 
 class ReachState:
-    """What a depth map was drawn from where it follows the casters inside a volume (a point light's radius, a spot's cone, a cascade): those casters as the objects that place and bound them, and their poses.
+    """What a depth map was drawn from where it follows the casters inside a volume (a point light's radius, a spot's
+    cone, a cascade): those casters as the objects that place and bound them, and their poses.
 
     The objects are held, so an equal answer means the same objects and not an address a later object has been given.
     """
@@ -229,7 +238,8 @@ class ShadowPlanner:
     _caster_version = 0
     #: The matrices and volumes :attr:`_caster_sig` names, held so no new one has the address of one it names.
     _caster_held: tuple = ()
-    #: The ``skin_version`` of each caster whose mesh a joint palette poses, in the pool's order: what a depth map of posed casters was drawn from besides ``_caster_version``.
+    #: The ``skin_version`` of each caster whose mesh a joint palette poses, in the pool's order: what a depth map of
+    #: posed casters was drawn from besides ``_caster_version``.
     _caster_poses: tuple = ()
     _caster_posed: Optional[tuple[list, list]] = None
     #: The caster pool the last walk made, with the layer mask it was made for: ``(walk, mask, records)``.
@@ -248,7 +258,8 @@ class ShadowPlanner:
     _reach_held: Optional[tuple[list, int, tuple, dict[tuple[Any, ...], Any], list[int]]] = None
     #: The caster lists :meth:`casterBoxes` last made arrays for, each with them and the frame it was last read in.
     _caster_boxes: list[tuple[list, CasterBoxes, list[int]]] = []
-    #: Counts the frames whose shadow pass has begun; what a held answer's last read is compared with by :meth:`ageMemos`.
+    #: Counts the frames whose shadow pass has begun; what a held answer's last read is compared with by
+    #: :meth:`ageMemos`.
     _shadow_frames = 0
     #: The occluder list :meth:`_casterCorners` last made corners for, with them.
     _caster_corners: Optional[tuple[list, tuple[list[int], list[int], Optional[np.ndarray]]]] = None
@@ -308,15 +319,18 @@ class ShadowPlanner:
         return budget                  # >=6 GB ("lots of VRAM"): full budget
 
     def cascadeCeiling(self, most: int) -> int:
-        """The most cascades :meth:`effectiveCascades` can answer of ``most``: the pinned count, else what the VRAM budget allows"""
+        """The most cascades :meth:`effectiveCascades` can answer of ``most``: the pinned count, else what the VRAM
+        budget allows
+        """
         forced = renderoptions.option_integer(self.owner, 'shadowCascades')
         return int(max(1, min(forced or self._vramCascadeCap(most), most)))
 
     def effectiveCascades(self, most: int) -> int:
         """The cascades of this frame, of the ``most`` the program reads: VRAM and frame-rate headroom allow them
 
-        One, and a second once the frame rate has held well above 60 (:class:`~OpenGLContext.passes.shadowcascades.CascadeCount`),
-        which keeps shadows from dragging a scene below 60 while the extra quality is used where the GPU affords it.
+        One, and a second once the frame rate has held well above 60
+        (:class:`~OpenGLContext.passes.shadowcascades.CascadeCount`), which keeps shadows from dragging a scene below 60
+        while the extra quality is used where the GPU affords it.
 
         ``ContextDefinition.shadowCascades`` (or ``OPENGLCONTEXT_SHADOW_CASCADES``)
         pins the count to a fixed value and bypasses the frame rate, which makes shadow output
@@ -415,7 +429,8 @@ class ShadowPlanner:
         def work() -> tuple[list, Optional[np.ndarray]]:
             casting = self.castingRecords(toRender)
             return casting, (self._occluderPoints(casting) if casting else None)
-        found: tuple[list, Optional[np.ndarray]] = shapestate.derived(toRender, 'shadow casters', work, neutral_nodes=False)
+        found: tuple[list, Optional[np.ndarray]] = shapestate.derived(toRender, 'shadow casters', work,
+                                                                      neutral_nodes=False)
         return found
 
     def cascadeDue(self, cascade: int, interval: int) -> bool:
@@ -454,8 +469,8 @@ class ShadowPlanner:
                                     in enumerate(cascades)})
 
     def shadowOrigin(self, light_node: Any, pos: np.ndarray, tmatrix: np.ndarray) -> np.ndarray:
-        """Where the cube of the point-kind light at ``pos`` is drawn from: ``pos``, or for a light with a ``_shadow_standoff`` that far
-        along the way it faces (:func:`~OpenGLContext.passes.glowlights.nodes_of`)."""
+        """Where the cube of the point-kind light at ``pos`` is drawn from: ``pos``, or for a light with a
+        ``_shadow_standoff`` that far along the way it faces (:func:`~OpenGLContext.passes.glowlights.nodes_of`)."""
         standoff = float(getattr(light_node, '_shadow_standoff', 0.0))
         direction = shadowmath.world_dir(light_node.direction, tmatrix) if standoff > 0.0 else None
         if direction is None:
@@ -463,7 +478,9 @@ class ShadowPlanner:
         return np.asarray(pos + standoff * direction)
 
     def cubeNear(self, pos: np.ndarray, casters: Optional[list]) -> float:
-        """The near plane of a cube at ``pos`` over the boxed ``casters`` (:func:`~OpenGLContext.passes.shadowmath.cube_near`); 1 where none is boxed"""
+        """The near plane of a cube at ``pos`` over the boxed ``casters``
+        (:func:`~OpenGLContext.passes.shadowmath.cube_near`); 1 where none is boxed
+        """
         boxes = self.casterBoxes(casters) if casters else None
         if boxes is None or not boxes.boxed:
             return 1.0
@@ -510,9 +527,11 @@ class ShadowPlanner:
         return found
 
     def _heldReaches(self, pool: list) -> dict[tuple[Any, ...], Any]:
-        """The answers kept for the caster list ``pool``, by light; dropped when the casters or their poses are not the ones they were made for.
+        """The answers kept for the caster list ``pool``, by light; dropped when the casters or their poses are not the
+        ones they were made for.
 
-        What a light's volume holds is the casters', the poses' and the light's alone, so an answer stands for as long as they are the same.
+        What a light's volume holds is the casters', the poses' and the light's alone, so an answer stands for as long
+        as they are the same.
         """
         held = self._reach_held
         if held is None or held[0] is not pool or held[1] != self._caster_version or held[2] != self._caster_poses:
@@ -520,13 +539,16 @@ class ShadowPlanner:
         held[4][0] = self._shadow_frames
         return held[3]
 
-    def castersInCone(self, pos: np.ndarray, direction: np.ndarray, cutoff: float, reach: Optional[tuple[np.ndarray, float]],
+    def castersInCone(self, pos: np.ndarray, direction: np.ndarray, cutoff: float,
+                      reach: Optional[tuple[np.ndarray, float]],
                        pool: list, caster_points: np.ndarray) -> tuple[np.ndarray, np.ndarray, list, ReachState]:
-        """A spot light's view and projection, the casters inside its cone and radius, and the state a map drawn from them is held against.
+        """A spot light's view and projection, the casters inside its cone and radius, and the state a map drawn from
+        them is held against.
 
-        The cone is found with the view fitted to every caster, whose side planes are the same whatever near and far are fitted; the
-        view is then fitted again to the casters inside. The answer depends on the light and the casters alone, so it is kept
-        for as long as both are as they were, and the state it holds is the same object in each frame that finds it again.
+        The cone is found with the view fitted to every caster, whose side planes are the same whatever near and far are
+        fitted; the view is then fitted again to the casters inside. The answer depends on the light and the casters
+        alone, so it is kept for as long as both are as they were, and the state it holds is the same object in each
+        frame that finds it again.
         """
         answers = self._heldReaches(pool)
         key = ('spot', pos.tobytes(), np.asarray(direction, dtype='d').tobytes(), cutoff,
@@ -547,17 +569,22 @@ class ShadowPlanner:
         return found
 
     def reachExtra(self) -> Any:
-        """What besides the casters a depth map drawn from the casters inside a volume shows: the ClipPlanes and where they are"""
+        """What besides the casters a depth map drawn from the casters inside a volume shows: the ClipPlanes and where
+        they are
+        """
         planes = getattr(self.owner, 'clipPlanes', None)
         return (planes, planes.world.tobytes()) if planes else None
 
     @staticmethod
     def casts(record: Any, ignores: frozenset[Any], through_glass: bool) -> bool:
-        """Whether the caster ``record`` is drawn into a cube that leaves out ``ignores``, and with ``through_glass`` the shapes light passes through"""
+        """Whether the caster ``record`` is drawn into a cube that leaves out ``ignores``, and with ``through_glass``
+        the shapes light passes through
+        """
         return record[5] not in ignores and not (through_glass and shadowmath.lets_light_through(record[5]))
 
     def castingOnly(self, pool: list, ignores: frozenset[Any], through_glass: bool) -> list:
-        """``pool`` without the casters :meth:`casts` leaves out; ``pool`` itself where none is, so its boxes stay held"""
+        """``pool`` without the casters :meth:`casts` leaves out; ``pool`` itself where none is, so its boxes stay held
+        """
         chosen = [index for index, record in enumerate(pool) if self.casts(record, ignores, through_glass)]
         if len(chosen) == len(pool):
             return pool
@@ -621,7 +648,8 @@ class ShadowPlanner:
 
     def castersWithin(self, toRender: list, light_view: np.ndarray, light_proj: np.ndarray,
                        reach: Optional[tuple[np.ndarray, float]] = None) -> list:
-        """The occluders whose bounds intersect the light's frustum, none of them where none does; all of them where it cannot tell.
+        """The occluders whose bounds intersect the light's frustum, none of them where none does; all of them where it
+        cannot tell.
 
         A box's decision is its own ``visible`` answer, made for every box at
         once by :func:`OpenGLContext.frustum.boxes_outside`; any other kind of
@@ -643,7 +671,8 @@ class ShadowPlanner:
                 reraise_if_strict()
                 keep[index] = True
         if boxes.boxed:
-            gone = np.asarray(frustum_module.placed_boxes_outside(boxes.placed, np.asarray(frust.planes, dtype='d')), dtype=bool)
+            gone = np.asarray(frustum_module.placed_boxes_outside(boxes.placed, np.asarray(frust.planes, dtype='d')),
+                              dtype=bool)
             if reach is not None:
                 gone = gone | self._beyondReach(boxes, reach)
             keep[boxes.boxed_at] = ~gone
@@ -663,9 +692,9 @@ class ShadowPlanner:
     def casterBoxes(self, toRender: list) -> 'CasterBoxes':
         """The boxes of ``toRender``'s volumes as the arrays a frustum test takes, kept for a list that is held
 
-        A list of casters is the same object while the casters are
-        (:meth:`casterRecords`), so every cull of it in a frame, and in the frames after,
-        reads the arrays made once. A record with no volume is in neither group and is always kept.
+        A list of casters is the same object while the casters are (:meth:`casterRecords`), so every cull of it in a
+        frame, and in the frames after, reads the arrays made once. A record with no volume is in neither group and is
+        always kept.
         """
         for held in self._caster_boxes:
             if held[0] is toRender:
@@ -757,7 +786,8 @@ class ShadowPlanner:
                 if narrowing is not None:
                     wanted = wanted & np.asarray(narrowing, dtype=bool)
             paths, nodes, own, volumes = gathered.paths, gathered.nodes, gathered.own, gathered.volumes
-            records = [(None, None, own[at], volumes[at], paths[at], nodes[at]) for at in np.flatnonzero(wanted).tolist()]
+            records = [(None, None, own[at], volumes[at], paths[at], nodes[at])
+                       for at in np.flatnonzero(wanted).tolist()]
         else:
             records = []
             for index, (path, node, tmatrix, bvolume) in enumerate(zip(
@@ -932,7 +962,8 @@ class ShadowPlanner:
                 np.asarray(boxes, dtype='d') if boxes else None)
 
     def _casterEntries(self, records: list) -> list[Optional[tuple]]:
-        """Each record's ``(transform, volume, world points, AABB corners)`` from the per-caster memo, or ``None`` where it has no volume.
+        """Each record's ``(transform, volume, world points, AABB corners)`` from the per-caster memo, or ``None`` where
+        it has no volume.
 
         One entry per record, in the records' own order; what the memo does not hold is derived together.
         """
@@ -966,10 +997,12 @@ class ShadowPlanner:
         return entries
 
     def cascadeCasters(self, occluders: list, views: Sequence[tuple[np.ndarray, np.ndarray]]) -> list[list]:
-        """For each ``(light view, light projection)``, the occluders whose world boxes reach its volume, in the occluders' order.
+        """For each ``(light view, light projection)``, the occluders whose world boxes reach its volume, in the
+        occluders' order.
 
-        A box outside any one face of the volume, with all eight corners, cannot shadow what the volume holds. A caster with no
-        box is kept for every volume. The boxes are the memo's, so this costs one product and a comparison for the lot.
+        A box outside any one face of the volume, with all eight corners, cannot shadow what the volume holds. A caster
+        with no box is kept for every volume. The boxes are the memo's, so this costs one product and a comparison for
+        the lot.
         """
         boxed, unboxed, corners = self._casterCorners(occluders)
         if not boxed:
@@ -984,7 +1017,8 @@ class ShadowPlanner:
         return result
 
     def _casterCorners(self, occluders: list) -> tuple[list[int], list[int], Optional[np.ndarray]]:
-        """The positions of the occluders that have a box, of those that have none, and the boxes' corners as ``(B,8,4)``
+        """The positions of the occluders that have a box, of those that have none, and the boxes' corners as
+        ``(B,8,4)``
 
         Kept for an occluder list that is held, as :meth:`casterBoxes` keeps its arrays.
         """
@@ -1028,7 +1062,9 @@ class ShadowPlanner:
     _spotViewProjection = staticmethod(shadowmath.fitted_spot_view_projection)
 
     def mapResolution(self, resolution: int) -> Optional[int]:
-        """The shadow-map resolution the casting lights ask for, or None where no light casts; ``resolution`` is what they are asked against"""
+        """The shadow-map resolution the casting lights ask for, or None where no light casts; ``resolution`` is what
+        they are asked against
+        """
         caps = self.caps
         assert caps is not None
         casters = self.owner.lightSet().derived(('casting lights', caps.has_cube_shadow), lambda: [
@@ -1077,7 +1113,8 @@ class ShadowPlanner:
             near, far = 0.05, max(0.15, float(reach[1]) * 1.1)
         else:
             d = np.linalg.norm(points - pos, axis=1)
-            near = min(max(0.05, float(d.min()) * 0.5), self.cubeNear(pos, self.casters if within is None else within[1].records))
+            near = min(max(0.05, float(d.min()) * 0.5),
+                       self.cubeNear(pos, self.casters if within is None else within[1].records))
             far = max(near + 0.1, float(d.max()) * 1.1)
         # The whole cube is camera-independent -- every face is used again when the
         # light and its casters are unchanged. A light with a radius follows only the casters
@@ -1104,8 +1141,10 @@ class ShadowPlanner:
         if fit is None:
             near, far = shadowmath.scene_depth_range(camera_view, occluder_points)
         else:
-            # a capture looks every way from its point: the cascades are nested cubes about it, out to the farthest caster
-            near, far = shadowmath.capture_depth_range(self._caster_points_raw if self._caster_points_raw is not None else occluder_points, *fit)
+            # a capture looks every way from its point: the cascades are nested cubes about it, out to the farthest
+            # caster
+            near, far = shadowmath.capture_depth_range(self._caster_points_raw if self._caster_points_raw is not None
+                                                       else occluder_points, *fit)
         distance = renderoptions.option_number(self.owner, 'shadowDistance')
         fade = shadowmath.shadow_fade(distance)
         if fade is not None:
@@ -1173,9 +1212,10 @@ class ShadowPlanner:
             texel_snap=0, caster_bounds=caster_bounds)
         assert self.casters is not None
         occluders = self.cullOccluders(self.casters, cull_view, cull_proj)
-        # Then each cascade is drawn with the casters that reach its own volume: the near cascade of a streamed world is a few
-        # tiles, and drawing the whole union into it leaves the GPU to clip what the frame already paid to submit
-        reach_iter = iter(self.cascadeCasters(occluders, [(view, proj) for view, proj, _far, reused in cascades if not reused]))
+        # Then each cascade is drawn with the casters that reach its own volume: the near cascade of a streamed world is
+        # a few tiles, and drawing the whole union into it leaves the GPU to clip what the frame already paid to submit
+        reach_iter = iter(self.cascadeCasters(occluders, [(view, proj) for view, proj, _far, reused in cascades
+                                                          if not reused]))
         # A layer holds what it was drawn from while its own volume and the casters reaching it are as they were, so a
         # caster moving in one cascade's volume leaves the others as they are.
         extra = self.reachExtra()

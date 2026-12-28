@@ -44,7 +44,8 @@ from OpenGLContext.render.resources import TextureObject
 from OpenGLContext.render.state import ColorMask, StateCache
 from OpenGLContext.strictfailures import release_or_log
 
-__all__ = ['DRAW_BUFFERS', 'OBJECT_ID', 'DIFFUSE_COLOUR', 'NORMAL', 'SURFACE', 'AMBIENT_DIFFUSE', 'AMBIENT_SPECULAR', 'SPECULAR_WEIGHT', 'MOTION', 'LIGHT_ATTACHMENTS',
+__all__ = ['DRAW_BUFFERS', 'OBJECT_ID', 'DIFFUSE_COLOUR', 'NORMAL', 'SURFACE', 'AMBIENT_DIFFUSE', 'AMBIENT_SPECULAR',
+           'SPECULAR_WEIGHT', 'MOTION', 'LIGHT_ATTACHMENTS',
            'SURFACE_NONE', 'SURFACE_OPAQUE', 'SURFACE_REFLECTOR', 'GBufferTextures', 'set_writing',
            'decode_surface', 'decode_normal']
 

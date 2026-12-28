@@ -100,7 +100,8 @@ def _texture(width: int, height: int, format: TextureFormat) -> TextureObject:
 
 
 #: Weighted blended accumulation: colour and weight added, alpha product kept in the second target.
-ACCUMULATE = BlendState(BlendFactor.ONE, BlendFactor.ONE, BlendOperation.ADD, BlendFactor.ZERO, BlendFactor.ONE_MINUS_SRC_ALPHA)
+ACCUMULATE = BlendState(BlendFactor.ONE, BlendFactor.ONE, BlendOperation.ADD, BlendFactor.ZERO,
+                        BlendFactor.ONE_MINUS_SRC_ALPHA)
 #: The composite over the view: premultiplied colour over what is there.
 COMPOSE = BlendState.same(BlendFactor.ONE, BlendFactor.ONE_MINUS_SRC_ALPHA)
 

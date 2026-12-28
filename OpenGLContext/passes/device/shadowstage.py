@@ -21,7 +21,8 @@ from OpenGLContext.passes import lightscope, shadowmath, shapestate, shadowcasca
 from OpenGLContext.passes.device import (
     rayshadows, framescene, shadowlayers, jointpalette, statetable, lighttiles, castercolumns,
 )
-from OpenGLContext.passes.device.framedraws import (CastFigures, CasterBatch, CasterRun, Draw, lets_through, Mesh, Planned,
+from OpenGLContext.passes.device.framedraws import (CastFigures, CasterBatch, CasterRun, Draw, lets_through, Mesh,
+                                                    Planned,
     placed_worlds, world_of)
 from OpenGLContext.passes.device.drawpipelines import (
     SHADOW_FORMAT)
@@ -52,8 +53,8 @@ STILL_FRAMES = 30
 
 class _PosedCasting:
     """The skinned entries among ``entries`` that cast, as the columns of the store and the slots of their meshes, with
-    the box of each one's pose in its own space
-    and the pose count it was made for (:meth:`DeviceShadows.stored_caster_arrays`)."""
+    the box of each one's pose in its own space and the pose count it was made for
+    (:meth:`DeviceShadows.stored_caster_arrays`)."""
 
     def __init__(self, entries: list[staticstore.Entry]) -> None:
         casting = [entry for entry in entries if entry.static.casts]
@@ -67,8 +68,8 @@ class _PosedCasting:
 
 class _LampFacts(NamedTuple):
     """What a frame works out of its lamps that their nodes' fields and the rows' slots decide: the slots that cast a
-    ray of their own, the scoped
-    lights by slot with the ancestors they light under, and the light node bound to each of the first slots."""
+    ray of their own, the scoped lights by slot with the ancestors they light under, and the light node bound to each of
+    the first slots."""
 
     key: tuple[int, int]
     dedicated: int
@@ -82,11 +83,12 @@ class _LampFacts(NamedTuple):
 
 
 class _FigureCasters(NamedTuple):
-    """The shadow casters of the static store's posed figures as one set of columns (:meth:`DeviceShadows.figure_casters`).
+    """The shadow casters of the static store's posed figures as one set of columns
+    (:meth:`DeviceShadows.figure_casters`).
 
     ``casters`` are the draws the columns were made from and ``stamp`` the palette stamp their first joints are of;
-    ``versions`` are the
-    ``skin_version`` of each figure's pose its box ``local`` (``(n, 8, 3)``, in its own space) was made for.
+    ``versions`` are the ``skin_version`` of each figure's pose its box ``local`` (``(n, 8, 3)``, in its own space) was
+    made for.
     """
 
     casters: list[Any]
@@ -100,8 +102,7 @@ def _shadow_draw(caster: Draw, block: bytes) -> Draw:
     """``caster`` as a shadow map's pass draws it: its mesh, placed in the light's view.
 
     A skinned caster keeps the first joint of its range and a clipped one the index of its state, which are in the scope
-    row of
-    its own block, and is posed and clipped as it is drawn.
+    row of its own block, and is posed and clipped as it is drawn.
     """
     if caster.skin is not None or caster.clipped or caster.waved:
         block = block[:-12] + caster.tail[-12:]
@@ -159,9 +160,8 @@ class DeviceShadows:
         #: The shadow maps' depth array, a one-texel one for a frame with none, and the ``Shadows`` block.
         self.maps: Optional[Texture] = None
         #: The meshes, worlds and columns of the shadow casters that stand still, what the columns were made under, and
-        #: for each caster how many frames it has stood
-        #: still (up to :data:`STILL_FRAMES`) and whether it is in the columns, whether it lets light through, and the
-        #: bytes of its placements.
+        #: for each caster how many frames it has stood still (up to :data:`STILL_FRAMES`) and whether it is in the
+        #: columns, whether it lets light through, and the bytes of its placements.
         self._steady_casters: Optional[tuple[tuple[bool, int], list[Any], list[Any], castercolumns.CasterColumns,
             np.ndarray, np.ndarray, list[bool],
                                              list[Optional[bytes]]]] = None
@@ -235,8 +235,8 @@ class DeviceShadows:
         """Work out the shadow maps of the frame and the draws that fill them; none where shadows are off.
 
         A map whose light, casters and size are those it was last drawn from is not drawn again
-        (:class:`~OpenGLContext.passes.device.shadowlayers.ShadowMemory`),
-        and a frame whose lights, casters, camera and settings are those of the frame before fits and culls nothing.
+        (:class:`~OpenGLContext.passes.device.shadowlayers.ShadowMemory`), and a frame whose lights, casters, camera and
+        settings are those of the frame before fits and culls nothing.
         """
         memory = self.memory
         if not renderoptions.option_flag(context, 'shadows'):
@@ -249,9 +249,8 @@ class DeviceShadows:
         loose_cast = planned.loose_casters
         if self.state.traced:
             # Surfaces trace the casters rays meet, and read maps of the rest; no layer node's draw samples a map.  The
-            # shapes the
-            # static store holds are triangles where their arrays put them, which rays meet unless they say they are not
-            # in the ray scene.
+            # shapes the static store holds are triangles where their arrays put them, which rays meet unless they say
+            # they are not in the ray scene.
             loose_cast = [draw for draw in planned.loose_casters if not rays_meet(draw) and not draw.proxied]
             stored_cast = self.stored_map_casters(planned.stored_casters, self.state.traced_figures)
             planned.map_casters = loose_cast + stored_cast
@@ -322,9 +321,8 @@ class DeviceShadows:
         steady = moving = None
         if policy.reach_only or not planned.node_casters:
             # The first set of columns is the casters that are one draw each of a mesh at a place; the others, and the
-            # lines and points, are what moves.
-            # A frame whose maps are all of the shapes in the columns (no layer node casts) keeps a map that sees none
-            # of what moves.
+            # lines and points, are what moves. A frame whose maps are all of the shapes in the columns (no layer node
+            # casts) keeps a map that sees none of what moves.
             if made.drawn is shadowlayers._UNSET:
                 made.drawn = self.shadow_casting(planned, crowd_boxes())
             steady, streams = made.drawn[1][0], made.drawn[2]
@@ -346,8 +344,8 @@ class DeviceShadows:
 
     def stored_map_casters(self, casters: list[Draw], figures: bool) -> list[Draw]:
         """The casters of the static store, ``casters``, that rays do not meet and no proxy stands for: what a traced
-        frame's maps hold of them.
-        Where ``figures`` is true the figures posed in the ray scene (:attr:`Draw.posed_rays`) are met by rays as well.
+        frame's maps hold of them. Where ``figures`` is true the figures posed in the ray scene
+        (:attr:`Draw.posed_rays`) are met by rays as well.
 
         A caster's ``rays``, ``posed_rays`` and ``proxied`` are those of its entry, so the answer is kept while the list
         is the one a kept walk holds.
@@ -415,15 +413,12 @@ class DeviceShadows:
     def plan_capture_shadows(self, context: Any, walked: Any, planned: 'Planned', zones: list['Planned'],
         probes: list['Planned']) -> None:
         """The shadow maps the captures of the frame read, those of a zone's cube (``zones``) and of the light-probe
-        grid
-        (``probes``), and the draws that fill them.
+        grid (``probes``), and the draws that fill them.
 
         The view's cascades are fitted to the camera, and a cube capture looks every way from its point, so each of the
-        two has
-        maps of its own: cascades that are cubes about the middle of the points captured from, and a map for every light
-        that casts, in view or not.  ``planned`` is the plan navigation drives, whose casters they are drawn from and
-        whose
-        ``layer_draws`` they are added to.
+        two has maps of its own: cascades that are cubes about the middle of the points captured from, and a map for
+        every light that casts, in view or not.  ``planned`` is the plan navigation drives, whose casters they are drawn
+        from and whose ``layer_draws`` they are added to.
         """
         planned.capture_maps = []
         facts = self.facts
@@ -632,9 +627,9 @@ class DeviceShadows:
 
     def shadow_casting(self, planned: 'Planned', crowd_boxes: list[np.ndarray]) -> tuple:
         """What the casters of a frame are drawn into every map from: the line and point casters, the casters drawn
-        singly and at each placement and
-        the instanced batches (mesh, worlds, first joints, boxes and the geometry that poses them) as columns
-        (:class:`~OpenGLContext.passes.device.castercolumns.CasterColumns`), and the line and point casters' boxes."""
+        singly and at each placement and the instanced batches (mesh, worlds, first joints, boxes and the geometry that
+        poses them) as columns (:class:`~OpenGLContext.passes.device.castercolumns.CasterColumns`), and the line and
+        point casters' boxes."""
         # Lines and points cast too, as vertices drawn singly; triangles may be drawn instanced.
         assert planned.cast_figures is not None, 'the maps are planned after the casters are split'
         figures, cast_by_others = planned.cast_figures, planned.cast_others
@@ -689,8 +684,7 @@ class DeviceShadows:
             np.asarray([d.mesh.corners() for d in streams]).reshape(-1, 8, 3),
             np.asarray([world_of(d) for d in streams]).reshape(-1, 4, 4))
         # What a map draws of a caster is its mesh in the light's view, which a posed, clipped or waved one reads the
-        # rest of its block from: the draws
-        # that differ in nothing else are one template.
+        # rest of its block from: the draws that differ in nothing else are one template.
         templates: dict[tuple, Draw] = {}
         rows = []
         for (d, world), box in zip(placed, single_boxes, strict=True):
@@ -719,13 +713,11 @@ class DeviceShadows:
 
     def figure_casters(self, split: CastFigures) -> castercolumns.CasterColumns:
         """The casters of the static store's posed figures (``split.figures``) as columns: one template for each mesh,
-        the first joint of each figure's range, its world and the box of
-        its pose.
+        the first joint of each figure's range, its world and the box of its pose.
 
         The columns are made again where the figures or the palette's ranges change (:meth:`pose_stored` gives each
-        caster its first joint then), and a frame
-        writes their worlds and boxes into them in place, the worlds from the store's columns: the box of a figure in
-        its own space is made again where its pose's ``skin_version`` changed.
+        caster its first joint then), and a frame writes their worlds and boxes into them in place, the worlds from the
+        store's columns: the box of a figure in its own space is made again where its pose's ``skin_version`` changed.
         """
         held = self._figure_casters
         figures = split.figures
@@ -759,12 +751,11 @@ class DeviceShadows:
         stood still for :data:`STILL_FRAMES` frames, and the others.
 
         The columns are kept while the same meshes are at the same places and instancing is as it was.  A caster placed
-        again has another world array (a path's matrix is the
-        same object until it changes), and from then on is one of the casters answered second, made into columns with
-        the frame's moving casters, until it has stood still
-        for the frames again.  Placements are compared by what they hold, since the array of a shape's may be another
-        each frame or be edited in place.  The columns are made again where a caster joins or leaves them, so a car that
-        drives past does not make them again each frame.
+        again has another world array (a path's matrix is the same object until it changes), and from then on is one of
+        the casters answered second, made into columns with the frame's moving casters, until it has stood still for the
+        frames again.  Placements are compared by what they hold, since the array of a shape's may be another each frame
+        or be edited in place.  The columns are made again where a caster joins or leaves them, so a car that drives
+        past does not make them again each frame.
         """
         settings = (self.state.instancing_enabled(), self.state.instance_minimum())
         meshes = list(map(_MESH, plain))
@@ -825,8 +816,7 @@ class DeviceShadows:
         """The depth array the frame's shadow maps are drawn into, or a one-texel one where it has none.
 
         An array holds the layers of the largest frame at its resolution, so a light that leaves the view and comes back
-        does not make it
-        again and every map with it.
+        does not make it again and every map with it.
         """
         usage = TextureUsage.RENDER | TextureUsage.SAMPLED
         if self.state.keeps_targets:

@@ -129,7 +129,9 @@ class ScatterBuffer:
         return True
 
     def begin(self) -> RenderPass:
-        """Begin a pass on the buffer, cleared, over the whole of it; the pass puts the caller's target and viewport back"""
+        """Begin a pass on the buffer, cleared, over the whole of it; the pass puts the caller's target and viewport
+        back
+        """
         assert self.target is not None
         return self.target.begin([ColorOps(clear=(0.0, 0.0, 0.0, 0.0))], DepthOps(),
                                  viewport=(0, 0, self.size[0], self.size[1]))

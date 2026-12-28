@@ -30,7 +30,8 @@ from OpenGLContext.render.device import (
     TextureFormat, TextureUsage,
 )
 
-__all__ = ['BACKDROP_FORMAT', 'HDR_BACKDROP_FORMAT', 'BackFaces', 'Backdrop', 'Routing', 'back_face_draws', 'back_face_point',
+__all__ = ['BACKDROP_FORMAT', 'HDR_BACKDROP_FORMAT', 'BackFaces', 'Backdrop', 'Routing', 'back_face_draws',
+           'back_face_point',
            'backdrop_format', 'glass_bytes', 'levels_of', 'measured_thickness', 'measures', 'route']
 
 #: The backdrop of a frame drawn for the display is 8 bits a channel, as the GL pass's is.
@@ -71,7 +72,9 @@ def route(transmission: float, mode: str, blended: bool) -> Routing:
 
 
 def glass_bytes(factors: dict, transmission: float) -> bytes:
-    """The glass half of a ``Mapping`` block, from a material's factors (``pbrpass._material_factors``) and its transmission."""
+    """The glass half of a ``Mapping`` block, from a material's factors (``pbrpass._material_factors``) and its
+    transmission.
+    """
     return framescene.pack_glass(
         transmission, factors['ior'], factors['thickness'], factors['dispersion'],
         factors['attenuation_color'], factors['attenuation_distance'])
@@ -79,11 +82,14 @@ def glass_bytes(factors: dict, transmission: float) -> bytes:
 
 def backdrop_format(picture: TextureFormat) -> TextureFormat:
     """The format of the backdrop copied from a picture of the format ``picture``: half floats where it is."""
-    return HDR_BACKDROP_FORMAT if picture in (TextureFormat.RGBA16_FLOAT, TextureFormat.RGBA32_FLOAT) else BACKDROP_FORMAT
+    return HDR_BACKDROP_FORMAT if picture in (TextureFormat.RGBA16_FLOAT,
+                                              TextureFormat.RGBA32_FLOAT) else BACKDROP_FORMAT
 
 
 def levels_of(width: int, height: int) -> int:
-    """The mip levels of a backdrop of ``width`` by ``height``, as the GL buffer counts them: down to one texel on the longer side."""
+    """The mip levels of a backdrop of ``width`` by ``height``, as the GL buffer counts them: down to one texel on the
+    longer side.
+    """
     return max(1, int(math.floor(math.log2(max(width, height, 1)))) + 1)
 
 
@@ -115,8 +121,10 @@ def back_face_point(texel: Sequence[float]) -> Optional[tuple[float, float, floa
     return float(texel[0]), float(texel[1]), float(texel[2])
 
 
-def measured_thickness(declared: float, fragment: Sequence[float], texel: Sequence[float], front_facing: bool = True) -> float:
-    """The thickness a glass fragment at ``fragment`` (eye space) over the texel ``texel`` of :class:`BackFaces` is drawn with.
+def measured_thickness(declared: float, fragment: Sequence[float], texel: Sequence[float],
+                       front_facing: bool = True) -> float:
+    """The thickness a glass fragment at ``fragment`` (eye space) over the texel ``texel`` of :class:`BackFaces` is
+    drawn with.
 
     :func:`~OpenGLContext.passes.transmission.measured_thickness`'s rule, which ``_lit_environment.slang``'s
     ``measured_thickness`` repeats.
@@ -145,7 +153,8 @@ class Backdrop:
     """
 
     #: The picture read, and for a level the sampler that reads it.
-    GROUP = (BindingLayout(0, BindingKind.TEXTURE, ShaderStages.FRAGMENT), BindingLayout(1, BindingKind.SAMPLER, ShaderStages.FRAGMENT))
+    GROUP = (BindingLayout(0, BindingKind.TEXTURE, ShaderStages.FRAGMENT),
+             BindingLayout(1, BindingKind.SAMPLER, ShaderStages.FRAGMENT))
 
     def __init__(self, device: Device, width: int, height: int, format: TextureFormat = BACKDROP_FORMAT) -> None:
         self.device = device
@@ -164,7 +173,8 @@ class Backdrop:
     def pipeline(self, entry: str) -> Pipeline:
         if entry not in self._pipelines:
             self._pipelines[entry] = self.device.create_pipeline(pipelines.description(
-                PipelineState(), program=slang.module_program(self.device, 'transmission', vertex='screen_vertex', fragment=entry),
+                PipelineState(), program=slang.module_program(self.device, 'transmission', vertex='screen_vertex',
+                                                              fragment=entry),
                 bind_groups=(self.GROUP[:1] if entry == 'copy_fragment' else self.GROUP,), color_format=self.format))
         return self._pipelines[entry]
 
@@ -183,9 +193,9 @@ class Backdrop:
     def record(self, frame: Frame, scene: Texture) -> None:
         """Copy ``scene``, which is this backdrop's size, into level 0 and make the levels under it.
 
-        A level is one bilinear read of the level above at the middle of each of its texels, as a GPU
-        blit makes it: the 2 by 2 average where the level above has even sides.  The blits of a device that
-        makes mip levels are one step of the frame, and the draws that make the same levels on one that does not a pass each.
+        A level is one bilinear read of the level above at the middle of each of its texels, as a GPU blit makes it: the
+        2 by 2 average where the level above has even sides.  The blits of a device that makes mip levels are one step
+        of the frame, and the draws that make the same levels on one that does not a pass each.
         """
         for level in range(1 if self.generates else self.texture.mip_levels):
             entry = 'copy_fragment' if level == 0 else 'downsample_fragment'

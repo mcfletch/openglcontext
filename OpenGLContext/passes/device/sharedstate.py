@@ -2,8 +2,7 @@
 drawn does.
 
 :class:`FrameState` is held by the pass and by each of its parts.  It holds what four or more of them read, and the two
-requests each
-makes of the context: that it log something once (:meth:`FrameState.note`) and that it draw another frame
+requests each makes of the context: that it log something once (:meth:`FrameState.note`) and that it draw another frame
 (:meth:`FrameState.request_redraw`).
 """
 
@@ -62,8 +61,7 @@ class FrameState:
     @property
     def keeps_targets(self) -> bool:
         """Whether the targets the frame is drawn into are copy sources, which ``DevicePass.debug_targets`` reads them
-        through:
-        ``OPENGLCONTEXT_DEBUG_TARGETS``."""
+        through: ``OPENGLCONTEXT_DEBUG_TARGETS``."""
         return renderoptions.env_flag_once('OPENGLCONTEXT_DEBUG_TARGETS', False)
 
     def request_redraw(self) -> None:

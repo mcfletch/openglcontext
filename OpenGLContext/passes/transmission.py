@@ -149,7 +149,9 @@ class TransmissionBuffer(object):
         self.hdr = False
 
     def ensure_size(self, w: int, h: int, hdr: bool = False) -> bool:
-        """Allocate the texture at ``w`` by ``h``, of half floats where ``hdr`` (a frame drawn as linear HDR), else 8 bits a channel."""
+        """Allocate the texture at ``w`` by ``h``, of half floats where ``hdr`` (a frame drawn as linear HDR), else 8
+        bits a channel.
+        """
         w, h, hdr = max(1, int(w)), max(1, int(h)), bool(hdr)
         if self.tex is not None and (w, h, hdr) == (self.w, self.h, self.hdr):
             return True
@@ -157,7 +159,8 @@ class TransmissionBuffer(object):
         self.w, self.h, self.hdr = w, h, hdr
         self.levels = max(1, int(math.floor(math.log2(max(w, h)))) + 1)
         self.tex = resources.create_texture(TextureDescription(
-            w, h, TextureFormat.RGB16_FLOAT if hdr else TextureFormat.RGB8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST,
+            w, h, TextureFormat.RGB16_FLOAT if hdr else TextureFormat.RGB8_UNORM,
+            TextureUsage.SAMPLED | TextureUsage.COPY_DST,
             mip_levels=self.levels))
         self.tex.set_sampling(SamplerDescription(
             FilterMode.LINEAR, FilterMode.LINEAR, MipmapMode.LINEAR,

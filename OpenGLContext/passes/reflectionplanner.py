@@ -308,9 +308,9 @@ class ReflectionPlanner:
         #: Whether a mirror with a loaded probe reads that and is drawn no view; the pass
         #: sets it from whether its program can read one.
         self.probes = False
-        #: Whether a mirror surface of a record was found to show nothing on the screen: ``hidden(record)``, or None where
-        #: the pass does not find out.  A reflection every surface of which is hidden in the views is not drawn again, and
-        #: is drawn as soon as one is seen.
+        #: Whether a mirror surface of a record was found to show nothing on the screen: ``hidden(record)``, or None
+        #: where the pass does not find out.  A reflection every surface of which is hidden in the views is not drawn
+        #: again, and is drawn as soon as one is seen.
         self.hidden: Optional[Callable[[Any], bool]] = None
         self._views: dict[Hashable, ReflectedView] = {}
         #: Each mirror path's plane and corners in the world, from the placement and the fit they were made from:
@@ -539,19 +539,15 @@ class ReflectionPlanner:
         """This frame's mirror views and lookups.
 
         ``atlas`` is the atlas's size in texels; ``budget`` is the frame's
-        :class:`~OpenGLContext.passes.reflectiontiles.Budget`, or what makes
-        one, asked only where a view has a mirror in it. ``separate(mirror)``
-        says whether a mirror view, drawn through ``mirror``'s camera, would
-        also draw shapes a shared draw refuses. ``inside(frame)`` answers the mirrors a mirror view's frame
-        can see; given it, each is planned from that mirror's camera, drawn as
-        its :class:`ReflectedView`, and read there a frame later. Every chain
-        of mirrors is followed with its own camera, up to ``bounces``
-        reflections deep: 1 plans only the mirrors the views see. No deeper
-        bounce is looked into once the frame has :data:`CANDIDATES_PER_VIEW`
-        candidates for each view the budget draws.
-        ``shown(frame)`` answers the records of a view's draw list that may be
-        mirrors, so a scene of thousands of shapes and a few mirrors is not
-        asked about every shape; all of the draw list where not given.
+        :class:`~OpenGLContext.passes.reflectiontiles.Budget`, or what makes one, asked only where a view has a mirror
+        in it. ``separate(mirror)`` says whether a mirror view, drawn through ``mirror``'s camera, would also draw
+        shapes a shared draw refuses. ``inside(frame)`` answers the mirrors a mirror view's frame can see; given it,
+        each is planned from that mirror's camera, drawn as its :class:`ReflectedView`, and read there a frame later.
+        Every chain of mirrors is followed with its own camera, up to ``bounces`` reflections deep: 1 plans only the
+        mirrors the views see. No deeper bounce is looked into once the frame has :data:`CANDIDATES_PER_VIEW` candidates
+        for each view the budget draws. ``shown(frame)`` answers the records of a view's draw list that may be mirrors,
+        so a scene of thousands of shapes and a few mirrors is not asked about every shape; all of the draw list where
+        not given.
         """
         self.frame += 1
         self._placed_before, self._placed = self._placed, {}
@@ -633,7 +629,9 @@ class ReflectionPlanner:
         return plan
 
     def _unseen(self, seen: dict[Hashable, _Seen]) -> set[Hashable]:
-        """The keys of the mirrors of ``seen``, the views' own, every surface of which :attr:`hidden` says shows nothing."""
+        """The keys of the mirrors of ``seen``, the views' own, every surface of which :attr:`hidden` says shows
+        nothing.
+        """
         if self.hidden is None:
             return set()
         hidden = self.hidden
@@ -725,7 +723,8 @@ class ReflectionPlanner:
         def fits(key: Hashable, size: tuple[int, int]) -> bool:
             return not self.packer.place({**placed, key: size}).unplaced
 
-        # A kept tile of a mirror that is no candidate (one nothing shows) weighs nothing, and is placed after the others.
+        # A kept tile of a mirror that is no candidate (one nothing shows) weighs nothing, and is placed after the
+        # others.
         for key in sorted({**kept, **drawn}, key=lambda key: -weights.get(key, 0.0)):
             size = drawn.get(key) or kept[key]
             if not fits(key, size) and key in drawn:

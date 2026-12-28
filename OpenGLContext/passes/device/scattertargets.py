@@ -1,10 +1,12 @@
-"""KHR_materials_volume_scatter on a render device: the buffer the scattering draws fill and the samples a lit draw reads it by.
+"""KHR_materials_volume_scatter on a render device: the buffer the scattering draws fill and the samples a lit draw
+reads it by.
 
 :mod:`OpenGLContext.passes.scatter` describes the method for GL.  Before the opaque draws, the shapes whose material
 scatters light beneath its surface are drawn into :class:`ScatterTargets`: the light their diffuse transmission takes in
-in the colour channels and the distance in front of the eye in the alpha, in a 32-bit float target with a depth buffer of its
-own (``fragment_scatter`` of ``shaders/slang/pbr_lit.slang``).  The lit draws read it texel by texel around each fragment of a
-scattering material, weighted by the Burley profile (``subsurface_light``), at the offsets :func:`samples_block` holds.
+in the colour channels and the distance in front of the eye in the alpha, in a 32-bit float target with a depth buffer
+of its own (``fragment_scatter`` of ``shaders/slang/pbr_lit.slang``).  The lit draws read it texel by texel around each
+fragment of a scattering material, weighted by the Burley profile (``subsurface_light``), at the offsets
+:func:`samples_block` holds.
 """
 from __future__ import annotations
 
@@ -16,7 +18,8 @@ __all__ = ['COLOR_FORMAT', 'DEPTH_FORMAT', 'SAMPLES_BYTES', 'ScatterTargets', 'e
 
 COLOR_FORMAT = TextureFormat.RGBA32_FLOAT
 DEPTH_FORMAT = TextureFormat.DEPTH32_FLOAT
-#: The samples of :func:`~OpenGLContext.passes.scatter.scatter_samples` as vectors of four, then one vector of the least radius.
+#: The samples of :func:`~OpenGLContext.passes.scatter.scatter_samples` as vectors of four, then one vector of the least
+#: radius.
 SAMPLES_BYTES = 56 * 16
 
 
@@ -41,7 +44,8 @@ class ScatterTargets:
 
 
 def empty_buffer(device: Device) -> Texture:
-    """A one-texel buffer of no light and no distance, which a draw that does not read the scatter buffer is bound to."""
+    """A one-texel buffer of no light and no distance, which a draw that does not read the scatter buffer is bound to.
+    """
     made = device.create_texture(1, 1, COLOR_FORMAT, TextureUsage.SAMPLED | TextureUsage.COPY_DST)
     made.write(np.zeros((1, 1, 4), np.float32))
     return made

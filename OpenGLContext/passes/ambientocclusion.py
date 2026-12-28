@@ -26,7 +26,8 @@ from OpenGLContext.passes.gbuffer import GBufferTextures
 from OpenGLContext.passes.glscreenpass import ScreenPass
 from OpenGLContext.render import blocks, resources, targets, uniforms
 from OpenGLContext.render.device import (
-    FilterMode, MipmapMode, SamplerDescription, TextureDescription, TextureFormat, TextureTarget, TextureUsage, WrapMode,
+    FilterMode, MipmapMode, SamplerDescription, TextureDescription, TextureFormat, TextureTarget, TextureUsage,
+    WrapMode,
 )
 from OpenGLContext.render.resources import TextureObject
 from OpenGLContext.render.targets import RenderTarget
@@ -73,9 +74,11 @@ class AmbientOcclusion:
         if self._search is None:
             self._search = ScreenPass('gtao.frag', ('sceneDepth', 'gNormal', 'gSurface'), self._block,
                                       'ambient occlusion search')
-            self._denoise = ScreenPass('ao_denoise.frag', ('searched', 'sceneDepth', 'gNormal', 'gSurface'), self._block,
+            self._denoise = ScreenPass('ao_denoise.frag', ('searched', 'sceneDepth', 'gNormal', 'gSurface'),
+                                       self._block,
                                        'ambient occlusion filter')
-            self._correct = ScreenPass('ao_apply.frag', ('scene', 'sceneDepth', 'gNormal', 'gSurface', 'gAmbientDiffuse',
+            self._correct = ScreenPass('ao_apply.frag', ('scene', 'sceneDepth', 'gNormal', 'gSurface',
+                                                         'gAmbientDiffuse',
                                                          'gAmbientSpecular', 'occlusion'), self._block,
                                        'ambient occlusion correction')
         if self._size == size:
@@ -144,7 +147,8 @@ class AmbientOcclusion:
                 held.release()
 
     def _release_targets(self) -> None:
-        for name in ('_searched_target', '_searched', '_occlusion_target', '_occlusion', '_corrected_target', '_corrected'):
+        for name in ('_searched_target', '_searched', '_occlusion_target', '_occlusion', '_corrected_target',
+                     '_corrected'):
             held = getattr(self, name)
             setattr(self, name, None)
             if held is not None:

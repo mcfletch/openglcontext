@@ -33,7 +33,9 @@ log = logging.getLogger(__name__)
 
 
 def pooling(source: Any) -> bool:
-    """Whether materials are drawn from the pool: the definition's ``drawing.materialPool``, else ``OPENGLCONTEXT_MATERIAL_POOL``"""
+    """Whether materials are drawn from the pool: the definition's ``drawing.materialPool``, else
+    ``OPENGLCONTEXT_MATERIAL_POOL``
+    """
     return renderoptions.option_flag(source, 'drawing.materialPool')
 
 
@@ -181,14 +183,17 @@ def _release(slot: Slot) -> None:
     slot.release()
 
 
-#: Each material's slot in each context, as ``{'slot': (slot, version)}``: given back when the material is collected or the context lost.
+#: Each material's slot in each context, as ``{'slot': (slot, version)}``: given back when the material is collected or
+#: the context lost.
 MATERIAL_SLOTS = contextresources.ContextNames('_materialSlots', _release, names=lambda entry: (entry[0],))
 
 
 def slot_of(owner: Any, version: Hashable, pack: Callable[[], np.ndarray]) -> Slot:
-    """The slot of ``owner``'s block in the current context, written again where ``version`` is not what it was written at
+    """The slot of ``owner``'s block in the current context, written again where ``version`` is not what it was written
+    at
 
-    ``pack()`` answers the block as a record of words. An owner that cannot hold an attribute has no slot, and a TypeError.
+    ``pack()`` answers the block as a record of words. An owner that cannot hold an attribute has no slot, and a
+    TypeError.
     """
     entries = MATERIAL_SLOTS.entries(owner)
     if entries is None:

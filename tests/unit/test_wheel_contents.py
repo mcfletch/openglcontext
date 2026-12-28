@@ -45,7 +45,6 @@ NOT_PACKAGES = frozenset(['OpenGLContext/tests', 'OpenGLContext/demos/packaging'
 RENDER_PACKAGES = (
     'OpenGLContext.render',
     'OpenGLContext.passes.device',
-    'OpenGLContext.backends.webgpu',
     'OpenGLContext.backends',
     'OpenGLContext.backends.common',
     'OpenGLContext.backends.gl',

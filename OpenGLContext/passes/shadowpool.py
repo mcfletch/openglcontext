@@ -67,7 +67,9 @@ class ShadowMaps:
             release_or_log('a shadow map pool', pool.cleanup)
 
     def layers(self) -> int:
-        """Layer count of the shared spot and cascade depth array: the layers the casting lights use, else every slot's block"""
+        """Layer count of the shared spot and cascade depth array: the layers the casting lights use, else every slot's
+        block
+        """
         program = self.owner.shader_program
         full = int(program.MAX_SHADOW_LIGHTS * program.MAX_CASCADES)
         return min(self.reserved, full) if self.reserved else full

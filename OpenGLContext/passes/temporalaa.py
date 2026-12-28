@@ -24,7 +24,8 @@ from typing import Optional
 
 import numpy as np
 
-__all__ = ['MODES', 'HISTORY_LENGTH', 'MIN_SCALE', 'halton', 'phase_count', 'scaled_size', 'ProjectionJitter', 'FramePlan',
+__all__ = ['MODES', 'HISTORY_LENGTH', 'MIN_SCALE', 'halton', 'phase_count', 'scaled_size', 'ProjectionJitter',
+           'FramePlan',
            'TemporalPlan']
 
 #: The values ``quality.temporalAA`` takes.
@@ -184,10 +185,11 @@ class TemporalPlan:
         self._reset = 'settings change'
 
     def restart(self, keep_history: bool) -> None:
-        """Have the jitter cycle begin again at the next frame, so that what follows does not depend on how many frames were drawn before.
+        """Have the jitter cycle begin again at the next frame, so that what follows does not depend on how many frames
+        were drawn before.
 
-        ``keep_history`` leaves the history to fade, so that no frame is shown without it; otherwise the next frame begins it again, as the first
-        frame does.
+        ``keep_history`` leaves the history to fade, so that no frame is shown without it; otherwise the next frame
+        begins it again, as the first frame does.
         """
         if keep_history:
             self._rephase = True

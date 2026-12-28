@@ -37,24 +37,29 @@ from vrml.vrml97 import nodetypes
 from vrml.x3d import nodes as x3dnodes
 
 __all__ = [
-    'BACKGROUND_LAYOUT', 'FRAME_BYTES', 'LAYER_LIGHTS', 'LIGHT_BYTES', 'LIGHT_INFO_OFFSET', 'LampTable', 'LightRecord', 'NO_TILES', 'OBJECT_BYTES', 'PROJECTORS_OFFSET',
+    'BACKGROUND_LAYOUT', 'FRAME_BYTES', 'LAYER_LIGHTS', 'LIGHT_BYTES', 'LIGHT_INFO_OFFSET', 'LampTable', 'LightRecord',
+    'NO_TILES', 'OBJECT_BYTES', 'PROJECTORS_OFFSET',
     'VERTEX_FLOATS', 'WEATHER_OFFSET',
     'VERTEX_LAYOUT', 'Walked', 'has_headlight', 'light_records', 'matrix_bytes', 'KEPT_INVERSES', 'inverse_of',
     'normal_matrix_bytes', 'pack_frame', 'pack_object', 'scene_ambient', 'texture_texels',
     'vertex_data', 'walk', 'device_clip', 'background_mesh', 'fog_parameters',
     'strip_triangles', 'without_translation', 'line_vertices', 'point_vertices',
-    'point_size_of', 'point_block', 'SPRITE_VERTEX_LAYOUT', 'SPRITE_EXTRAS_LAYOUT', 'mesh_stream_arrays', 'with_point_size', 'solid_colour', 'pack_point_object', 'POINT_LAYOUT',
+    'point_size_of', 'point_block', 'SPRITE_VERTEX_LAYOUT', 'SPRITE_EXTRAS_LAYOUT', 'mesh_stream_arrays',
+    'with_point_size', 'solid_colour', 'pack_point_object', 'POINT_LAYOUT',
     'pack_depth_object', 'pack_layer_frame', 'object_tail', 'scoped_tail', 'with_pick_id', 'object_heads', 'point_tail',
     'EXTRAS_LAYOUT', 'LIGHTMAP_DIRECTIONAL', 'MAPPING_BYTES', 'MAP_BITS', 'MAP_CHANNELS', 'SamplerState', 'map_bits',
     'mapping_bytes', 'mip_chain', 'sampler_state', 'vertex_extras', 'wants_extras',
-    'CASTER_BYTES', 'caster_groups', 'caster_views', 'content_key', 'mirrored', 'object_head_rows', 'placed_block_runs', 'placed_blocks', 'turned_front_face',
+    'CASTER_BYTES', 'caster_groups', 'caster_views', 'content_key', 'mirrored', 'object_head_rows', 'placed_block_runs',
+    'placed_blocks', 'turned_front_face',
     'FACE_INDICES', 'FACE_LAYOUT', 'SKYBOX_INDICES', 'SKYBOX_LAYOUT', 'SKYBOX_POSITIONS', 'face_vertices',
-    'half_panorama', 'panorama_tail', 'SceneWalk', 'StructureWatch', 'box_corners', 'cube_face_clip', 'world_corners', 'world_corners_of', 'box_weights',
+    'half_panorama', 'panorama_tail', 'SceneWalk', 'StructureWatch', 'box_corners', 'cube_face_clip', 'world_corners',
+    'world_corners_of', 'box_weights',
     'NO_GLASS', 'pack_glass', 'frame_area', 'with_light_info',
 ]
 
-#: Lights the block of a layer node (particles, terrain, vegetation, volumes) holds; the node is given the strongest of a frame's.
-#: The lit surface reads its lights from a buffer that holds as many as the scene has (:mod:`~OpenGLContext.passes.device.lighttiles`).
+#: Lights the block of a layer node (particles, terrain, vegetation, volumes) holds; the node is given the strongest of
+#: a frame's. The lit surface reads its lights from a buffer that holds as many as the scene has
+#: (:mod:`~OpenGLContext.passes.device.lighttiles`).
 LAYER_LIGHTS = 8
 
 #: Position, normal, texture coordinates and colour of a vertex, in floats.
@@ -83,9 +88,9 @@ POINT_LAYOUT = VertexLayout(
     step=VertexStep.INSTANCE,
 )
 
-#: A mesh's second vertex buffer: the tangent (xyz, then the handedness), the second texture coordinate set,
-#: a 3D texture's coordinates (s, t, r, q) and the depth of a FogCoordinate, bound for a draw whose material has a normal
-#: map or reads TEXCOORD_1 or a texture layer reads the geometry's 3D coordinates, or whose geometry has a FogCoordinate.
+#: A mesh's second vertex buffer: the tangent (xyz, then the handedness), the second texture coordinate set, a 3D
+#: texture's coordinates (s, t, r, q) and the depth of a FogCoordinate, bound for a draw whose material has a normal map
+#: or reads TEXCOORD_1 or a texture layer reads the geometry's 3D coordinates, or whose geometry has a FogCoordinate.
 EXTRAS_LAYOUT = VertexLayout(
     stride=44,
     attributes=(VertexAttribute(VertexFormat.FLOAT32X4, 0, 4), VertexAttribute(VertexFormat.FLOAT32X2, 16, 5),
@@ -106,8 +111,8 @@ LIGHTMAP_DIRECTIONAL = 1 << len(MAP_CHANNELS)
 
 #: The size of a ``PBRMesh``'s points: :func:`point_block`'s two rows.
 POINT_BYTES = 2 * 16
-#: The coordinate codes, the texture transforms, the glass, the material extensions, the texture layers and the point size
-#: of a draw: the shader's ``Mapping``.
+#: The coordinate codes, the texture transforms, the glass, the material extensions, the texture layers and the point
+#: size of a draw: the shader's ``Mapping``.
 MAPPING_BYTES = 16 + 8 * 16 + 2 * 16 + materialextensions.EXTENSION_BYTES + layerplan.LAYER_BYTES + POINT_BYTES
 
 #: Two matrices and five vectors: the shader's ``Object``.  The last vector is the draw's scope: x, the lights that
@@ -118,8 +123,8 @@ _HEAD_BYTES = 2 * 64
 #: One light as the shader's ``Light`` holds it.
 LIGHT_BYTES = 6 * 16
 _ROW = LIGHT_BYTES // 4
-#: The projection, the fill and display vectors, where the view's lights are in the light buffer (``light_info``), the projectors,
-#: the view's rectangle and the weather: ``Frame``.
+#: The projection, the fill and display vectors, where the view's lights are in the light buffer (``light_info``), the
+#: projectors, the view's rectangle and the weather: ``Frame``.
 FRAME_BYTES = 64 + 5 * 16 + 64 + 16 + 16 + layerplan.PROJECTOR_BYTES + 3 * 16 + weatherblock.WEATHER_BYTES + 3 * 16
 #: Where ``Frame.light_info`` starts: after the projection, the five vectors, the matrix and the ``x3d`` vector.
 LIGHT_INFO_OFFSET = 64 + 5 * 16 + 64 + 16
@@ -146,9 +151,9 @@ def device_clip(projection: Any) -> np.ndarray:
 def indirect_records(parts: Sequence[np.ndarray], firsts: Sequence[int]) -> tuple[bytes, list[int]]:
     """The records of indirect draws, as upload bytes, and where each draw's are in them.
 
-    ``parts`` are the ``(n, 5)`` uint32 records of each draw, whose last word ``firsts`` (the draw's first instance) is added to.  A draw's
-    records are followed by the same in the reverse order, for the draws made back to front; the draw's records start at its offset and
-    the reversed ones ``len(records) * 20`` bytes on from that.
+    ``parts`` are the ``(n, 5)`` uint32 records of each draw, whose last word ``firsts`` (the draw's first instance) is
+    added to.  A draw's records are followed by the same in the reverse order, for the draws made back to front; the
+    draw's records start at its offset and the reversed ones ``len(records) * 20`` bytes on from that.
     """
     if not parts:
         return b'', []
@@ -163,7 +168,9 @@ def indirect_records(parts: Sequence[np.ndarray], firsts: Sequence[int]) -> tupl
 
 
 class _RecordLayout(NamedTuple):
-    """Where each draw's records go in the table: the rows of the records in order and in reverse, and the byte offset of each draw."""
+    """Where each draw's records go in the table: the rows of the records in order and in reverse, and the byte offset
+    of each draw.
+    """
 
     forward: np.ndarray
     backward: np.ndarray
@@ -182,7 +189,8 @@ def _record_layout(sizes: np.ndarray) -> _RecordLayout:
         starts = np.cumsum(sizes) - sizes
         start, size = np.repeat(starts, sizes), np.repeat(sizes, sizes)
         row = np.arange(int(sizes.sum()))
-        found = _RecordLayout(row + start, 2 * start + 2 * size - 1 - row + start, tuple((2 * RECORD_BYTES * starts).tolist()))
+        found = _RecordLayout(row + start, 2 * start + 2 * size - 1 - row + start,
+                              tuple((2 * RECORD_BYTES * starts).tolist()))
         found.forward.flags.writeable = found.backward.flags.writeable = False
         if len(_LAYOUTS) >= KEPT_LAYOUTS:
             del _LAYOUTS[next(iter(_LAYOUTS))]
@@ -225,16 +233,18 @@ def inverse_of(matrix: Any) -> np.ndarray:
 def normal_matrix_bytes(model_view: Any) -> bytes:
     """The matrix that carries normals through ``model_view``, padded to 4x4, as upload bytes.
 
-    The matrix is the shared draw record's (:class:`~OpenGLContext.passes.drawrecords.DrawRecords`): the inverse-transpose
-    of the upper-left 3x3 in the row-vector convention, which a column-vector shader multiplies normals by, and
-    that 3x3 itself where it is singular.
+    The matrix is the shared draw record's (:class:`~OpenGLContext.passes.drawrecords.DrawRecords`): the
+    inverse-transpose of the upper-left 3x3 in the row-vector convention, which a column-vector shader multiplies
+    normals by, and that 3x3 itself where it is singular.
     """
     rows = _normal_rows(DrawRecords.of_stack(np.asarray(model_view)[None]).normal)
     return bytes(rows[0].tobytes())
 
 
 def _normal_rows(normals: np.ndarray) -> np.ndarray:
-    """``(n, 3, 3)`` normal matrices as ``(n, 16)`` float32 rows of a 4x4, the last row and column those of the identity."""
+    """``(n, 3, 3)`` normal matrices as ``(n, 16)`` float32 rows of a 4x4, the last row and column those of the
+    identity.
+    """
     padded = np.zeros((len(normals), 4, 4), np.float32)
     padded[:, :3, :3] = normals
     padded[:, 3, 3] = 1.0
@@ -337,7 +347,8 @@ def face_vertices(side: str, layout: str = 'X3D') -> bytes:
 
 
 def half_panorama(radiance: Any) -> np.ndarray:
-    """An ``(h, w, 3)`` panorama of linear radiance as ``(h, w, 4)`` half floats, opaque, clamped to what a half holds."""
+    """An ``(h, w, 3)`` panorama of linear radiance as ``(h, w, 4)`` half floats, opaque, clamped to what a half holds.
+    """
     rows = np.asarray(radiance, dtype=np.float32)
     limit = float(np.finfo(np.float16).max)
     out = np.ones(rows.shape[:2] + (4,), dtype=np.float16)
@@ -353,7 +364,8 @@ def panorama_tail(exposure: float) -> bytes:
 
 
 def content_key(geometry: Any, arrays: Any) -> Optional[tuple]:
-    """A value two geometries share when their triangles are the same, so their shapes draw from one mesh; None where no other has them.
+    """A value two geometries share when their triangles are the same, so their shapes draw from one mesh; None where no
+    other has them.
 
     A geometry that answers ``instanceContentKey()`` (a box of a size, a sphere of a
     radius) is named by that answer and its vertex count.  One whose ``unique`` is true
@@ -399,21 +411,23 @@ def placed_block_runs(model_views: Sequence[Any], placements: Sequence[Any], tai
     stack = np.matmul(np.concatenate(placed), np.repeat(views, counts, axis=0))
     blocks = np.empty((len(stack), OBJECT_BYTES), np.uint8)
     blocks[:, :_HEAD_BYTES] = object_head_rows(stack).view(np.uint8)
-    blocks[:, _HEAD_BYTES:] = np.repeat(np.frombuffer(b''.join(tails), np.uint8).reshape(len(placed), -1), counts, axis=0)
+    blocks[:, _HEAD_BYTES:] = np.repeat(np.frombuffer(b''.join(tails), np.uint8).reshape(len(placed), -1), counts,
+                                        axis=0)
     ends = np.cumsum(counts).tolist()
     return [blocks[start:end].tobytes() for start, end in zip([0, *ends], ends, strict=False)]
 
 
-#: A shadow caster's record in an instanced draw: its model-view in the light's view, then a vector whose first float is the first
-#: joint of its range of the palette plus one (0 for a caster that is not posed).
+#: A shadow caster's record in an instanced draw: its model-view in the light's view, then a vector whose first float is
+#: the first joint of its range of the palette plus one (0 for a caster that is not posed).
 CASTER_BYTES = 80
 
 
 def caster_views(worlds: Iterable[Any], view: Any, joints: Optional[Iterable[float]] = None) -> bytes:
-    """The record of each of ``worlds`` in a light's ``view`` as upload bytes: its model-view and, for a posed caster, its joint.
+    """The record of each of ``worlds`` in a light's ``view`` as upload bytes: its model-view and, for a posed caster,
+    its joint.
 
-    ``joints`` is each caster's scope value (``jointpalette.joint_scope``: the first joint plus one, 0 for none); None for no
-    caster posed.
+    ``joints`` is each caster's scope value (``jointpalette.joint_scope``: the first joint plus one, 0 for none); None
+    for no caster posed.
     """
     stack = np.matmul(np.asarray(list(worlds), dtype=np.float64).reshape(-1, 4, 4),
                       np.asarray(view, dtype=np.float64))
@@ -455,7 +469,9 @@ def box_corners(positions: Any) -> np.ndarray:
 
 
 def world_corners(local: Any, worlds: Any) -> np.ndarray:
-    """``local`` corners, ``(8, 3)`` for all or ``(n, 8, 3)`` one box each, placed by ``(n, 4, 4)`` ``worlds``, as ``(n, 8, 3)``."""
+    """``local`` corners, ``(8, 3)`` for all or ``(n, 8, 3)`` one box each, placed by ``(n, 4, 4)`` ``worlds``, as ``(n,
+    8, 3)``.
+    """
     matrices = np.asarray(worlds, dtype=np.float64).reshape(-1, 4, 4)
     return np.asarray(np.matmul(np.asarray(local, dtype=np.float64), matrices[:, :3, :3]) + matrices[:, 3:4, :3])
 
@@ -466,7 +482,8 @@ def world_corners_of(parts: Sequence[tuple[Any, Any]]) -> list[np.ndarray]:
         return []
     counts = [len(np.asarray(worlds).reshape(-1, 4, 4)) for _local, worlds in parts]
     stacked = world_corners(
-        np.concatenate([np.broadcast_to(np.asarray(local, dtype=np.float64), (count, 8, 3)) for (local, _worlds), count in zip(parts, counts, strict=True)]),
+        np.concatenate([np.broadcast_to(np.asarray(local, dtype=np.float64), (count, 8, 3))
+                        for (local, _worlds), count in zip(parts, counts, strict=True)]),
         np.concatenate([np.asarray(worlds, dtype=np.float64).reshape(-1, 4, 4) for _local, worlds in parts]))
     return list(np.split(stacked, np.cumsum(counts)[:-1]))
 
@@ -485,7 +502,8 @@ def cube_face_clip(projection: Any) -> np.ndarray:
 def mirrored(model_views: Any) -> np.ndarray:
     """Which of the ``(n, 4, 4)`` model-views mirror what they place: a negative determinant in the upper 3 by 3."""
     stack = np.asarray(model_views, dtype=np.float64).reshape(-1, 4, 4)
-    # The determinant of the three rows, as the triple product a . (b x c); a stack of them is a few array operations where numpy's det is a loop of factorisations.
+    # The determinant of the three rows, as the triple product a . (b x c); a stack of them is a few array operations
+    # where numpy's det is a loop of factorisations.
     a, b, c = stack[:, 0, :3], stack[:, 1, :3], stack[:, 2, :3]
     determinant = (a[:, 0] * (b[:, 1] * c[:, 2] - b[:, 2] * c[:, 1]) + a[:, 1] * (b[:, 2] * c[:, 0] - b[:, 0] * c[:, 2])
                    + a[:, 2] * (b[:, 0] * c[:, 1] - b[:, 1] * c[:, 0]))
@@ -527,22 +545,27 @@ NO_GLASS = pack_glass()
 
 def mapping_bytes(mapping: Any, glass: bytes = NO_GLASS, extension: bytes = materialextensions.NO_EXTENSION,
                   layers: bytes = layerplan.NO_LAYERS) -> bytes:
-    """A draw's ``Mapping`` block from its :class:`~OpenGLContext.scenegraph.texturemapping.TextureMapping`, glass, extensions and texture layers.
+    """A draw's ``Mapping`` block from its :class:`~OpenGLContext.scenegraph.texturemapping.TextureMapping`, glass,
+    extensions and texture layers.
 
-    The four code words hold five bits for each channel, six channels a word (the coordinate set, then the
-    transform slot), as ``pbr.frag``'s ``uvFor`` reads them; then come the transforms' rows, the glass of
-    :func:`pack_glass`, the extension block of :func:`~OpenGLContext.passes.device.materialextensions.pack_extension` and the
-    layer fields of :func:`~OpenGLContext.passes.device.layerplan.plan_layers`.  The point size at the end is zero,
-    which :func:`with_point_size` sets for a draw of points.
+    The four code words hold five bits for each channel, six channels a word (the coordinate set, then the transform
+    slot), as ``pbr.frag``'s ``uvFor`` reads them; then come the transforms' rows, the glass of :func:`pack_glass`, the
+    extension block of :func:`~OpenGLContext.passes.device.materialextensions.pack_extension` and the layer fields of
+    :func:`~OpenGLContext.passes.device.layerplan.plan_layers`.  The point size at the end is zero, which
+    :func:`with_point_size` sets for a draw of points.
     """
     head = np.array(mapping.codes, dtype=np.uint32).tobytes()
-    block = head + np.asarray(mapping.rows, dtype=np.float32).tobytes() + glass + extension + layers + bytes(POINT_BYTES)
+    block = (
+        head + np.asarray(mapping.rows, dtype=np.float32).tobytes() + glass + extension + layers + bytes(POINT_BYTES)
+    )
     assert len(block) == MAPPING_BYTES
     return block
 
 
 def with_point_size(mapping: bytes, size: Any) -> bytes:
-    """The ``Mapping`` block ``mapping`` of a draw of points of ``size``, a :class:`~OpenGLContext.scenegraph.drawproperties.PointSize`."""
+    """The ``Mapping`` block ``mapping`` of a draw of points of ``size``, a
+    :class:`~OpenGLContext.scenegraph.drawproperties.PointSize`.
+    """
     return mapping[:-POINT_BYTES] + point_block(size)
 
 
@@ -559,13 +582,14 @@ def wants_extras(maps: int, mapping: Any, tangents: bool = False, layers: bool =
 
 
 def vertex_extras(arrays: Any, fog_depths: Optional[np.ndarray] = None, estimate: bool = True) -> bytes:
-    """The tangent, second coordinate set, 3D coordinates and fog depth of every vertex of ``arrays``, for :data:`EXTRAS_LAYOUT`.
+    """The tangent, second coordinate set, 3D coordinates and fog depth of every vertex of ``arrays``, for
+    :data:`EXTRAS_LAYOUT`.
 
-    The tangent is the geometry's own, or Lengyel's estimate from the first
-    coordinate set and the normals where it has none and ``estimate`` is true, which is what the GL
-    mesh of a procedural geometry does; zero where there are no coordinates or ``estimate`` is false (a ``PBRMesh`` made without tangents,
-    which GL draws without its normal map), which switches normal mapping off for the vertex.  The second coordinate set is zero where the
-    geometry has none.  The fog depth is ``fog_depths``, one for each vertex, and zero where there are none.
+    The tangent is the geometry's own, or Lengyel's estimate from the first coordinate set and the normals where it has
+    none and ``estimate`` is true, which is what the GL mesh of a procedural geometry does; zero where there are no
+    coordinates or ``estimate`` is false (a ``PBRMesh`` made without tangents, which GL draws without its normal map),
+    which switches normal mapping off for the vertex.  The second coordinate set is zero where the geometry has none.
+     The fog depth is ``fog_depths``, one for each vertex, and zero where there are none.
     """
     positions = np.asarray(arrays.attributes['POSITION'], dtype=np.float32).reshape(-1, 3)
     count = len(positions)
@@ -575,7 +599,8 @@ def vertex_extras(arrays: Any, fog_depths: Optional[np.ndarray] = None, estimate
     if tangents is None and first is not None and estimate:
         from OpenGLContext.loaders.gltf.meshes import estimate_tangents  # noqa: PLC0415 the loader package imports GL
 
-        tangents = estimate_tangents(positions, np.asarray(arrays.attributes['NORMAL'], dtype=np.float32).reshape(-1, 3),
+        tangents = estimate_tangents(positions, np.asarray(arrays.attributes['NORMAL'],
+                                                           dtype=np.float32).reshape(-1, 3),
                                      np.asarray(first, dtype=np.float32).reshape(count, 2), arrays.indices)
     if tangents is not None:
         rows[:, 0:4] = np.asarray(tangents, dtype=np.float32).reshape(count, 4)
@@ -610,7 +635,8 @@ def rgba_of(pixels: np.ndarray) -> np.ndarray:
 
 
 def blit_linear(texels: np.ndarray, side: int) -> np.ndarray:
-    """``texels`` stretched to ``side`` by ``side`` texels, each read bilinearly at its centre and the edge texels repeated.
+    """``texels`` stretched to ``side`` by ``side`` texels, each read bilinearly at its centre and the edge texels
+    repeated.
 
     This is what ``glBlitFramebuffer`` with ``GL_LINEAR`` does, which fills a texture projector's picture: the
     colours and the alpha are interpolated as they are stored, and nothing averages the texels a smaller picture skips.
@@ -664,7 +690,9 @@ def _halve(level: np.ndarray) -> np.ndarray:
 
 
 def _box_average(level: np.ndarray) -> np.ndarray:
-    """A float ``(height, width, channels)`` picture averaged down to the size of the next level, in time linear in its texels."""
+    """A float ``(height, width, channels)`` picture averaged down to the size of the next level, in time linear in its
+    texels.
+    """
     return _halve_axis(_halve_axis(level, 0), 1)
 
 
@@ -688,11 +716,13 @@ def _halve_axis(level: np.ndarray, axis: int) -> np.ndarray:
 
 
 #: The light each stored sRGB value stands for, in [0, 1].
-_SRGB_LIGHT = np.where(np.arange(256) <= 10, np.arange(256) / (255 * 12.92), ((np.arange(256) / 255 + 0.055) / 1.055) ** 2.4).astype(np.float32)
+_SRGB_LIGHT = np.where(np.arange(256) <= 10, np.arange(256) / (255 * 12.92),
+                       ((np.arange(256) / 255 + 0.055) / 1.055) ** 2.4).astype(np.float32)
 
 
 def _halve_srgb(level: np.ndarray) -> np.ndarray:
-    """:func:`_halve` for a picture whose colour is stored as sRGB: the colour is averaged as light, the alpha as it is."""
+    """:func:`_halve` for a picture whose colour is stored as sRGB: the colour is averaged as light, the alpha as it is.
+    """
     values = np.concatenate([_SRGB_LIGHT[level[..., :3]], level[..., 3:].astype(np.float32)], axis=-1)
     reduced = _box_average(values)
     light = reduced[..., :3]
@@ -733,7 +763,8 @@ _WRAP_NAMES = {WrapMode.REPEAT: 'repeat', WrapMode.MIRROR_REPEAT: 'mirror', Wrap
 
 
 def sampler_state(texture: Any, size: Optional[tuple[int, ...]] = None) -> SamplerState:
-    """The filters and edge rules a texture node is sampled with: the GL sampler's own (:func:`~OpenGLContext.scenegraph.sampler.sampler_of`).
+    """The filters and edge rules a texture node is sampled with: the GL sampler's own
+    (:func:`~OpenGLContext.scenegraph.sampler.sampler_of`).
 
     A boundary mode of ``CLAMP_TO_BOUNDARY`` clamps to the edge, since the device has no border colour.
     A node that is not a texture, or None, repeats and filters linearly with mip levels.
@@ -753,7 +784,9 @@ def sampler_state(texture: Any, size: Optional[tuple[int, ...]] = None) -> Sampl
 
 
 def object_head_rows(model_views: Any) -> np.ndarray:
-    """The matrices of each ``(n, 4, 4)`` model-view in a stack, as ``(n, 32)`` float32: the model-view, then its normal matrix padded to 4 by 4."""
+    """The matrices of each ``(n, 4, 4)`` model-view in a stack, as ``(n, 32)`` float32: the model-view, then its normal
+    matrix padded to 4 by 4.
+    """
     records = DrawRecords.of_stack(model_views)
     return np.concatenate([records.modelview.reshape(-1, 16), _normal_rows(records.normal)], axis=1)
 
@@ -794,9 +827,11 @@ class LightRecord:
     cutoff_angle: float = 0.785
     #: X3D's ``ambientIntensity``: the share of the colour a light adds to a Material's ambient term.
     ambient: float = 0.0
-    #: Whether the light's shadow is one ray a pixel toward a light chosen from those that reach the pixel, in place of a ray of its own.
+    #: Whether the light's shadow is one ray a pixel toward a light chosen from those that reach the pixel, in place of
+    #: a ray of its own.
     sampled: bool = False
-    #: The radius of the sphere the light is emitted from, in eye-space units; a sampled shadow ray goes to a point of it.
+    #: The radius of the sphere the light is emitted from, in eye-space units; a sampled shadow ray goes to a point of
+    #: it.
     source_radius: float = 0.0
     #: Whether a point light lights only the side its direction faces, by the cosine to it, as a glowing panel does: the
     #: :data:`~OpenGLContext.passes.device.lighttiles.FACES` flag of the fourth float of the position.
@@ -809,12 +844,15 @@ class LightRecord:
     def from_row(cls, row: Any) -> 'LightRecord':
         """The record of a row of the light buffer (the floats :meth:`pack` writes)."""
         values = np.asarray(row, dtype=np.float64).reshape(6, 4)
-        return cls(kind=int(values[0, 0]), intensity=float(values[0, 1]), radius=float(values[0, 2]), attenuation_floor=float(values[0, 3]),
+        return cls(kind=int(values[0, 0]), intensity=float(values[0, 1]), radius=float(values[0, 2]),
+                   attenuation_floor=float(values[0, 3]),
                    color=(float(values[1, 0]), float(values[1, 1]), float(values[1, 2])), ambient=float(values[1, 3]),
                    position=(float(values[2, 0]), float(values[2, 1]), float(values[2, 2])),
                    direction=(float(values[3, 0]), float(values[3, 1]), float(values[3, 2])),
-                   attenuation=(float(values[4, 0]), float(values[4, 1]), float(values[4, 2])), light_range=float(values[4, 3]),
-                   beam_width=float(values[5, 0]), cutoff_angle=float(values[5, 1]), sampled=values[5, 2] > 0.5, source_radius=float(values[5, 3]),
+                   attenuation=(float(values[4, 0]), float(values[4, 1]), float(values[4, 2])),
+                   light_range=float(values[4, 3]),
+                   beam_width=float(values[5, 0]), cutoff_angle=float(values[5, 1]), sampled=values[5, 2] > 0.5,
+                   source_radius=float(values[5, 3]),
                    facing=bool(int(round(values[2, 3])) & 1), glowing=bool(int(round(values[2, 3])) & 2))
 
     def pack(self) -> bytes:
@@ -862,16 +900,17 @@ class _LightRecorder:
 
 
 class LampTable:
-    """The lights of a scene's lamps as rows of the light buffer, kept from frame to frame in the lamps' own coordinates.
+    """The lights of a scene's lamps as rows of the light buffer, kept from frame to frame in the lamps' own
+    coordinates.
 
-    A lamp's row is made from its node when it is first seen and again after one of its fields is set (``token`` answers an object that
-    changes then, :func:`~OpenGLContext.passes.device.shadowlayers.light_token`).  A frame carries all the rows into the eye space of its
-    view with NumPy, so the work in Python a frame is a lookup for each lamp.  The rows are those :func:`light_records` makes from each
-    lamp's model-view.
+    A lamp's row is made from its node when it is first seen and again after one of its fields is set (``token`` answers
+    an object that changes then, :func:`~OpenGLContext.passes.device.shadowlayers.light_token`).  A frame carries all
+    the rows into the eye space of its view with NumPy, so the work in Python a frame is a lookup for each lamp.  The
+    rows are those :func:`light_records` makes from each lamp's model-view.
 
-    Given ``changes`` (:class:`~OpenGLContext.passes.device.changewatch.Changes`), the table watches the lamps' paths: a frame in which none of
-    their nodes was set or moved, over the same lamps, carries the rows and places made for the frame before and asks each lamp for nothing.
-    The lamps are asked again every :attr:`REASK` frames.
+    Given ``changes`` (:class:`~OpenGLContext.passes.device.changewatch.Changes`), the table watches the lamps' paths: a
+    frame in which none of their nodes was set or moved, over the same lamps, carries the rows and places made for the
+    frame before and asks each lamp for nothing. The lamps are asked again every :attr:`REASK` frames.
     """
 
     REASK = 30
@@ -880,18 +919,23 @@ class LampTable:
         self._token = token
         self._kept: weakref.WeakKeyDictionary[Any, tuple[object, Optional[np.ndarray]]] = weakref.WeakKeyDictionary()
         self._changes = changes
-        #: The lamps of the last frame with the rows, places and slots made of them, the changes' count then, and the frames it has answered.
+        #: The lamps of the last frame with the rows, places and slots made of them, the changes' count then, and the
+        #: frames it has answered.
         self._placed: Optional[tuple[list[tuple[Any, Any]], np.ndarray, np.ndarray, dict[int, int], int]] = None
         self._age = 0
-        #: The ``(lamp's index, row)`` of the lamps of that frame under each node of their paths, made when a node of the scene first moves.
+        #: The ``(lamp's index, row)`` of the lamps of that frame under each node of their paths, made when a node of
+        #: the scene first moves.
         self._below: Optional[dict[Any, list[tuple[int, int]]]] = None
-        #: A count that moves when the rows are made again from the lamps' nodes: what is worked out from the lamps' fields and the rows' slots is the same while it is.
+        #: A count that moves when the rows are made again from the lamps' nodes: what is worked out from the lamps'
+        #: fields and the rows' slots is the same while it is.
         self.epoch = 0
         #: A count that moves when a lamp's place changes: the rows are made again, or a transform above a lamp moved.
         self.placed_version = 0
 
     def _template(self, node: Any) -> Optional[np.ndarray]:
-        """The row of ``node`` with its position, direction and radius in its own coordinates, None for a light that is off."""
+        """The row of ``node`` with its position, direction and radius in its own coordinates, None for a light that is
+        off.
+        """
         from OpenGLContext.passes.shaderpass import configure_light_from_node
 
         token = self._token(node)
@@ -908,7 +952,8 @@ class LampTable:
         self._placed = None
 
     def _same(self, lamps: Sequence[tuple[Any, Any]]) -> bool:
-        """Whether nothing the rows of the last frame were made from has changed but where some lamps are: the lamps, their nodes and their paths.
+        """Whether nothing the rows of the last frame were made from has changed but where some lamps are: the lamps,
+        their nodes and their paths.
 
         The places of the lamps under a transform that moved are made again, and no others.
         """
@@ -920,7 +965,8 @@ class LampTable:
         if changes.generation != held[4] or self._age >= self.REASK or len(held[0]) != len(lamps):
             return False
         # A kept walk gives its frames the same pair objects, which are compared without being opened.
-        if not (all(map(operator.is_, held[0], lamps)) or all(a[0] is b[0] and a[1] is b[1] for a, b in zip(held[0], lamps, strict=True))):
+        if not (all(map(operator.is_, held[0], lamps))
+                or all(a[0] is b[0] and a[1] is b[1] for a, b in zip(held[0], lamps, strict=True))):
             return False
         if moved:
             below = self._below
@@ -950,10 +996,16 @@ class LampTable:
                 slots[index] = len(found)
                 found.append(template)
                 worlds.append(path.transformMatrix())
-        return np.array(found, dtype=np.float32).reshape(-1, _ROW), np.asarray(worlds, dtype=np.float64).reshape(-1, 4, 4), slots
+        return (
+            np.array(found, dtype=np.float32).reshape(-1, _ROW),
+            np.asarray(worlds, dtype=np.float64).reshape(-1, 4, 4),
+            slots,
+        )
 
-    def rows(self, lamps: Sequence[tuple[Any, Any]], headlight: bool, model_view: Any) -> tuple[np.ndarray, dict[int, int]]:
-        """The rows of ``lamps``, ``(node, path)`` pairs, in the eye space of the row-vector ``model_view``, the headlight after them.
+    def rows(self, lamps: Sequence[tuple[Any, Any]], headlight: bool,
+             model_view: Any) -> tuple[np.ndarray, dict[int, int]]:
+        """The rows of ``lamps``, ``(node, path)`` pairs, in the eye space of the row-vector ``model_view``, the
+        headlight after them.
 
         The second answer maps a lamp's index to its row; a lamp that is off has none.
         """
@@ -990,7 +1042,9 @@ class LampTable:
             scale = np.linalg.norm(carried[:, :3, :3], axis=2).max(axis=1)
             rows[:, 2] = np.where(wide[:, 2] > 0.0, wide[:, 2] * scale, 0.0)
         if headlight:
-            rows = np.concatenate([rows, np.frombuffer(LightRecord(kind=1, color=(1.0, 1.0, 1.0), direction=(0.0, 0.0, -1.0)).pack(), dtype=np.float32)[None]])
+            rows = np.concatenate([rows, np.frombuffer(LightRecord(kind=1, color=(1.0, 1.0, 1.0),
+                                                                   direction=(0.0, 0.0, -1.0)).pack(),
+                                                                   dtype=np.float32)[None]])
         return rows, slots
 
 
@@ -1019,7 +1073,9 @@ def scene_ambient(context: Any, document: bool) -> tuple[float, float, float]:
 
 
 def has_headlight(lights: int, document: bool = False, navigation: Any = None, setting: str = 'auto') -> bool:
-    """Whether a frame with ``lights`` scene lights adds the headlight: the GL pass's rule, with the context's ``headlight``."""
+    """Whether a frame with ``lights`` scene lights adds the headlight: the GL pass's rule, with the context's
+    ``headlight``.
+    """
     return navigationinfo.headlight(navigation, lights, document, setting)
 
 
@@ -1056,25 +1112,25 @@ def pack_frame(clip: Any, lights: Sized, ambient: Sequence[float],
                target: Sequence[float] = (0.0, 0.0), fill: Sequence[float] = (0.0, 0.0, 0.0, 0.0),
                lod_bias: float = 0.0, more_lights: int = 0, weather: bytes = bytes(weatherblock.WEATHER_BYTES),
                environment_turn: Any = None, flipped: bool = False) -> bytes:
-    """The frame's ``Frame`` block: projection, fill light, display settings, fog, the weather and the count of ``lights``, records or rows of the light buffer.
+    """The frame's ``Frame`` block: projection, fill light, display settings, fog, the weather and the count of
+    ``lights``, records or rows of the light buffer.
 
-    ``document`` says the scene is drawn by X3D's rules, which tone-maps what a
-    document gives as displayed colours (a background's).  ``fog`` is
-    :func:`fog_parameters`'s answer; none is no fog.  ``viewport`` is the target's
-    size in pixels, which a point's size in pixels is placed against.  ``ibl`` is the
-    environment light's mode (0 off, 1 the analytic sky, 2 the prefiltered probe), its intensity, the
-    studio fill of a non-metal and the highest mip level of the probe's specular map, and ``eye_to_world`` the inverse of the camera's
-    view, which turns an eye-space direction into the sky's.  ``hdr`` draws linear
-    colour for the bloom composite to tone-map.  ``x3d`` is 1 where every face is lit with its own normal,
-    1 where the colours X3D gives as displayed are lit in linear light, and 1 where a document's Material
-    is lit without its textures and the result multiplied by its main texture (:func:`x3d_shading`).  ``projectors``
-    is :func:`~OpenGLContext.passes.device.layerplan.pack_projectors`'s answer.  ``view`` is the rectangle of the target the frame is drawn into,
-    ``(x, y, width, height)`` from its top left, and ``target`` the target's size, which a transmissive draw and the scatter buffer
-    are read by; a ``view`` of zeros is the whole target.  ``fill`` is the colour the view is cleared to.  ``lod_bias`` is added to the
-    mip level the material's maps are read at.  ``more_lights`` is how many lights the light buffer holds after ``lights``.
-    ``weather`` is :func:`~OpenGLContext.passes.device.weatherblock.frame_block`'s answer.  ``environment_turn`` is the 3x3 turn (row
-    vectors) from a world direction to the direction the environment is read in; None is none.  ``flipped`` says the view is drawn
-    turned over in y (:func:`cube_face_clip`), so that the target's row 0 is what GL's row 0 holds.
+    ``document`` says the scene is drawn by X3D's rules, which tone-maps what a document gives as displayed colours (a
+    background's).  ``fog`` is :func:`fog_parameters`'s answer; none is no fog.  ``viewport`` is the target's size in
+    pixels, which a point's size in pixels is placed against.  ``ibl`` is the environment light's mode (0 off, 1 the
+    analytic sky, 2 the prefiltered probe), its intensity, the studio fill of a non-metal and the highest mip level of
+    the probe's specular map, and ``eye_to_world`` the inverse of the camera's view, which turns an eye-space direction
+    into the sky's.  ``hdr`` draws linear colour for the bloom composite to tone-map.  ``x3d`` is 1 where every face is
+    lit with its own normal, 1 where the colours X3D gives as displayed are lit in linear light, and 1 where a
+    document's Material is lit without its textures and the result multiplied by its main texture (:func:`x3d_shading`).
+     ``projectors`` is :func:`~OpenGLContext.passes.device.layerplan.pack_projectors`'s answer.  ``view`` is the
+    rectangle of the target the frame is drawn into, ``(x, y, width, height)`` from its top left, and ``target`` the
+    target's size, which a transmissive draw and the scatter buffer are read by; a ``view`` of zeros is the whole
+    target.  ``fill`` is the colour the view is cleared to.  ``lod_bias`` is added to the mip level the material's maps
+    are read at.  ``more_lights`` is how many lights the light buffer holds after ``lights``. ``weather`` is
+    :func:`~OpenGLContext.passes.device.weatherblock.frame_block`'s answer.  ``environment_turn`` is the 3x3 turn (row
+    vectors) from a world direction to the direction the environment is read in; None is none.  ``flipped`` says the
+    view is drawn turned over in y (:func:`cube_face_clip`), so that the target's row 0 is what GL's row 0 holds.
     """
     mode, density, colour = fog if fog is not None else (0, 0.0, (0.0, 0.0, 0.0))
     head = np.array([
@@ -1089,7 +1145,8 @@ def pack_frame(clip: Any, lights: Sized, ambient: Sequence[float],
     light_info = np.array([(0, NO_TILES, 0, 0)], dtype=np.uint32).tobytes()
     area = frame_area(view, target)
     block = matrix_bytes(clip) + head + light_info + projectors + np.array(
-        [area, (float(target[0]), float(target[1]), float(lod_bias), 1.0 if flipped else 0.0), tuple(float(v) for v in fill)], dtype=np.float32).tobytes() + weather
+        [area, (float(target[0]), float(target[1]), float(lod_bias), 1.0 if flipped else 0.0),
+         tuple(float(v) for v in fill)], dtype=np.float32).tobytes() + weather
     turn = np.eye(3) if environment_turn is None else np.asarray(environment_turn, dtype=np.float64)
     block += np.column_stack([turn, np.zeros(3)]).astype(np.float32).tobytes()
     assert len(block) == FRAME_BYTES
@@ -1097,22 +1154,27 @@ def pack_frame(clip: Any, lights: Sized, ambient: Sequence[float],
 
 
 def frame_area(view: Sequence[float], target: Sequence[float]) -> tuple[float, float, float, float]:
-    """The rectangle a view is drawn into, ``(x, y, width, height)`` from the target's top left: ``view``, or the whole ``target`` where ``view`` is zeros."""
+    """The rectangle a view is drawn into, ``(x, y, width, height)`` from the target's top left: ``view``, or the whole
+    ``target`` where ``view`` is zeros.
+    """
     area = (float(view[0]), float(view[1]), float(view[2]), float(view[3]))
     if not any(area):
         return (0.0, 0.0, float(target[0]), float(target[1]))
     return area
 
 
-def with_light_info(block: bytes, first: int, tile_base: int = NO_TILES, grid_width: int = 0, seed: int = 0, select_from: int = 0) -> bytes:
+def with_light_info(block: bytes, first: int, tile_base: int = NO_TILES, grid_width: int = 0, seed: int = 0,
+                    select_from: int = 0) -> bytes:
     """``block``, a frame's block, told where its lights are in the light buffer.
 
-    ``first`` is the buffer's index of the view's first light, ``tile_base`` the index in the tile buffer of the view's tile lists
-    (:data:`NO_TILES` for a view whose pixels read all its lights) and ``grid_width`` the tiles of a row of them.  ``seed`` is the number
-    the choices among a pixel's lights (``_light_select.slang``) are varied by from frame to frame, and ``select_from`` the length of a
-    pixel's list of lights past which it makes them (0 for never).  They share one word, the seed's 24 low bits and the length's 8 high.
+    ``first`` is the buffer's index of the view's first light, ``tile_base`` the index in the tile buffer of the view's
+    tile lists (:data:`NO_TILES` for a view whose pixels read all its lights) and ``grid_width`` the tiles of a row of
+    them.  ``seed`` is the number the choices among a pixel's lights (``_light_select.slang``) are varied by from frame
+    to frame, and ``select_from`` the length of a pixel's list of lights past which it makes them (0 for never).  They
+    share one word, the seed's 24 low bits and the length's 8 high.
     """
-    info = np.array([(first, tile_base, grid_width, (min(select_from, 255) << 24) | (seed & 0xFFFFFF))], dtype=np.uint32).tobytes()
+    info = np.array([(first, tile_base, grid_width, (min(select_from, 255) << 24) | (seed & 0xFFFFFF))],
+                    dtype=np.uint32).tobytes()
     return block[:LIGHT_INFO_OFFSET] + info + block[LIGHT_INFO_OFFSET + 16:]
 
 
@@ -1168,13 +1230,16 @@ def point_vertices(node: Any, solid: Sequence[float]) -> Optional[tuple[bytes, i
 
 
 def _stream_corners(mesh: Any) -> Optional[tuple[str, np.ndarray]]:
-    """The vertex numbers of the points or line segments of a ``PBRMesh``, as ``('line' or 'point', numbers)``; None for any other mesh."""
+    """The vertex numbers of the points or line segments of a ``PBRMesh``, as ``('line' or 'point', numbers)``; None for
+    any other mesh.
+    """
     from OpenGLContext.scenegraph import pbrmesh
 
     positions = getattr(mesh, 'positions', None)
     if positions is None or not len(positions):
         return None
-    corners = (np.arange(len(positions), dtype=np.int64) if mesh.indices is None else np.asarray(mesh.indices, dtype=np.int64).ravel())
+    corners = (np.arange(len(positions), dtype=np.int64) if mesh.indices is None
+               else np.asarray(mesh.indices, dtype=np.int64).ravel())
     mode = mesh.draw_mode
     if mode == pbrmesh.POINTS:
         kind, chosen = 'point', corners
@@ -1192,10 +1257,12 @@ def _stream_corners(mesh: Any) -> Optional[tuple[str, np.ndarray]]:
 
 
 def mesh_stream_arrays(mesh: Any) -> Optional[tuple[str, Any]]:
-    """The lines or points of a ``PBRMesh`` (glTF's primitive modes) as ``('line' or 'point', arrays)``; None for a mesh of triangles or one with none.
+    """The lines or points of a ``PBRMesh`` (glTF's primitive modes) as ``('line' or 'point', arrays)``; None for a mesh
+    of triangles or one with none.
 
-    The arrays (:class:`ComposedArrays`) have a vertex for each point, or for each end of each segment, in the order they are drawn, with every
-    attribute of the mesh; the indices count them.  A strip is a segment from each vertex to the next, and a loop closes it.
+    The arrays (:class:`ComposedArrays`) have a vertex for each point, or for each end of each segment, in the order
+    they are drawn, with every attribute of the mesh; the indices count them.  A strip is a segment from each vertex to
+    the next, and a loop closes it.
     """
     found = _stream_corners(mesh)
     if found is None:
@@ -1331,12 +1398,13 @@ class Walked:
     #: The paths of the Viewpoints and NavigationInfos, which bind as the GL pass binds them.
     viewpoints: list[Any] = field(default_factory=list)
     navigations: list[Any] = field(default_factory=list)
-    #: The image-based lights the scene lights itself by: ImageBasedLight nodes, and the EnvironmentLights that have one.
+    #: The image-based lights the scene lights itself by: ImageBasedLight nodes, and the EnvironmentLights that have
+    #: one.
     image_lights: list[tuple[Any, Any]] = field(default_factory=list)
     #: The texture projectors that are on, with their paths.
     projectors: list[tuple[Any, Any]] = field(default_factory=list)
-    #: The paths of the scene's ``LayerSet`` nodes, of its ``Viewport`` nodes, and of the ``LayoutLayer``, ``LayoutGroup`` and
-    #: ``ScreenGroup`` nodes that the pass places each frame.
+    #: The paths of the scene's ``LayerSet`` nodes, of its ``Viewport`` nodes, and of the ``LayoutLayer``,
+    #: ``LayoutGroup`` and ``ScreenGroup`` nodes that the pass places each frame.
     layer_sets: list[Any] = field(default_factory=list)
     viewports: list[Any] = field(default_factory=list)
     placed: list[Any] = field(default_factory=list)
@@ -1353,12 +1421,15 @@ class Walked:
     levelled: list[Any] = field(default_factory=list)
     #: The paths of the scene's ``RayProxy`` nodes, whose shapes the ray scene holds and the frame does not draw.
     ray_proxies: list[Any] = field(default_factory=list)
-    #: The layer nodes that are not geometry of a shape (a particle emitter) and have a WebGPU renderer, with their paths.
+    #: The layer nodes that are not geometry of a shape (a particle emitter) and have a WebGPU renderer, with their
+    #: paths.
     layers: list[tuple[Any, Any]] = field(default_factory=list)
 
 
 class _Selected(tuple):
-    """The rendered children of a node that chooses them, which a walk made by parts walks as parts of their own (:func:`_selection`)."""
+    """The rendered children of a node that chooses them, which a walk made by parts walks as parts of their own
+    (:func:`_selection`).
+    """
 
     __slots__ = ()
 
@@ -1367,8 +1438,9 @@ def _children(nodes: Iterable[Any], parent: Any, kept: dict, fresh: dict, dynami
               split: bool) -> Iterator[tuple[Any, Any, Optional[Sequence[Any]]]]:
     """``(node, path, None)`` of every node under ``nodes``, parents before their children.
 
-    With ``split``, a group whose children are walked one at a time (``walksByChild``) comes with those children as
-    the third item and they are not gone into, and so does a node that chooses its rendered children (a LOD, a Switch), as a :class:`_Selected`.
+    With ``split``, a group whose children are walked one at a time (``walksByChild``) comes with those children as the
+    third item and they are not gone into, and so does a node that chooses its rendered children (a LOD, a Switch), as a
+    :class:`_Selected`.
     """
     for node in nodes:
         if isinstance(node, x3dnodes.X3DBoundedObject) and not node.visible:
@@ -1403,7 +1475,8 @@ def _children(nodes: Iterable[Any], parent: Any, kept: dict, fresh: dict, dynami
 #: Sent when any node's X3D ``visible`` is set, which puts the node and what is under it in the walk or out of it.
 VISIBLE_SIGNAL = ('set', x3dnodes.X3DBoundedObject.visible)
 
-#: What a class of node is to a walk: the name of the list of :class:`Walked` it goes in, or None; made once for each class that is walked.
+#: What a class of node is to a walk: the name of the list of :class:`Walked` it goes in, or None; made once for each
+#: class that is walked.
 _KINDS: dict[type, Optional[str]] = {}
 
 #: Whether a class of node chooses its rendered children by more than its children field (a Switch, a LOD, an Inline).
@@ -1419,7 +1492,9 @@ _FIELDS: dict[tuple[type, str], Any] = {}
 
 
 def _field_of(cls: type, name: str) -> Any:
-    """The scenegraph field ``cls`` declares as ``name``, whose being set sends a message; None where the attribute is anything else (a property)."""
+    """The scenegraph field ``cls`` declares as ``name``, whose being set sends a message; None where the attribute is
+    anything else (a property).
+    """
     key = (cls, name)
     if key not in _FIELDS:
         found = getattr(cls, name, None)
@@ -1433,9 +1508,11 @@ def _copy(walked: Walked) -> Walked:
 
 
 class _Choices:
-    """A count of the choices that Switch and LOD nodes announce, which a kept walk compares with the count it was last current at.
+    """A count of the choices that Switch and LOD nodes announce, which a kept walk compares with the count it was last
+    current at.
 
-    The nodes that made the last ``kept`` announcements are remembered, so that a walk asks the nodes that announced since it was current and not all it holds.
+    The nodes that made the last ``kept`` announcements are remembered, so that a walk asks the nodes that announced
+    since it was current and not all it holds.
     """
 
     def __init__(self, kept: int = 4096) -> None:
@@ -1456,7 +1533,9 @@ class _Choices:
         return self._count
 
     def since(self, count: int) -> Optional[set[int]]:
-        """The ids of the nodes that announced after the announcement ``count``; None where more were announced than are remembered."""
+        """The ids of the nodes that announced after the announcement ``count``; None where more were announced than are
+        remembered.
+        """
         made = self._count - count
         if made > len(self._senders):
             return None
@@ -1474,7 +1553,9 @@ _ANNOUNCERS: dict[type, bool] = {}
 
 
 def _announces(cls: type) -> bool:
-    """Whether a node of ``cls`` sends :data:`~OpenGLContext.scenegraph.switch.SWITCH_CHANGE_SIGNAL` where its rendered children change: a Switch and a LOD."""
+    """Whether a node of ``cls`` sends :data:`~OpenGLContext.scenegraph.switch.SWITCH_CHANGE_SIGNAL` where its rendered
+    children change: a Switch and a LOD.
+    """
     found = _ANNOUNCERS.get(cls)
     if found is None:
         from OpenGLContext.scenegraph import lod, switch  # noqa: PLC0415 kept with its use
@@ -1505,11 +1586,13 @@ def _kind_of(cls: type) -> Optional[str]:
     from OpenGLContext.scenegraph import fog as fognode
 
     for name, kind in (
-            ('levelled', lod.Levelled), ('ray_proxies', rayproxy.RayProxy), ('local_fogs', x3dnodes.LocalFog), ('clip_planes', x3dnodes.ClipPlane), ('light_grids', lightgrid.LightGrid),
+            ('levelled', lod.Levelled), ('ray_proxies', rayproxy.RayProxy), ('local_fogs', x3dnodes.LocalFog),
+            ('clip_planes', x3dnodes.ClipPlane), ('light_grids', lightgrid.LightGrid),
             ('probe_grids', lightprobegrid.LightProbeGrid),
             ('billboards', billboard.Billboard), ('zones', zonenodes.Zone), ('layer_sets', x3dnodes.LayerSet),
             ('viewports', x3dnodes.X3DViewportNode), ('backgrounds', nodetypes.Background), ('fogs', fognode.Fog),
-            ('viewpoints', nodetypes.Viewpoint), ('navigations', nodetypes.NavigationInfo), ('image_lights', ImageBasedLight),
+            ('viewpoints', nodetypes.Viewpoint), ('navigations', nodetypes.NavigationInfo),
+            ('image_lights', ImageBasedLight),
             ('lights', nodetypes.Light)):
         if issubclass(cls, kind):
             return name
@@ -1524,28 +1607,35 @@ class _Structure:
 
     #: The lists of :class:`Walked` that are not chosen by what the nodes say each frame.
     fixed: Walked
-    #: Every node that may be a shape, a light, an environment light or a projector, in walk order, with its path and the list its kind puts it in (None for no list).
+    #: Every node that may be a shape, a light, an environment light or a projector, in walk order, with its path and
+    #: the list its kind puts it in (None for no list).
     candidates: list[tuple[Any, Any, Optional[str]]]
     #: Each node that chooses its rendered children, with the children it had.
     dynamic: list[tuple[Any, tuple]]
     #: The nodes that are bound to the context that draws them (a TimeSensor, a KeySensor), in walk order.
     bindable: list[Any] = field(default_factory=list)
-    #: The fields of the candidates whose being set changes what the nodes say: the ``geometry`` of a shape and the ``on`` of a light.
+    #: The fields of the candidates whose being set changes what the nodes say: the ``geometry`` of a shape and the
+    #: ``on`` of a light.
     watched: set[Any] = field(default_factory=set)
     #: ``(node, name)`` of each candidate whose ``name`` is not such a field, which every frame asks.
     polled: list[tuple[Any, str]] = field(default_factory=list)
     #: The structures this one is made of end to end, where it was merged from several.
     parts: Sequence[_Structure] = ()
-    #: What :func:`_chosen` made of the candidates and what it read of them to make it: which have a geometry and which lights are on (None where
-    #: the lists were made from those of the parts), the lists, and the count of sets with the polled answers it was read at.
+    #: What :func:`_chosen` made of the candidates and what it read of them to make it: which have a geometry and which
+    #: lights are on (None where the lists were made from those of the parts), the lists, and the count of sets with the
+    #: polled answers it was read at.
     chosen: Optional[tuple[Optional[list[bool]], Optional[list[Any]], Walked, Any]] = None
     #: The lists :func:`_resolve` answered last, with what :func:`_chosen` answered them from.
     resolved: Optional[tuple[Walked, Walked]] = None
-    #: ``(node, path)`` of the node that chooses its rendered children where this is the walk of those children (:func:`_selection`).
+    #: ``(node, path)`` of the node that chooses its rendered children where this is the walk of those children
+    #: (:func:`_selection`).
     selecting: Optional[tuple[Any, Any]] = None
-    #: ``(node, parent)`` this was walked from by :func:`_walk_part`, which walks it again where it cannot be made current in parts.
+    #: ``(node, parent)`` this was walked from by :func:`_walk_part`, which walks it again where it cannot be made
+    #: current in parts.
     origin: Optional[tuple[Any, Any]] = None
-    #: The count of announced choices (:class:`_Choices`) at which the nodes of :attr:`dynamic` were found to choose what they have: the count before they were asked when the walk was made, and when they were last asked after that.
+    #: The count of announced choices (:class:`_Choices`) at which the nodes of :attr:`dynamic` were found to choose
+    #: what they have: the count before they were asked when the walk was made, and when they were last asked after
+    #: that.
     checked: int = -1
 
     @functools.cached_property
@@ -1561,8 +1651,9 @@ class _Structure:
     def current(self) -> bool:
         """Whether every node that chooses its children still chooses the ones it had.
 
-        A Switch and a LOD announce the choice they change (:data:`~OpenGLContext.scenegraph.switch.SWITCH_CHANGE_SIGNAL`), so they are asked
-        again only where one was announced since they were last found current; any other node is asked each time.
+        A Switch and a LOD announce the choice they change
+        (:data:`~OpenGLContext.scenegraph.switch.SWITCH_CHANGE_SIGNAL`), so they are asked again only where one was
+        announced since they were last found current; any other node is asked each time.
         """
         count = _choices.count()
         asked = self.unannounced
@@ -1591,8 +1682,9 @@ class _Structure:
         return [(node, held) for node, held in self.dynamic if not _announces(type(node))]
 
     def read(self, nodes: Sequence[Any], classes: Iterable[type], name: str) -> None:
-        """Note that a frame reads ``name`` of the candidates ``nodes``, whose classes are among ``classes``: by the message a class's field sends, or
-        by asking each node of a class that has no such field.  Looked up once a class, since a walk is made again as often as a world streams."""
+        """Note that a frame reads ``name`` of the candidates ``nodes``, whose classes are among ``classes``: by the
+        message a class's field sends, or by asking each node of a class that has no such field.  Looked up once a
+        class, since a walk is made again as often as a world streams."""
         asked: set[type] = set()
         for cls in classes:
             found = _field_of(cls, name)
@@ -1619,7 +1711,8 @@ class _Gathered:
         self.bindable: list[Any] = []
         self.shapes: list[Any] = []
         self.lights: list[Any] = []
-        #: The announcements made before the nodes were asked what they render, which what is made of them is current at.
+        #: The announcements made before the nodes were asked what they render, which what is made of them is current
+        #: at.
         self.started = _choices.count()
 
     def add(self, found: Any, path: Any) -> None:
@@ -1655,9 +1748,9 @@ class _Gathered:
 
 
 def _walk_part(node: Any, parent: Any, paths: dict, fresh: dict, subtrees: Optional[_Subtrees] = None) -> _Structure:
-    """The walk of one ``node`` under the path ``parent``: what each node under it is, and its path.  ``paths`` are the last walk's,
-    ``fresh`` receives this one's.  With ``subtrees``, the children of a group that is walked by child are taken from there, and the children
-    a node chooses are parts of their own."""
+    """The walk of one ``node`` under the path ``parent``: what each node under it is, and its path.  ``paths`` are the
+    last walk's, ``fresh`` receives this one's.  With ``subtrees``, the children of a group that is walked by child are
+    taken from there, and the children a node chooses are parts of their own."""
     parts: list[_Structure] = []
     dynamic: list[tuple[Any, tuple]] = []
     gathered = _Gathered()
@@ -1669,7 +1762,8 @@ def _walk_part(node: Any, parent: Any, paths: dict, fresh: dict, subtrees: Optio
             parts.append(gathered.structure([]))
             gathered = _Gathered()
             if isinstance(streamed, _Selected):
-                parts.append(_selection(found, path, streamed, [_walk_part(child, path, paths, fresh, subtrees) for child in streamed]))
+                parts.append(_selection(found, path, streamed, [_walk_part(child, path, paths, fresh, subtrees)
+                                                                for child in streamed]))
             else:
                 subtrees.groups += 1
                 parts.extend(subtrees.walked(child, path, paths, fresh) for child in streamed)
@@ -1679,8 +1773,8 @@ def _walk_part(node: Any, parent: Any, paths: dict, fresh: dict, subtrees: Optio
     return made
 
 
-#: The most parts a merged structure is made of where a walk has more: those are merged this many at a time, so that a part walked again makes the lists
-#: of the bunch it is in and not of every part beside it.
+#: The most parts a merged structure is made of where a walk has more: those are merged this many at a time, so that a
+#: part walked again makes the lists of the bunch it is in and not of every part beside it.
 BUNCH = 16
 
 
@@ -1692,7 +1786,9 @@ def _bunched(parts: list[_Structure]) -> list[_Structure]:
 
 
 def _selection(node: Any, path: Any, children: Sequence[Any], kids: list[_Structure]) -> _Structure:
-    """The walk of the ``children`` a ``node`` at ``path`` chose, ``kids`` being the walk of each: current while the node chooses them again and each is."""
+    """The walk of the ``children`` a ``node`` at ``path`` chose, ``kids`` being the walk of each: current while the
+    node chooses them again and each is.
+    """
     made = _merge(kids)
     made.dynamic.insert(0, (node, tuple(children)))
     made.selecting = (node, path)
@@ -1700,10 +1796,12 @@ def _selection(node: Any, path: Any, children: Sequence[Any], kids: list[_Struct
 
 
 def _renewed(structure: _Structure, paths: dict, fresh: dict, subtrees: Optional[_Subtrees]) -> Optional[_Structure]:
-    """``structure`` made current: itself where it is, otherwise the parts of it that are not, walked again, and the others as they were.
+    """``structure`` made current: itself where it is, otherwise the parts of it that are not, walked again, and the
+    others as they were.
 
-    A node that chose other children has them walked and its other children are kept, so that a LOD choosing another level costs the walk of that level
-    and not of the node that holds it.  None where a part that is not current cannot be walked alone and ``structure`` was not made by :func:`_walk_part`.
+    A node that chose other children has them walked and its other children are kept, so that a LOD choosing another
+    level costs the walk of that level and not of the node that holds it.  None where a part that is not current cannot
+    be walked alone and ``structure`` was not made by :func:`_walk_part`.
     """
     if structure.current():
         return structure
@@ -1785,7 +1883,9 @@ class _Subtrees:
         self._held = {}
 
     def keep(self, whole: bool) -> None:
-        """Hold what was asked for since the last call; ``whole`` where the walk was of the whole scene, so that nothing else is held."""
+        """Hold what was asked for since the last call; ``whole`` where the walk was of the whole scene, so that nothing
+        else is held.
+        """
         if whole:
             self._held = self._asked
         else:
@@ -1807,7 +1907,8 @@ def _merge(parts: Sequence[_Structure]) -> _Structure:
     for each in parts:
         _extend(fixed, each.fixed)
     joined = itertools.chain.from_iterable
-    made = _Structure(fixed, list(joined(part.candidates for part in parts)), list(joined(part.dynamic for part in parts)),
+    made = _Structure(fixed, list(joined(part.candidates for part in parts)),
+                      list(joined(part.dynamic for part in parts)),
                       list(joined(part.bindable for part in parts)), set().union(*(part.watched for part in parts)),
                       list(joined(part.polled for part in parts)), tuple(parts))
     made.checked = min((part.checked for part in parts), default=_choices.count())
@@ -1831,21 +1932,24 @@ def _structure_parts(nodes: Iterable[Any], paths: dict, subtrees: Optional[_Subt
 
 
 def _structure(nodes: Iterable[Any], paths: dict) -> _Structure:
-    """The walk of ``nodes``: what each node is, and its path.  ``paths`` is the table of the last walk's paths, replaced by this one's."""
+    """The walk of ``nodes``: what each node is, and its path.  ``paths`` is the table of the last walk's paths,
+    replaced by this one's.
+    """
     return _merge(_structure_parts(nodes, paths))
 
 
 def _asked(structure: _Structure, sets: Optional[int]) -> Any:
-    """What says whether ``structure``'s lists are still the ones to answer: the count of sets, and what the candidates with no field that
-    sends one answer now; None without a count."""
+    """What says whether ``structure``'s lists are still the ones to answer: the count of sets, and what the candidates
+    with no field that sends one answer now; None without a count."""
     if sets is None:
         return None
     return sets, [bool(getattr(node, name, None)) for node, name in structure.polled]
 
 
 def _chosen(structure: _Structure, sets: Optional[int], at: Any) -> Walked:
-    """The lists the candidates of ``structure`` make, as the nodes say they are now; those answered before where ``at`` (:func:`_asked`) is
-    what it was.  A structure made of parts makes them from its parts', so that a part that was walked before asks nothing of its nodes."""
+    """The lists the candidates of ``structure`` make, as the nodes say they are now; those answered before where ``at``
+    (:func:`_asked`) is what it was.  A structure made of parts makes them from its parts', so that a part that was
+    walked before asks nothing of its nodes."""
     held = structure.chosen
     if held is not None and at is not None and held[3] == at:
         return held[2]
@@ -1887,10 +1991,10 @@ def _chosen(structure: _Structure, sets: Optional[int], at: Any) -> Walked:
 def _resolve(structure: _Structure, sets: Optional[int] = None) -> Walked:
     """The :class:`Walked` of a frame: the structure's lists, and the shapes and lights as the nodes say they are now.
 
-    What the nodes say is which have a geometry and which lights are on.  ``sets`` is the count of the sets of the fields that say it
-    (:attr:`StructureWatch.sets`): while it and the answers of the candidates that have no such field are what the last frame read, the
-    lists are the last frame's and no other node is asked.  Without it every candidate is asked.  The lists are made again where an
-    answer is another.
+    What the nodes say is which have a geometry and which lights are on.  ``sets`` is the count of the sets of the
+    fields that say it (:attr:`StructureWatch.sets`): while it and the answers of the candidates that have no such field
+    are what the last frame read, the lists are the last frame's and no other node is asked.  Without it every candidate
+    is asked.  The lists are made again where an answer is another.
     """
     chosen = _chosen(structure, sets, _asked(structure, sets))
     held = structure.resolved
@@ -1908,9 +2012,9 @@ def walk(nodes: Iterable[Any], paths: Optional[dict] = None) -> Walked:
     under the same parent and leaves holding this walk's: a path that is kept answers its
     transform from the scenegraph's cache, where a new one works it out.
 
-    A light that is not on and a texture projector are left out of ``lights``, as the GL pass leaves them out of
-    its lamps; the projectors that are on are in ``projectors``.  An ImageBasedLight and an EnvironmentLight are not lamps: they are listed in
-    ``image_lights`` for the environment probe.
+    A light that is not on and a texture projector are left out of ``lights``, as the GL pass leaves them out of its
+    lamps; the projectors that are on are in ``projectors``.  An ImageBasedLight and an EnvironmentLight are not lamps:
+    they are listed in ``image_lights`` for the environment probe.
     """
     return _resolve(_structure(nodes, paths if paths is not None else {}))
 
@@ -1920,14 +2024,16 @@ _CHILD_LIST_SIGNALS = (olist.OList.NEW_CHILD_EVT, olist.OList.DEL_CHILD_EVT)
 
 
 class StructureWatch:
-    """A count of the changes to the scene's structure: children added or removed, children replaced, a node shown or hidden.
+    """A count of the changes to the scene's structure: children added or removed, children replaced, a node shown or
+    hidden.
 
     :attr:`elsewhere` counts those of them that are anything but a change to the children of a group walked by child
     (:attr:`~OpenGLContext.scenegraph.grouping.Grouping.walksByChild`).
 
-    These are the messages the GL pass's observer of the scenegraph acts on, but for a Switch or LOD choosing, which :class:`SceneWalk` finds by asking
-    each node that chooses.  :attr:`sets` counts apart the sets of the fields :meth:`follow` was given.  What a thread sends while it makes nodes no
-    scene holds (:func:`~OpenGLContext.scenegraph.unattached.building`) is counted in neither.  Receivers are held weakly, so the
+    These are the messages the GL pass's observer of the scenegraph acts on, but for a Switch or LOD choosing, which
+    :class:`SceneWalk` finds by asking each node that chooses.  :attr:`sets` counts apart the sets of the fields
+    :meth:`follow` was given.  What a thread sends while it makes nodes no scene holds
+    (:func:`~OpenGLContext.scenegraph.unattached.building`) is counted in neither.  Receivers are held weakly, so the
     watch disconnects as it is collected.
     """
 
@@ -1971,13 +2077,15 @@ class StructureWatch:
 class SceneWalk:
     """The walk of a scene, made again only where something that shapes it has changed.
 
-    A walk visits every node of the scene, a joint hierarchy's included.  A scene whose nodes are not being added, removed or shown or hidden has the
-    same paths from frame to frame, so the walk is kept while the structure's changes (:class:`StructureWatch`) have not moved and the scene's own
-    nodes are the ones it was made from.  A node that chooses its children by more than its children field (a Switch, a LOD) is asked each frame, and
-    where it chose another child the walk of that child is made again (:func:`_renewed`) and the rest of the walk is kept.  Where the only changes are to the children of
-    streaming groups (:attr:`~OpenGLContext.scenegraph.grouping.Grouping.walksByChild`), the children walked before are taken as they were walked
-    (:class:`_Subtrees`).  Which of the kept paths are shapes with a
-    geometry and lights that are on is read again after a ``geometry`` or ``on`` field was set (:meth:`StructureWatch.follow`).
+    A walk visits every node of the scene, a joint hierarchy's included.  A scene whose nodes are not being added,
+    removed or shown or hidden has the same paths from frame to frame, so the walk is kept while the structure's changes
+    (:class:`StructureWatch`) have not moved and the scene's own nodes are the ones it was made from.  A node that
+    chooses its children by more than its children field (a Switch, a LOD) is asked each frame, and where it chose
+    another child the walk of that child is made again (:func:`_renewed`) and the rest of the walk is kept.  Where the
+    only changes are to the children of streaming groups
+    (:attr:`~OpenGLContext.scenegraph.grouping.Grouping.walksByChild`), the children walked before are taken as they
+    were walked (:class:`_Subtrees`).  Which of the kept paths are shapes with a geometry and lights that are on is read
+    again after a ``geometry`` or ``on`` field was set (:meth:`StructureWatch.follow`).
     """
 
     def __init__(self) -> None:
@@ -1985,7 +2093,8 @@ class SceneWalk:
         self._paths: dict = {}
         self._structure: Optional[_Structure] = None
         self._parts: list[_Structure] = []
-        #: The numbers of the parts that hold a node that chooses its children, which are the only ones a frame asks whether they are current.
+        #: The numbers of the parts that hold a node that chooses its children, which are the only ones a frame asks
+        #: whether they are current.
         self._choosing: list[int] = []
         self._nodes: tuple = ()
         self._generation = -1
@@ -1995,7 +2104,9 @@ class SceneWalk:
 
     @property
     def generation(self) -> tuple[int, int]:
-        """What counts the walk's structure: the changes to the scene's structure, and how many times the walk was made again, whole or in part."""
+        """What counts the walk's structure: the changes to the scene's structure, and how many times the walk was made
+        again, whole or in part.
+        """
         return self._watch.generation, self._rebuilds
 
     @property
@@ -2026,7 +2137,8 @@ class SceneWalk:
                 fresh: dict = {}
                 for number in stale:
                     self._parts[number] = (_renewed(self._parts[number], self._paths, fresh, self._subtrees)
-                                           or _walk_part(held[number], self._paths['root'], self._paths, fresh, self._subtrees))
+                                           or _walk_part(held[number], self._paths['root'], self._paths, fresh,
+                                                         self._subtrees))
                 self._subtrees.keep(whole=False)
                 self._paths.update(fresh)
                 self._choosing = [number for number, part in enumerate(self._parts) if part.dynamic]
@@ -2035,7 +2147,9 @@ class SceneWalk:
         return _resolve(structure, self._watch.sets)
 
     def _forget_what_changed(self) -> None:
-        """Forget the kept children of the streaming groups where the structure changed in any way but in a streaming group's own children."""
+        """Forget the kept children of the streaming groups where the structure changed in any way but in a streaming
+        group's own children.
+        """
         if self._elsewhere != self._watch.elsewhere:
             self._elsewhere = self._watch.elsewhere
             self._subtrees.forget()
@@ -2044,7 +2158,8 @@ class SceneWalk:
 def _decode(image: Any) -> None:
     """Read the pixels of a PIL picture that has only been opened, by one thread at a time.
 
-    Two texture nodes may hold one picture, and a thread reading ahead of the frame and the frame itself may ask for it at once.
+    Two texture nodes may hold one picture, and a thread reading ahead of the frame and the frame itself may ask for it
+    at once.
     """
     load = getattr(image, 'load', None)
     if load is not None:

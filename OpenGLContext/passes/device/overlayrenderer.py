@@ -1,12 +1,14 @@
 """The overlay UI on a render device: the HUD, the developer overlay and the screens drawn over a finished frame.
 
 :class:`~OpenGLContext.ui.draw.OverlayRenderer` batches quads on the processor and flushes each batch with a GL draw.
-:class:`DeviceOverlayRenderer` keeps that batching (every widget paints through the same calls) and records the batches instead:
-the frame's vertices go to one buffer, and one render pass over the frame's colour target, with its colour kept, draws each batch from its
-range with its texture, its blend (alpha, or additive for the focus glow) and its scissor rectangle.  ``shaders/slang/overlay.slang`` is the
-GL program.  The font is the shader font's atlas (``scenegraph/text/fonts``) read without a GL texture.
+:class:`DeviceOverlayRenderer` keeps that batching (every widget paints through the same calls) and records the batches
+instead: the frame's vertices go to one buffer, and one render pass over the frame's colour target, with its colour
+kept, draws each batch from its range with its texture, its blend (alpha, or additive for the focus glow) and its
+scissor rectangle.  ``shaders/slang/overlay.slang`` is the GL program.  The font is the shader font's atlas
+(``scenegraph/text/fonts``) read without a GL texture.
 
-The pass hands the renderer the frame and the target before it asks the context to draw the overlay (:meth:`DeviceOverlayRenderer.attach`).
+The pass hands the renderer the frame and the target before it asks the context to draw the overlay
+(:meth:`DeviceOverlayRenderer.attach`).
 """
 from __future__ import annotations
 
@@ -21,7 +23,8 @@ from OpenGLContext.backends.common import pipelines
 from OpenGLContext.backends.common.renderpasses import begin_pass
 from OpenGLContext.render.device import (
     BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, Device, Pipeline, PrimitiveTopology,
-    Sampler, SamplerBinding, ShaderStages, SourceProgram, Texture, TextureBinding, TextureFormat, TextureUsage, VertexAttribute,
+    Sampler, SamplerBinding, ShaderStages, SourceProgram, Texture, TextureBinding, TextureFormat, TextureUsage,
+    VertexAttribute,
     VertexFormat, VertexLayout,
 )
 from OpenGLContext.render import slang
@@ -52,7 +55,9 @@ def overlay_program(device: Device) -> SourceProgram:
 
 
 class DeviceFont(ShaderTextRenderer):
-    """The shader font's atlas as a device texture, with the measurements and glyph coordinates of :class:`ShaderTextRenderer`."""
+    """The shader font's atlas as a device texture, with the measurements and glyph coordinates of
+    :class:`ShaderTextRenderer`.
+    """
 
     def __init__(self, device: Device, font_size: int = 16) -> None:
         super().__init__(font_size)
@@ -66,7 +71,8 @@ class DeviceFont(ShaderTextRenderer):
         image = Image.open(io.BytesIO(self._atlas_module.get_png_data())).convert('RGBA')
         texels = np.ascontiguousarray(np.array(image, dtype=np.uint8))
         self.picture = self.device.create_texture(
-            self._atlas_width, self._atlas_height, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST)
+            self._atlas_width, self._atlas_height, TextureFormat.RGBA8_UNORM,
+            TextureUsage.SAMPLED | TextureUsage.COPY_DST)
         self.picture.write(texels)
         return True
 
@@ -151,7 +157,8 @@ class DeviceOverlayRenderer(OverlayRenderer):
         self._groups = weakref.WeakKeyDictionary()
 
     def _uploadTexture(self, width: int, height: int, data: bytes) -> Any:  # type: ignore[override]  # the GL renderer's is a static method answering a name
-        texture = self.device.create_texture(width, height, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST)
+        texture = self.device.create_texture(width, height, TextureFormat.RGBA8_UNORM,
+                                             TextureUsage.SAMPLED | TextureUsage.COPY_DST)
         texture.write(np.frombuffer(data, dtype=np.uint8).reshape(height, width, 4))
         return texture
 
@@ -165,7 +172,8 @@ class DeviceOverlayRenderer(OverlayRenderer):
         if data is None:
             return
         count = len(data) // STRIDE
-        self._batches.append((self._offset, count, self._white if self._texture is None else self._texture, self._mode, self._scissor))
+        self._batches.append((self._offset, count, self._white if self._texture is None else self._texture, self._mode,
+                              self._scissor))
         self._chunks.append(data)
         self._offset += count
 
@@ -206,7 +214,8 @@ class DeviceOverlayRenderer(OverlayRenderer):
         key = (color_format, additive)
         found = self._pipelines.get(key)
         if found is None:
-            state = PipelineState(topology=PrimitiveTopology.TRIANGLE_LIST, blend=BLEND_ADDITIVE if additive else BLEND_ALPHA)
+            state = PipelineState(topology=PrimitiveTopology.TRIANGLE_LIST,
+                                  blend=BLEND_ADDITIVE if additive else BLEND_ALPHA)
             found = self._pipelines[key] = self.device.create_pipeline(pipelines.description(
                 state, program=overlay_program(self.device),
                 vertex_layouts=(VERTEX_LAYOUT,), bind_groups=(_GROUP,), color_format=color_format))
@@ -238,7 +247,9 @@ class DeviceOverlayRenderer(OverlayRenderer):
                     encoder.set_pipeline(pipeline)
                     current = pipeline
                 encoder.set_bind_group(0, self.group(pipeline, texture))
-                x, y, w, h = (0, 0, width, height) if scissor is None else (scissor.x, scissor.y, scissor.width, scissor.height)
+                x, y, w, h = (
+                    (0, 0, width, height) if scissor is None else (scissor.x, scissor.y, scissor.width, scissor.height)
+                )
                 x0, x1 = max(x, 0), min(x + w, width)
                 y0, y1 = max(y, 0), min(y + h, height)
                 if x1 <= x0 or y1 <= y0:

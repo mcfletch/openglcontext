@@ -1,16 +1,16 @@
 """A pass over every texel of a target: the building block of the screen-space and ray passes.
 
-A :class:`ScreenPass` is one fragment entry of a Slang module (:mod:`OpenGLContext.render.slang`) that reads a list of textures and a block
-of numbers and writes one or more textures of one size. Its module includes ``shaders/slang/_fullscreen.slang``, whose ``screen_vertex``
-covers the target with one triangle.
+A :class:`ScreenPass` is one fragment entry of a Slang module (:mod:`OpenGLContext.render.slang`) that reads a list of
+textures and a block of numbers and writes one or more textures of one size. Its module includes
+``shaders/slang/_fullscreen.slang``, whose ``screen_vertex`` covers the target with one triangle.
 
-A :class:`ComputeScreenPass` is the same with a compute entry, which writes the textures itself, a thread a texel in groups of
-:data:`GROUP_SIZE` by :data:`GROUP_SIZE` (``shaders/slang/_screen_compute.slang``).  The passes that trace rays are these: RADV keeps the
-traversal stack of a compute shader's ray query in the group's shared memory, which traces the same rays in less time than a
-fragment shader's.
+A :class:`ComputeScreenPass` is the same with a compute entry, which writes the textures itself, a thread a texel in
+groups of :data:`GROUP_SIZE` by :data:`GROUP_SIZE` (``shaders/slang/_screen_compute.slang``).  The passes that trace
+rays are these: RADV keeps the traversal stack of a compute shader's ray query in the group's shared memory, which
+traces the same rays in less time than a fragment shader's.
 
-The textures are read texel by texel (``Load``), so a colour input binds as an unfilterable float texture and a depth input as
-a depth texture; an input that is sampled binds as a filterable one beside the pass's sampler.
+The textures are read texel by texel (``Load``), so a colour input binds as an unfilterable float texture and a depth
+input as a depth texture; an input that is sampled binds as a filterable one beside the pass's sampler.
 """
 from __future__ import annotations
 
@@ -23,7 +23,8 @@ from OpenGLContext.backends.common import pipelines
 from OpenGLContext.backends.common.renderpasses import begin_pass
 from OpenGLContext.render import slang
 from OpenGLContext.render.device import (
-    BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, ComputePipelineDescription, Device, Frame, Pipeline,
+    BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, ComputePipelineDescription, Device,
+    Frame, Pipeline,
     Sampler, SamplerBinding, ShaderStages, Texture, TextureBinding, TextureFormat,
 )
 from OpenGLContext.render.state import PipelineState
@@ -35,7 +36,8 @@ COLOUR = BindingKind.TEXTURE_UNFILTERABLE
 DEPTH = BindingKind.DEPTH_TEXTURE
 SAMPLED = BindingKind.TEXTURE
 
-#: The texels across and down a thread group of a :class:`ComputeScreenPass` (``SCREEN_THREADS`` of ``_screen_compute.slang``).
+#: The texels across and down a thread group of a :class:`ComputeScreenPass` (``SCREEN_THREADS`` of
+#: ``_screen_compute.slang``).
 GROUP_SIZE = 8
 
 #: The bind groups a pass keeps for the textures it was last given.
@@ -50,11 +52,14 @@ def _NO_FRAME() -> None:
 
 
 class _Pass:
-    """What :class:`ScreenPass` and :class:`ComputeScreenPass` share: the uniform blocks taken in turn and the inputs' bind groups."""
+    """What :class:`ScreenPass` and :class:`ComputeScreenPass` share: the uniform blocks taken in turn and the inputs'
+    bind groups.
+    """
 
     _pipeline: Pipeline
 
-    def __init__(self, device: Device, inputs: Sequence[BindingKind], block_bytes: int, filter: Optional[str], stages: ShaderStages) -> None:
+    def __init__(self, device: Device, inputs: Sequence[BindingKind], block_bytes: int, filter: Optional[str],
+                 stages: ShaderStages) -> None:
         self._device = device
         self._input_layout = tuple(BindingLayout(index, kind, stages) for index, kind in enumerate(inputs))
         self._sampler: Optional[Sampler] = None
@@ -63,7 +68,8 @@ class _Pass:
             self._sampler = device.create_sampler(filter=filter, wrap='clamp')
         self._sampler_index = len(inputs)
         self._block_bytes = block_bytes
-        # A block is written into a buffer of a frame that has run, which takes no copy through a staging buffer: the runs take turns.
+        # A block is written into a buffer of a frame that has run, which takes no copy through a staging buffer: the
+        # runs take turns.
         self._buffers = [device.create_buffer(BufferUsage.UNIFORM, size=block_bytes) for _ in range(_BLOCKS)]
         self._turn = 0
         #: The frame the last run was recorded in: the runs of one frame write one block.
@@ -104,12 +110,13 @@ class _Pass:
 class ScreenPass(_Pass):
     """One full-screen draw: ``entry`` of the Slang module ``module`` over ``inputs`` into textures of ``formats``.
 
-    The uniform block is group 0, binding 0; the inputs are group 1 from binding 0 in the order given, and the sampler where one
-    is asked for follows them. ``further`` is the layout of a group 2 the caller binds (:meth:`group`), for what is not a
-    texture of this kind. The block is written when the pass is run, so a pass is run once a frame.
+    The uniform block is group 0, binding 0; the inputs are group 1 from binding 0 in the order given, and the sampler
+    where one is asked for follows them. ``further`` is the layout of a group 2 the caller binds (:meth:`group`), for
+    what is not a texture of this kind. The block is written when the pass is run, so a pass is run once a frame.
     """
 
-    def __init__(self, device: Device, module: str, entry: str, formats: Sequence[TextureFormat], inputs: Sequence[BindingKind],
+    def __init__(self, device: Device, module: str, entry: str, formats: Sequence[TextureFormat],
+                 inputs: Sequence[BindingKind],
                  block_bytes: int, filter: Optional[str] = None, further: Sequence[BindingLayout] = ()) -> None:
         super().__init__(device, inputs, block_bytes, filter, ShaderStages.FRAGMENT)
         self._pipeline = device.create_pipeline(pipelines.description(
@@ -123,7 +130,8 @@ class ScreenPass(_Pass):
 
     def run(self, frame: Frame, outputs: Sequence[Texture], block: bytes, inputs: Sequence[Texture],
             clear: Sequence[float] = (0.0, 0.0, 0.0, 1.0), further: Optional[BindGroup] = None) -> None:
-        """Record the draw into ``frame``: ``block`` is the uniform block, ``outputs`` are cleared to ``clear`` and then drawn over.
+        """Record the draw into ``frame``: ``block`` is the uniform block, ``outputs`` are cleared to ``clear`` and then
+        drawn over.
 
         A pass run again in one frame writes the block it wrote, so the draws of the frame read the last.
         """
@@ -139,7 +147,8 @@ class ScreenPass(_Pass):
 
 
 class ComputeScreenPass(_Pass):
-    """``entry`` of the Slang module ``module``, a compute shader, run once for each texel of the ``outputs`` textures it writes.
+    """``entry`` of the Slang module ``module``, a compute shader, run once for each texel of the ``outputs`` textures
+    it writes.
 
     The uniform block is group 0, binding 0 and the textures written are bindings 1 on of the same group, each of
     :attr:`~OpenGLContext.render.device.TextureUsage.STORAGE`; the inputs and ``further`` are groups 1 and 2, as
@@ -151,18 +160,22 @@ class ComputeScreenPass(_Pass):
                  block_bytes: int, filter: Optional[str] = None, further: Sequence[BindingLayout] = ()) -> None:
         super().__init__(device, inputs, block_bytes, filter, ShaderStages.COMPUTE)
         first = (BindingLayout(0, BindingKind.UNIFORM, ShaderStages.COMPUTE),
-                 *(BindingLayout(1 + number, BindingKind.STORAGE_TEXTURE, ShaderStages.COMPUTE) for number in range(outputs)))
+                 *(BindingLayout(1 + number, BindingKind.STORAGE_TEXTURE, ShaderStages.COMPUTE)
+                   for number in range(outputs)))
         compute = tuple(dataclasses.replace(slot, visibility=ShaderStages.COMPUTE) for slot in further)
         self._pipeline = device.create_compute_pipeline(ComputePipelineDescription(
-            slang.module_program(device, module, compute=entry), (first, self._input_layout, *((compute,) if compute else ()))))
+            slang.module_program(device, module, compute=entry),
+            (first, self._input_layout, *((compute,) if compute else ()))))
         self._targets: dict[tuple[Any, ...], BindGroup] = {}
 
     def run(self, frame: Frame, outputs: Sequence[Texture], block: bytes, inputs: Sequence[Texture],
             further: Optional[BindGroup] = None, threads: Optional[tuple[int, int]] = None) -> None:
-        """Record the dispatch into ``frame``: ``block`` is the uniform block, and ``outputs``, of one size, are written.
+        """Record the dispatch into ``frame``: ``block`` is the uniform block, and ``outputs``, of one size, are
+        written.
 
-        ``threads`` is the threads across and down, one a texel of the outputs where it is None; an entry that writes several texels
-        a thread is run with fewer.  A pass run again in one frame writes the block it wrote, so the dispatches of the frame read the last.
+        ``threads`` is the threads across and down, one a texel of the outputs where it is None; an entry that writes
+        several texels a thread is run with fewer.  A pass run again in one frame writes the block it wrote, so the
+        dispatches of the frame read the last.
         """
         turn = self._write_block(frame, block)
         key = (turn, *outputs)

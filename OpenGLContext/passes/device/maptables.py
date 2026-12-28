@@ -1,14 +1,16 @@
-"""The maps of the static store's draws held in one table, so that draws differing only in their textures are one multi-draw.
+"""The maps of the static store's draws held in one table, so that draws differing only in their textures are one
+multi-draw.
 
 A device that indexes a table of textures (:attr:`~OpenGLContext.render.device.Device.texture_table_size`) lets a lit
 shader read a map from ``map_table[place]``.  :class:`MapTable` gives each texture a place in the table and each set of
-six maps (a :class:`~OpenGLContext.passes.device.framedraws.Resources`) a row of the ``table_materials`` buffer holding the places of
-its maps.  A draw names its row in ``Object.scope.y`` (:func:`with_row`), and the shader of the ``TABLE`` variant of
-``pbr_lit.slang`` finds its textures from it.  A place or a row is held for as long as the resources that own it live.
+six maps (a :class:`~OpenGLContext.passes.device.framedraws.Resources`) a row of the ``table_materials`` buffer holding
+the places of its maps.  A draw names its row in ``Object.scope.y`` (:func:`with_row`), and the shader of the ``TABLE``
+variant of ``pbr_lit.slang`` finds its textures from it.  A place or a row is held for as long as the resources that own
+it live.
 
-The table's bind group is updated before a frame records its commands (:meth:`MapTable.sync`): the textures that arrived or
-left since the last frame are written into it, in place where no frame in flight reads the group and into a copy where one
-does.  The module names no graphics API.
+The table's bind group is updated before a frame records its commands (:meth:`MapTable.sync`): the textures that arrived
+or left since the last frame are written into it, in place where no frame in flight reads the group and into a copy
+where one does.  The module names no graphics API.
 """
 from __future__ import annotations
 
@@ -27,7 +29,8 @@ __all__ = ['CHANNELS', 'MAP_TABLE_SIZE', 'ROW_BYTES', 'TABLE_GROUP', 'MapTable',
 
 #: The textures one table holds: ``MAP_TABLE_SIZE`` of ``_lit_frame.slang``.
 MAP_TABLE_SIZE = 2048
-#: The maps of a material, which the six places of a row are the table's places of, in the order of ``Object.params.z``'s bits.
+#: The maps of a material, which the six places of a row are the table's places of, in the order of
+#: ``Object.params.z``'s bits.
 CHANNELS = 6
 #: A row of ``table_materials``: two ``uint4`` of places, the second's last two words unused.
 ROW_BYTES = 32
@@ -42,7 +45,9 @@ TABLE_GROUP = (
 
 
 def with_row(tail: bytes, row: int) -> bytes:
-    """``tail``, the material half of an object block, with the draw's row of the table in the place of the id a pick of lines writes."""
+    """``tail``, the material half of an object block, with the draw's row of the table in the place of the id a pick of
+    lines writes.
+    """
     found = np.frombuffer(tail, np.float32).copy()
     found[-3] = float(row)
     return found.tobytes()
@@ -72,7 +77,8 @@ class MapTable:
         self._free_rows = list(range(_FIRST_ROWS - 1, -1, -1))
         self._buffer: Optional[Buffer] = None
         self._group: Optional[BindGroup] = None
-        #: The places that hold something other than what the group was last made or updated with, and the rows not yet written.
+        #: The places that hold something other than what the group was last made or updated with, and the rows not yet
+        #: written.
         self._changed: dict[int, Texture] = {}
         self._written: Optional[tuple[int, int]] = None
 
@@ -93,7 +99,8 @@ class MapTable:
         row = self._owners.get(owner)
         if row is not None:
             return row
-        wanted = dict.fromkeys(texture for texture in textures if texture is not self.white and texture not in self._places)
+        wanted = dict.fromkeys(texture for texture in textures if texture is not self.white
+                               and texture not in self._places)
         if len(wanted) > len(self._free_places):
             return None
         for texture in wanted:
@@ -141,7 +148,9 @@ class MapTable:
         self._buffer = self._group = None
 
     def sync(self) -> None:
-        """Write the rows made and the places changed since the last call; before a frame records a command that binds the table."""
+        """Write the rows made and the places changed since the last call; before a frame records a command that binds
+        the table.
+        """
         if self._buffer is None:
             self._buffer = self.device.create_buffer(BufferUsage.STORAGE, size=len(self._rows))
             self._buffer.write(bytes(self._rows))
@@ -157,7 +166,9 @@ class MapTable:
             self._group = self.device.update_texture_table(self._group, 0, changed)
 
     def group(self, pipeline: Pipeline, index: int) -> BindGroup:
-        """The bind group of the table for a pipeline of the ``TABLE`` variant whose table is its group ``index``, made at the first ask."""
+        """The bind group of the table for a pipeline of the ``TABLE`` variant whose table is its group ``index``, made
+        at the first ask.
+        """
         if self._group is None:
             if self._buffer is None:
                 self.sync()

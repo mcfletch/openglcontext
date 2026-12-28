@@ -121,8 +121,7 @@ class DeviceScreen:
         of the glass alone.
 
         The glass is drawn again at the depth it wrote, so what each pane shows of the environment is replaced by what
-        its
-        reflected ray meets, as an opaque surface's is.
+        its reflected ray meets, as an opaque surface's is.
         """
         size = (depth.width, depth.height)
         if self.glass_gbuffer is None or self.glass_gbuffer.size != size:
@@ -246,8 +245,8 @@ class DeviceScreen:
         ``depth`` as the colour passes left it.
 
         The textures are those of ``depth``'s size, made again where it changed. A pixel no draw writes stays zero,
-        which is surface class 0.
-        Where the frame was ``prepassed`` its meshes are there already, and the layer nodes' surfaces are added to them.
+        which is surface class 0. Where the frame was ``prepassed`` its meshes are there already, and the layer nodes'
+        surfaces are added to them.
         """
         gbuffer = self.gbuffer_for(device, (depth.width, depth.height))
         gbuffer.written += 1
@@ -270,8 +269,7 @@ class DeviceScreen:
         colour, or None where none is on.
 
         The projection is the one the frame was drawn with, the jitter of a frame resolved over time included. A
-        correction reads the G-buffer
-        and the depth the colour passes left.
+        correction reads the G-buffer and the depth the colour passes left.
         """
         number = self.screen_frames
         self.screen_frames += 1
@@ -422,8 +420,7 @@ class DeviceScreen:
         is the frame's shadow mask.
 
         ``surface`` is the G-buffer's surface attachment of a frame with screen-space passes, which the sheet marks
-        surface class 0 where it covers the bed,
-        and ``options`` what the definition asks of the reflection rays
+        surface class 0 where it covers the bed, and ``options`` what the definition asks of the reflection rays
         (:func:`~OpenGLContext.passes.device.tracedwater.options_of`).
         """
         if not plan.water_draws:
@@ -455,10 +452,9 @@ class DeviceScreen:
         passes of the next that read it.
 
         A frame with a medium keeps ``unfogged``, the lit colour the medium was applied to, in the place of ``shown``:
-        what the reflections and the bounce
-        light read from the frame before is then fogged once, by the distance of the pixel they are drawn at.  It is the
-        frame as it was drawn, at the
-        render size and with the jitter of the temporal resolve, which its camera has.
+        what the reflections and the bounce light read from the frame before is then fogged once, by the distance of the
+        pixel they are drawn at.  It is the frame as it was drawn, at the render size and with the jitter of the
+        temporal resolve, which its camera has.
         """
         if self.water is not None and plan.water_draws and shown is not None:
             self.water.remember(frame, shown, np.asarray(plan.model_view,

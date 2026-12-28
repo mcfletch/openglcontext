@@ -43,5 +43,6 @@ class FrameState:
         self.display: Any = None
         #: The fog the frame's layers are drawn in, by the layer drawn, once asked for.
         self.fogs: dict[Any, Any] = {}
-        #: What stages asked of the pass worked out once for the frame, by what they asked (:meth:`FlatPass.frameAnswer`).
+        #: What stages asked of the pass worked out once for the frame, by what they asked
+        #: (:meth:`FlatPass.frameAnswer`).
         self.answers: dict[Any, Any] = {}

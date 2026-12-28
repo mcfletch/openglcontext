@@ -196,7 +196,9 @@ def bind_scene_viewpoint(context: Any) -> None:
 
 
 def _cut(platform: Any) -> None:
-    """Tell the camera it was put at a viewpoint rather than moved there (:meth:`~OpenGLContext.move.viewplatform.ViewPlatform.cut`)."""
+    """Tell the camera it was put at a viewpoint rather than moved there
+    (:meth:`~OpenGLContext.move.viewplatform.ViewPlatform.cut`).
+    """
     cut = getattr(platform, 'cut', None)
     if cut is not None:
         cut()

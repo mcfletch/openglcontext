@@ -86,7 +86,8 @@ class DeviceBackground:
                 draws.append(panorama)
         if not draws and not hasattr(node, 'buildSphere') and not hasattr(node, 'hasImages') \
                 and not hasattr(node, '_equirect'):
-            self.state.note('background:%s' % type(node).__name__, '%s is not drawn on a render device' % type(node).__name__)
+            self.state.note('background:%s' % type(node).__name__,
+                            '%s is not drawn on a render device' % type(node).__name__)
         return draws
 
     @staticmethod

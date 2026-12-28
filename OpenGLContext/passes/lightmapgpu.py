@@ -78,7 +78,8 @@ _IDENTITY_ROWS = np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]], dtype=np.float32)
 
 
 def layer_stage_available() -> Optional[str]:
-    """Which stage writes a face's layer on this driver: ``'vertex'``, ``'geometry'``, or None where a layered draw is not possible.
+    """Which stage writes a face's layer on this driver: ``'vertex'``, ``'geometry'``, or None where a layered draw is
+    not possible.
 
     A context must be current.
     """
@@ -122,8 +123,8 @@ class CaptureDraw:
 class CaptureScene:
     """The shapes of a scene gathered into one vertex array and one index array, in the world.
 
-    ``vertices`` is ``(N, 14)`` float32: position, normal, ``TEXCOORD_0``, ``TEXCOORD_1`` and colour.
-    ``indices`` are ``uint32`` into ``vertices``. :attr:`draws` holds a :class:`CaptureDraw` for each shape that is drawn.
+    ``vertices`` is ``(N, 14)`` float32: position, normal, ``TEXCOORD_0``, ``TEXCOORD_1`` and colour. ``indices`` are
+    ``uint32`` into ``vertices``. :attr:`draws` holds a :class:`CaptureDraw` for each shape that is drawn.
     """
 
     def __init__(self, vertices: np.ndarray, indices: np.ndarray, draws_: list[CaptureDraw]) -> None:
@@ -133,9 +134,11 @@ class CaptureScene:
 
     @classmethod
     def gather(cls, shapes: Sequence[tuple[Any, np.ndarray, Any]]) -> CaptureScene:
-        """The scene of ``shapes``, each ``(shape, matrix, geometry)``: ``matrix`` places the shape in the world (row-vector, 4x4), ``geometry`` is the node whose arrays are drawn.
+        """The scene of ``shapes``, each ``(shape, matrix, geometry)``: ``matrix`` places the shape in the world
+        (row-vector, 4x4), ``geometry`` is the node whose arrays are drawn.
 
-        A shape whose material blends, or whose geometry draws no triangles, is left out: a capture draws opaque surfaces.
+        A shape whose material blends, or whose geometry draws no triangles, is left out: a capture draws opaque
+        surfaces.
         """
         from OpenGLContext.scenegraph.meshdata import geometry_arrays
         vertices: list[np.ndarray] = []
@@ -191,7 +194,9 @@ def _vertex_colors(arrays: Any, count: int) -> Optional[np.ndarray]:
 
 
 def _world_vertices(arrays: Any, matrix: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """``(vertices, corners)`` of ``arrays`` placed by ``matrix``; the corners wound to face as they do after a reflection."""
+    """``(vertices, corners)`` of ``arrays`` placed by ``matrix``; the corners wound to face as they do after a
+    reflection.
+    """
     positions = arrays.attributes['POSITION'].astype(np.float64) @ matrix[:3, :3] + matrix[3, :3]
     normals = arrays.attributes['NORMAL'].astype(np.float64) @ np.linalg.inv(matrix[:3, :3]).T
     normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-12)
@@ -266,7 +271,8 @@ def _draw_for(shape: Any, geometry: Any) -> Optional[CaptureDraw]:
 
 
 def _texture_name(holder: Any, mode: Any) -> int:
-    """The GL name of the texture ``holder`` draws with in ``mode``, uploading it if it is not yet; 0 while it has none."""
+    """The GL name of the texture ``holder`` draws with in ``mode``, uploading it if it is not yet; 0 while it has none.
+    """
     if holder is None or not hasattr(holder, 'cached'):
         return 0
     found = holder.cached(mode)
@@ -280,7 +286,9 @@ def _has_colors(geometry: Any) -> bool:
 
 
 def view_matrices(centres: np.ndarray, near: float, far: float) -> np.ndarray:
-    """``(N * 6, 4, 4)`` float32 view-projections, the faces of each cube in :mod:`~OpenGLContext.passes.mirrorprobe`'s order, as the engine multiplies row vectors."""
+    """``(N * 6, 4, 4)`` float32 view-projections, the faces of each cube in :mod:`~OpenGLContext.passes.mirrorprobe`'s
+    order, as the engine multiplies row vectors.
+    """
     projection = shadowmath.cube_projection(near, far)
     out = np.empty((len(centres) * 6, 4, 4), dtype=np.float32)
     for cube, centre in enumerate(centres):
@@ -290,7 +298,9 @@ def view_matrices(centres: np.ndarray, near: float, far: float) -> np.ndarray:
 
 
 def tiles(image: np.ndarray, size: int, columns: int, count: int) -> np.ndarray:
-    """The first ``count`` tiles of ``image``, ``size`` texels square and ``columns`` to a row, as ``(count, size, size, C)``."""
+    """The first ``count`` tiles of ``image``, ``size`` texels square and ``columns`` to a row, as ``(count, size, size,
+    C)``.
+    """
     rows = math.ceil(count / columns)
     cut = image[:rows * size, :columns * size]
     channels = cut.shape[-1]
@@ -302,7 +312,8 @@ class GpuCubeCapture:
     """The draw that captures radiance cubes of a :class:`CaptureScene`, and the GL objects it keeps.
 
     Made with a current context; :meth:`close` frees what it made, and the capture is also a context manager.
-    ``layer_stage`` forces the stage that writes a face's layer (``'vertex'`` or ``'geometry'``); by default the driver's best.
+    ``layer_stage`` forces the stage that writes a face's layer (``'vertex'`` or ``'geometry'``); by default the
+    driver's best.
     """
 
     def __init__(self, scene: CaptureScene, layer_stage: Optional[str] = None) -> None:
@@ -361,7 +372,9 @@ class GpuCubeCapture:
             label='lightmap radiance capture tiles')
         uniforms.set_sampler_units(int(self._pack), {'faces': _FACES_UNIT})
         self._vao = resources.create_vertex_array()
-        self._vertex_buffer = resources.create_buffer(BufferUsage.VERTEX, data=np.ascontiguousarray(self.scene.vertices))
+        self._vertex_buffer = resources.create_buffer(
+            BufferUsage.VERTEX, data=np.ascontiguousarray(self.scene.vertices)
+        )
         self._index_buffer = resources.create_buffer(BufferUsage.INDEX, data=np.ascontiguousarray(self.scene.indices))
         self._vao.bind()
         for location, fmt, offset in ((0, VertexFormat.FLOAT32X3, 0), (1, VertexFormat.FLOAT32X3, 12),
@@ -385,10 +398,12 @@ class GpuCubeCapture:
             return
         self._release_faces()
         usage = TextureUsage.SAMPLED | TextureUsage.RENDER
-        self._faces = resources.create_texture(TextureDescription(size, size, TextureFormat.RGBA16_FLOAT, usage, layers=layers))
+        self._faces = resources.create_texture(TextureDescription(size, size, TextureFormat.RGBA16_FLOAT, usage,
+                                                                  layers=layers))
         self._faces.set_sampling(SamplerDescription(FilterMode.NEAREST, FilterMode.NEAREST, MipmapMode.NONE,
                                                     WrapMode.CLAMP_TO_EDGE, WrapMode.CLAMP_TO_EDGE))
-        self._depth = resources.create_texture(TextureDescription(size, size, TextureFormat.DEPTH24, TextureUsage.RENDER, layers=layers))
+        self._depth = resources.create_texture(TextureDescription(size, size, TextureFormat.DEPTH24,
+                                                                  TextureUsage.RENDER, layers=layers))
         self._target = targets.create_target([TextureTarget(self._faces, 0, ALL_LAYERS)],
                                              TextureTarget(self._depth, 0, ALL_LAYERS), 'lightmap radiance capture')
         self._shape = (size, layers)
@@ -399,7 +414,8 @@ class GpuCubeCapture:
         self._release_atlas()
         self._atlas = resources.create_texture(TextureDescription(
             width, height, TextureFormat.RGBA16_FLOAT, TextureUsage.SAMPLED | TextureUsage.RENDER))
-        self._atlas_target = targets.create_target([TextureTarget(self._atlas)], None, 'lightmap radiance capture tiles')
+        self._atlas_target = targets.create_target([TextureTarget(self._atlas)], None,
+                                                   'lightmap radiance capture tiles')
         self._atlas_size = (width, height)
 
     # -- uniforms
@@ -455,12 +471,13 @@ class GpuCubeCapture:
     def capture(self, centres: Any, size: int, lightmaps: Sequence[Optional[Lightmap]], *, mode: Any,
                 sky: Optional[np.ndarray] = None, near: float = 0.05, far: Optional[float] = None,
                 progress: Any = None) -> np.ndarray:
-        """The scene seen from each of ``centres``: ``(N, 6, size, size, 3)`` linear radiance, in :mod:`~OpenGLContext.passes.mirrorprobe`'s face order.
+        """The scene seen from each of ``centres``: ``(N, 6, size, size, 3)`` linear radiance, in
+        :mod:`~OpenGLContext.passes.mirrorprobe`'s face order.
 
-        ``lightmaps`` holds the lightmap each of :attr:`CaptureScene.draws` is lit by, None for a shape that sends back only what it emits.
-        ``mode`` is the render pass the shapes' textures are cached for. A face texel no surface covers is the matching texel of ``sky``,
-        ``(6, size, size, 3)``, or black without one. ``far`` is the farthest a surface is seen, the scene's diagonal by default.
-        ``progress(done, total)`` is called after each draw.
+        ``lightmaps`` holds the lightmap each of :attr:`CaptureScene.draws` is lit by, None for a shape that sends back
+        only what it emits. ``mode`` is the render pass the shapes' textures are cached for. A face texel no surface
+        covers is the matching texel of ``sky``, ``(6, size, size, 3)``, or black without one. ``far`` is the farthest a
+        surface is seen, the scene's diagonal by default. ``progress(done, total)`` is called after each draw.
         """
         centres = np.asarray(centres, dtype=np.float64).reshape(-1, 3)
         if len(lightmaps) != len(self.scene.draws):
@@ -503,7 +520,8 @@ class GpuCubeCapture:
             self._vao.bind()
             programs.use_program(int(self._program))
             resources.bind_texture(TextureKind.TEXEL_BUFFER, self._views_texture.id, _VIEWS_UNIT)
-            with self._target.begin([ColorOps(clear=(0.0, 0.0, 0.0, 0.0))], DepthOps(clear=1.0), viewport=(0, 0, size, size)):
+            with self._target.begin([ColorOps(clear=(0.0, 0.0, 0.0, 0.0))], DepthOps(clear=1.0),
+                                    viewport=(0, 0, size, size)):
                 for draw, lightmap in zip(self.scene.draws, lightmaps):
                     self._bind_draw(self._program, draw, lightmap, mode)
                     pipeline.apply(base if draw.solid else base.but(cull=CullMode.NONE))
@@ -514,7 +532,8 @@ class GpuCubeCapture:
             self._set(self._pack, 'columns', 'int', columns)
             self._set(self._pack, 'layers', 'int', layers)
             pipeline.apply(before.but(depth=None, blend=None, cull=CullMode.NONE))
-            with self._atlas_target.begin([ColorOps(load=LoadOp.DONT_CARE)], viewport=(0, 0, columns * size, rows * size)):
+            with self._atlas_target.begin([ColorOps(load=LoadOp.DONT_CARE)],
+                                          viewport=(0, 0, columns * size, rows * size)):
                 self._faces.bind(_FACES_UNIT)
                 draws.draw_arrays(PrimitiveTopology.TRIANGLE_LIST, 3)
             image = np.asarray(self._atlas.read(0, floats=True), dtype=np.float32)

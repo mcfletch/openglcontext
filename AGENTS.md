@@ -892,7 +892,7 @@ backlog package-wide.
 ### Lint: ruff-clean
 
 New code passes `ruff check` with no warnings under the project config
-(`E`/`W`/`F`/`B`).
+(`E`/`W`/`F`/`B`). In `OpenGLContext/passes/` a line is at most 120 characters (E501).
 
 ```bash
 /workspaces/OpenGL-dev/.venv/bin/python -m ruff check OpenGLContext/<path>/

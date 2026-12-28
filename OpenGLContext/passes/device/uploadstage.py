@@ -61,8 +61,8 @@ class DeviceUploads:
         self.shadow_off_slot = 0
         self.state_buffer: Optional[Buffer] = None
         self.zone_buffer: Optional[Buffer] = None
-        #: The lights of the frame and the tile lists of its views (:mod:`~OpenGLContext.passes.device.lightbuffers`), made
-        #: with the first frame.
+        #: The lights of the frame and the tile lists of its views (:mod:`~OpenGLContext.passes.device.lightbuffers`),
+        #: made with the first frame.
         self.light_store: Optional[lightbuffers.LightStore] = None
         self.mirror_buffer: Optional[Buffer] = None
 
@@ -93,8 +93,7 @@ class DeviceUploads:
 
     def bin_lights_behind(self, device: Device, frame: Frame, plan: 'Planned', depth: Texture) -> None:
         """Record the passes that make the tile lists of ``plan``, a view whose opaque ``depth`` its prepass has drawn:
-        a light wholly behind a
-        tile's farthest surface is left out of the tile's list."""
+        a light wholly behind a tile's farthest surface is left out of the tile's list."""
         self.bin_views(device, frame, [plan], depth)
 
     def bin_views(self, device: Device, frame: Frame, plans: list['Planned'], depth: Optional[Texture] = None) -> None:

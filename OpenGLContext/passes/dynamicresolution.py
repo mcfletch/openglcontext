@@ -8,9 +8,10 @@ two late (:class:`~OpenGLContext.passes.gputimer.GpuTimer`), say the scale is wr
   the reading predicts fits (at least one step, and as many as the overshoot needs);
 * it goes up one step after ``raise_after`` readings in a row at which the next step is predicted to
   take under ``headroom`` of the target;
-* a climb that is taken back within :data:`SURVIVE` times ``raise_after`` readings doubles the readings the next climb waits for, up to
-  :data:`MOST_PATIENCE` times as long, and a climb that lasts longer ends the waiting; a scene on which a step costs more than the prediction says
-  is climbed into less and less often, where each climb would be a resolution change, a temporal history dropped and a frame to build the new targets;
+* a climb that is taken back within :data:`SURVIVE` times ``raise_after`` readings doubles the readings the next climb
+  waits for, up to :data:`MOST_PATIENCE` times as long, and a climb that lasts longer ends the waiting; a scene on which
+  a step costs more than the prediction says is climbed into less and less often, where each climb would be a resolution
+  change, a temporal history dropped and a frame to build the new targets;
 * a reading is left out when it was taken at a scale other than the current one, which is every
   reading that arrives between a step and the first frame drawn at the new scale.
 

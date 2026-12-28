@@ -53,7 +53,9 @@ def current_pass() -> Optional[Any]:
 
 
 def require_gl(context: Any) -> None:
-    """``RuntimeError`` where ``context`` has no GL context, naming what to set; for the bakes, which draw with the OpenGL flat pass."""
+    """``RuntimeError`` where ``context`` has no GL context, naming what to set; for the bakes, which draw with the
+    OpenGL flat pass.
+    """
     backend = getattr(context, 'backend', None)
     if backend is not None and not backend.drives_current_context:
         raise RuntimeError(

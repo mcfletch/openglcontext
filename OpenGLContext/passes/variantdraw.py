@@ -105,7 +105,9 @@ class VariantSelection:
         return self._variant_for(needs)
 
     def order_key(self) -> tuple[Any, ...]:
-        """A value that is the same while the same shapes are given the same variants: what an order of shapes by program was made under"""
+        """A value that is the same while the same shapes are given the same variants: what an order of shapes by
+        program was made under
+        """
         return (self._frame, getattr(self.shader, 'variants_version', 0))
 
     def needs_seen(self) -> frozenset[frozenset[str]]:
@@ -241,7 +243,9 @@ class CutoutDepthSelection(VariantSelection):
 
     @classmethod
     def for_depth(cls, owner: Any, shader: Any) -> Optional[CutoutDepthSelection]:
-        """The selection for the depth pass of ``owner``'s masked surfaces, or None where the lit program is one for all of them"""
+        """The selection for the depth pass of ``owner``'s masked surfaces, or None where the lit program is one for all
+        of them
+        """
         if (not getattr(shader, 'automatic', False) or not hasattr(shader, 'variant_for') or shader.program_set
                 or shader.variant is None):
             return None

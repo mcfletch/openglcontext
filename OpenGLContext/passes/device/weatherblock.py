@@ -1,14 +1,15 @@
 """The weather of a frame on WebGPU and Vulkan: what the lit shader reads of it, with no device.
 
-A scene's :class:`~OpenGLContext.scenegraph.weather.Weather` is found among the layer nodes of the walk and, where the context's
-``weather`` option is on, becomes the two vectors at the end of the shader's ``Frame`` block (``weather`` in ``_frame.slang``):
+A scene's :class:`~OpenGLContext.scenegraph.weather.Weather` is found among the layer nodes of the walk and, where the
+context's ``weather`` option is on, becomes the two vectors at the end of the shader's ``Frame`` block (``weather`` in
+``_frame.slang``):
 
 * ``(wetness, puddles, rain, clock)``, the clock in seconds wrapped to :data:`CLOCK_WRAP`;
-* ``(puddle frequency, wind x, wind z, 1)``, the frequency being the reciprocal of the puddles' spacing in metres, and the 1 saying
-  that the frame has weather.
+* ``(puddle frequency, wind x, wind z, 1)``, the frequency being the reciprocal of the puddles' spacing in metres, and
+  the 1 saying that the frame has weather.
 
-A frame without weather has zeros there.  ``shaders/slang/_weather.slang`` turns the vectors and a surface into the wet surface;
-``rt_reflect.slang`` shades the surfaces a traced ray meets with the same function.  The rain is drawn by
+A frame without weather has zeros there.  ``shaders/slang/_weather.slang`` turns the vectors and a surface into the wet
+surface; ``rt_reflect.slang`` shades the surfaces a traced ray meets with the same function.  The rain is drawn by
 :mod:`~OpenGLContext.passes.device.raindrawer`.
 
 See ``docs/weather.rst``.
@@ -28,19 +29,23 @@ __all__ = ['CLOCK_WRAP', 'WEATHER_BYTES', 'enabled', 'frame_block', 'weather_of'
 #: The bytes of the weather at the end of the ``Frame`` block: two ``float4``.
 WEATHER_BYTES = 32
 
-#: The seconds the weather's clock wraps at.  A single-precision clock past this loses the fraction of a second that moves a ring or a drop smoothly.
+#: The seconds the weather's clock wraps at.  A single-precision clock past this loses the fraction of a second that
+#: moves a ring or a drop smoothly.
 CLOCK_WRAP = 1024.0
 
 _NO_WEATHER = bytes(WEATHER_BYTES)
 
 
 def enabled(context: Any) -> bool:
-    """Whether ``context``'s ``weather`` option is on: its definition's field, whose default is ``OPENGLCONTEXT_WEATHER``."""
+    """Whether ``context``'s ``weather`` option is on: its definition's field, whose default is
+    ``OPENGLCONTEXT_WEATHER``.
+    """
     return renderoptions.option_flag(context, 'weather')
 
 
 def weather_of(layers: Iterable[tuple[Any, Any]]) -> Optional[weathernodes.Weather]:
-    """The weather that applies among the walk's layer nodes ``(node, path)``: the first enabled ``Weather``, or None."""
+    """The weather that applies among the walk's layer nodes ``(node, path)``: the first enabled ``Weather``, or None.
+    """
     return weathernodes.bound_weather(node for node, _path in layers if isinstance(node, weathernodes.Weather))
 
 

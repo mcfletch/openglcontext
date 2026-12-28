@@ -63,7 +63,8 @@ __all__ = [
     'MAX_CHART_ANGLE', 'BakeLight', 'Layout', 'Texels', 'ambient_cube', 'ambient_cube_weights',
     'cube_directions', 'cube_irradiance', 'cube_solid_angles', 'dilate', 'direct_irradiance',
     'buried_points', 'directional_blocked', 'drop_samples', 'fit_directional', 'generate_layout', 'interpolate_samples',
-    'pack_rectangles', 'point_blocked', 'rim_texels', 'sample_lattice', 'segment_blocked', 'texel_samples', 'uv_islands',
+    'pack_rectangles', 'point_blocked', 'rim_texels', 'sample_lattice', 'segment_blocked', 'texel_samples',
+    'uv_islands',
 ]
 
 #: The angle, in radians, a triangle's normal may differ from its chart's first triangle's.
@@ -118,7 +119,8 @@ def _face_normals(positions: np.ndarray, triangles: np.ndarray) -> tuple[np.ndar
 
 def _charts(positions: np.ndarray, triangles: np.ndarray, welded: np.ndarray,
             max_angle: float) -> np.ndarray:
-    """The chart of each triangle: a flood across shared edges from the first triangle left, within ``max_angle`` of it."""
+    """The chart of each triangle: a flood across shared edges from the first triangle left, within ``max_angle`` of it.
+    """
     count = len(triangles)
     normals, _ = _face_normals(positions, triangles)
     edges: dict[tuple[int, int], list[int]] = {}
@@ -162,7 +164,8 @@ def _charts(positions: np.ndarray, triangles: np.ndarray, welded: np.ndarray,
 
 
 def uv_islands(triangles: np.ndarray) -> np.ndarray:
-    """The island of each triangle of a mesh that carries its own texture coordinates: triangles that share a vertex are in one.
+    """The island of each triangle of a mesh that carries its own texture coordinates: triangles that share a vertex are
+    in one.
 
     A mesh whose coordinates have seams has a vertex for each side of one, so its islands are the
     pieces its coordinates lay out apart.
@@ -210,7 +213,8 @@ def _flat(points: np.ndarray, normal: np.ndarray) -> np.ndarray:
 
 
 def pack_rectangles(sizes: np.ndarray, side: int) -> Optional[np.ndarray]:
-    """Offsets ``(x, y)`` that put rectangles of ``sizes`` (``(N, 2)`` texels, width then height) in a ``side`` square without overlap, or None.
+    """Offsets ``(x, y)`` that put rectangles of ``sizes`` (``(N, 2)`` texels, width then height) in a ``side`` square
+    without overlap, or None.
 
     Shelf packing: the rectangles tallest first, each placed at the left end of the lowest shelf
     it fits and a new shelf above the last where none does.
@@ -380,7 +384,8 @@ def texel_samples(uv: np.ndarray, triangles: np.ndarray, positions: np.ndarray,
 
 
 def dilate(image: np.ndarray, mask: np.ndarray, iterations: int = 4) -> tuple[np.ndarray, np.ndarray]:
-    """``image`` ``(H, W, C)`` with the texels outside ``mask`` filled from the covered ones beside them, and the mask grown to match.
+    """``image`` ``(H, W, C)`` with the texels outside ``mask`` filled from the covered ones beside them, and the mask
+    grown to match.
 
     Each of ``iterations`` fills the texels with a covered neighbour (the four sides and the corners)
     with the mean of those.
@@ -440,7 +445,8 @@ class BakeLight:
 
 def _hits(origin: np.ndarray, extent: np.ndarray, v0: np.ndarray, edge1: np.ndarray,
           edge2: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """``(N, T)`` booleans and distances: segment ``n``, from ``origin[n]`` along ``extent[n]``, crosses triangle ``t``, at the share ``t`` of its length.
+    """``(N, T)`` booleans and distances: segment ``n``, from ``origin[n]`` along ``extent[n]``, crosses triangle ``t``,
+    at the share ``t`` of its length.
 
     ``origin`` and ``extent`` are ``(N, 3)``; ``v0``, ``edge1`` and ``edge2`` are ``(T, 3)`` and each
     triangle is solid from both sides. A crossing within a millionth of a segment's length of its far
@@ -462,7 +468,9 @@ def _hits(origin: np.ndarray, extent: np.ndarray, v0: np.ndarray, edge1: np.ndar
 
 def _crossings(origin: np.ndarray, extent: np.ndarray, v0: np.ndarray, edge1: np.ndarray,
                edge2: np.ndarray) -> np.ndarray:
-    """``(N, T)`` booleans: segment ``n``, from ``origin[n]`` along ``extent[n]``, crosses triangle ``t`` (see :func:`_hits`)."""
+    """``(N, T)`` booleans: segment ``n``, from ``origin[n]`` along ``extent[n]``, crosses triangle ``t`` (see
+    :func:`_hits`).
+    """
     return _hits(origin, extent, v0, edge1, edge2)[0]
 
 
@@ -470,9 +478,9 @@ def segment_blocked(origins: np.ndarray, targets: np.ndarray, triangles: np.ndar
                     chunk: int = 1 << 20) -> np.ndarray:
     """Which of the segments ``origins[i]`` to ``targets[i]`` a triangle crosses, as ``(N,)`` booleans.
 
-    ``triangles`` is ``(T, 3, 3)`` and each is solid from both sides. A crossing within a millionth
-    of a segment's length of its far end, or a billionth of its start, does not count. Every segment is tested against every
-    triangle, in blocks of about ``chunk`` pairs.
+    ``triangles`` is ``(T, 3, 3)`` and each is solid from both sides. A crossing within a millionth of a segment's
+    length of its far end, or a billionth of its start, does not count. Every segment is tested against every triangle,
+    in blocks of about ``chunk`` pairs.
     """
     origins = np.asarray(origins, dtype=np.float64).reshape(-1, 3)
     targets = np.asarray(targets, dtype=np.float64).reshape(-1, 3)
@@ -585,9 +593,11 @@ def directional_blocked(origins: np.ndarray, toward: np.ndarray, triangles: np.n
 
 def _meets_back_face(origins: np.ndarray, extents: np.ndarray, triangles: np.ndarray, facing: np.ndarray,
                      chunk: int) -> Callable[[np.ndarray, np.ndarray], np.ndarray]:
-    """The ``test`` of :func:`_binned_blocked` for whether the first triangle segment ``origins[i]`` along ``extents[i]`` crosses is seen from behind.
+    """The ``test`` of :func:`_binned_blocked` for whether the first triangle segment ``origins[i]`` along
+    ``extents[i]`` crosses is seen from behind.
 
-    ``facing[t]`` is the side of triangle ``t`` that is its front, a unit vector; a segment going along it meets the back.
+    ``facing[t]`` is the side of triangle ``t`` that is its front, a unit vector; a segment going along it meets the
+    back.
     """
     v0 = triangles[:, 0]
     edge1 = triangles[:, 1] - v0
@@ -607,13 +617,15 @@ def _meets_back_face(origins: np.ndarray, extents: np.ndarray, triangles: np.nda
     return test
 
 
-#: The unit a ray direction is rounded to in :func:`buried_points`, so that rays share a grid of triangles: about 5 degrees.
+#: The unit a ray direction is rounded to in :func:`buried_points`, so that rays share a grid of triangles: about 5
+#: degrees.
 DIRECTION_STEP = 0.09
 
 
 def buried_points(points: np.ndarray, normals: np.ndarray, triangles: np.ndarray, facing: np.ndarray,
                   reach: float, bias: float = 1e-3, chunk: int = 1 << 18) -> np.ndarray:
-    """Which of ``points``, each facing along its ``normals``, lie inside a solid: the first triangle a ray from just in front of the point meets is seen from behind.
+    """Which of ``points``, each facing along its ``normals``, lie inside a solid: the first triangle a ray from just in
+    front of the point meets is seen from behind.
 
     ``triangles`` is ``(T, 3, 3)`` and ``facing`` ``(T, 3)`` the unit direction each one's front looks along, which is
     the way its lighting is computed and not necessarily its winding. A ray runs ``reach`` from ``bias`` in front of
@@ -778,7 +790,9 @@ def cube_directions(size: int) -> np.ndarray:
 
 
 def cube_solid_angles(size: int) -> np.ndarray:
-    """The solid angle of each texel of a cube ``size`` texels a face, in steradians: ``(6, size, size)``; they sum to 4 pi."""
+    """The solid angle of each texel of a cube ``size`` texels a face, in steradians: ``(6, size, size)``; they sum to 4
+    pi.
+    """
     s = ((np.arange(size) + 0.5) / size) * 2.0 - 1.0
     columns, rows = np.meshgrid(s, s)
     one = (2.0 / size) ** 2 / (1.0 + columns ** 2 + rows ** 2) ** 1.5
@@ -798,7 +812,9 @@ def ambient_cube_weights(size: int) -> np.ndarray:
 
 
 def ambient_cube(faces: np.ndarray, weights: Optional[np.ndarray] = None) -> np.ndarray:
-    """The ambient cube of a radiance cube ``faces`` ``(6, S, S, 3)``: ``(6, 3)`` irradiance facing +X, -X, +Y, -Y, +Z, -Z."""
+    """The ambient cube of a radiance cube ``faces`` ``(6, S, S, 3)``: ``(6, 3)`` irradiance facing +X, -X, +Y, -Y, +Z,
+    -Z.
+    """
     faces = np.asarray(faces, dtype=np.float64)
     if weights is None:
         weights = ambient_cube_weights(faces.shape[1])
@@ -821,7 +837,9 @@ def cube_irradiance(cube: np.ndarray, normal: np.ndarray) -> np.ndarray:
 
 
 def cube_vector(cube: np.ndarray) -> np.ndarray:
-    """The irradiance vector of ambient cubes ``(..., 6, 3)``: ``(..., 3 colours, 3 axes)``, each the difference of opposite faces."""
+    """The irradiance vector of ambient cubes ``(..., 6, 3)``: ``(..., 3 colours, 3 axes)``, each the difference of
+    opposite faces.
+    """
     c = np.asarray(cube, dtype=np.float64)
     return np.stack([c[..., 0, :] - c[..., 1, :], c[..., 2, :] - c[..., 3, :], c[..., 4, :] - c[..., 5, :]], axis=-1)
 
@@ -829,7 +847,8 @@ def cube_vector(cube: np.ndarray) -> np.ndarray:
 # --- samples ------------------------------------------------------------------------------
 
 def sample_lattice(texels: Texels, chart: np.ndarray, step: int) -> np.ndarray:
-    """The indices into ``texels`` of the samples a bake captures at: every ``step``-th texel of each chart's rectangle, and at least one a chart.
+    """The indices into ``texels`` of the samples a bake captures at: every ``step``-th texel of each chart's rectangle,
+    and at least one a chart.
 
     ``chart`` is the chart of each texel. A lattice point that no texel of the chart sits on takes
     the covered texel nearest it, and a chart the lattice misses entirely its covered texel nearest
@@ -869,11 +888,13 @@ def rim_texels(pixel: np.ndarray, chart: np.ndarray) -> np.ndarray:
 
 
 def drop_samples(chosen: np.ndarray, chart: np.ndarray, dropped: np.ndarray) -> np.ndarray:
-    """``chosen``, the sample indices of :func:`sample_lattice`, less those that are ``dropped``, except that a chart keeps its samples where every one is dropped.
+    """``chosen``, the sample indices of :func:`sample_lattice`, less those that are ``dropped``, except that a chart
+    keeps its samples where every one is dropped.
 
     ``chart`` and ``dropped`` are the chart and the verdict for each of ``chosen``: texels :func:`buried_points` finds
-    inside a solid, whose capture sees the room through the solid's open faces, and :func:`rim_texels`, whose capture looks
-    out through the neighbouring surface. The texels beside a dropped one take the light of the samples around them.
+    inside a solid, whose capture sees the room through the solid's open faces, and :func:`rim_texels`, whose capture
+    looks out through the neighbouring surface. The texels beside a dropped one take the light of the samples around
+    them.
     """
     chosen = np.asarray(chosen, dtype=np.int64)
     keep = ~np.asarray(dropped, dtype=bool)
@@ -891,7 +912,8 @@ DISTANCE_BLOCK = 4_000_000
 
 def interpolate_samples(sample_pixel: np.ndarray, sample_chart: np.ndarray, values: np.ndarray,
                         pixel: np.ndarray, chart: np.ndarray, nearest: int = 4) -> np.ndarray:
-    """``values`` captured at the samples spread over texels, each texel the mean of the ``nearest`` samples of its chart weighted by the inverse square of their distance.
+    """``values`` captured at the samples spread over texels, each texel the mean of the ``nearest`` samples of its
+    chart weighted by the inverse square of their distance.
 
     ``values`` is ``(S, ...)``; the answer is ``(N, ...)`` for the ``N`` texels at ``pixel`` in
     ``chart``. A texel on a sample takes its value.

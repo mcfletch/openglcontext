@@ -336,7 +336,9 @@ class BloomPass(object):
         return True
 
     def replace_scene(self, picture: TextureObject) -> None:
-        """Copy ``picture``, which is of the scene's size and format, over the scene's colour; its depth and G-buffer stay as they are."""
+        """Copy ``picture``, which is of the scene's size and format, over the scene's colour; its depth and G-buffer
+        stay as they are.
+        """
         held = self._targets
         assert held is not None, 'begin() makes the targets'
         if self._replacing is None or self._replacing[0] is not picture:

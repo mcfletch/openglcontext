@@ -15,13 +15,15 @@ from OpenGLContext.passes.gbuffer import DRAW_BUFFERS
 __all__ = ['unavailable', 'G_BUFFER_OPTIONS', 'HDR_OPTIONS', 'WEBGPU_UNSUPPORTED']
 
 #: The options that read the G-buffer, which needs a colour attachment for each of its textures.
-G_BUFFER_OPTIONS = ('occlusion.method', 'occlusion.radius', 'reflections.method', 'reflections.maxRoughness', 'gi.method')
+G_BUFFER_OPTIONS = ('occlusion.method', 'occlusion.radius', 'reflections.method', 'reflections.maxRoughness',
+                    'gi.method')
 
 #: The options that draw the scene into a linear RGBA16F target.
 HDR_OPTIONS = ('quality.temporalAA', 'quality.renderScale', 'quality.textureLodBias') + G_BUFFER_OPTIONS
 
-#: What the WebGPU pass does not run on any device, and why. Every option runs where the device can: one that cannot (depth texel reads,
-#: the render target formats of the screen-space passes, timestamp queries) is logged once by the pass that is asked for it.
+#: What the WebGPU pass does not run on any device, and why. Every option runs where the device can: one that cannot
+#: (depth texel reads, the render target formats of the screen-space passes, timestamp queries) is logged once by the
+#: pass that is asked for it.
 WEBGPU_UNSUPPORTED: Mapping[str, str] = {}
 
 

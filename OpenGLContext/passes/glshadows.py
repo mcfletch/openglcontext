@@ -25,7 +25,8 @@ from OpenGLContext import renderoptions
 from OpenGLContext.scenegraph import light as light_module
 from OpenGLContext.passes import depthruns, shadowmath
 from OpenGLContext.passes.shadowmath import (
-    SHADOW_MIN_RESOLUTION, SHADOW_POLYGON_OFFSET_FACTOR, SHADOW_POLYGON_OFFSET_UNITS, light_depth_bias, shadow_intensity,
+    SHADOW_MIN_RESOLUTION, SHADOW_POLYGON_OFFSET_FACTOR, SHADOW_POLYGON_OFFSET_UNITS, light_depth_bias,
+    shadow_intensity,
 )
 from OpenGLContext.passes.shadowcaps import ShadowCapabilities
 from OpenGLContext.passes.shadowplan import ShadowPlanner, spot_shadow_kind
@@ -83,7 +84,8 @@ class _JointClaims:
         return bases
 
     def instance_bases(self, group: Any, bases: dict[Any, int]) -> np.ndarray:
-        """The joint base of every instance of ``group``, in draw order, where ``bases`` is what :meth:`bases_of` answered for it.
+        """The joint base of every instance of ``group``, in draw order, where ``bases`` is what :meth:`bases_of`
+        answered for it.
 
         A group cut from another's takes its rows of the array made once for the other.
         """
@@ -93,7 +95,8 @@ class _JointClaims:
             if master not in self._members:
                 owner_bases = self._claimed.get(master)
                 self._members[master] = None if owner_bases is None else np.fromiter(
-                    (owner_bases[record[5].geometry] for record in master.members), dtype=np.int64, count=len(master.members))
+                    (owner_bases[record[5].geometry] for record in master.members), dtype=np.int64,
+                    count=len(master.members))
             held = self._members[master]
             if held is not None:
                 return cast('np.ndarray', held[group.rows])
@@ -174,8 +177,8 @@ class Shadows:
 
         A capture fits the cascades about the points it is drawn from and the frame fits them to its camera, so with an
         array for each, neither draws over what the other holds, and each map is drawn again only where what it shows
-        changed. The frame's array and shadow bindings are back in force as the block ends. Point lights' cube maps do not
-        depend on the camera and are the same for both.
+        changed. The frame's array and shadow bindings are back in force as the block ends. Point lights' cube maps do
+        not depend on the camera and are the same for both.
         """
         held = self.bindings
         with self.maps.capturing() as disposed:
@@ -362,7 +365,8 @@ class Shadows:
                 else:
                     casters, parts = job.casters, self._depthGrouping(job.casters)
                 self._renderDepth(casters, job.view, job.proj, grouping=parts)
-                planner.markDepthRendered(light_node, job.drawn_from, (smap.texture, base_layer + job.cascade), job.state)
+                planner.markDepthRendered(light_node, job.drawn_from, (smap.texture, base_layer + job.cascade),
+                                          job.state)
         finally:
             smap.unbind()
         if plan.interval > 1:
@@ -565,7 +569,9 @@ class Shadows:
     def _renderEachFace(self, smap: Any, pos: np.ndarray, proj: np.ndarray, slot: int, cube_array: bool,
                         reach: Optional[tuple[np.ndarray, float]], pool: Optional[list],
                         ignores: frozenset[Any] = frozenset(), through_glass: bool = False) -> Optional[bool]:
-        """Clear each face of a cube map and draw into it the casters whose bounds meet its frustum; None where a face would not bind"""
+        """Clear each face of a cube map and draw into it the casters whose bounds meet its frustum; None where a face
+        would not bind
+        """
         try:
             for face in range(6):
                 view = shadowmath.cube_face_view(pos, face)
@@ -576,7 +582,8 @@ class Shadows:
                 else:
                     occluders = self.planner.castersWithin(self.planner.casters or [], view, proj, reach)
                     if ignores or through_glass:
-                        occluders = [record for record in occluders if self.planner.casts(record, ignores, through_glass)]
+                        occluders = [record for record in occluders
+                                     if self.planner.casts(record, ignores, through_glass)]
                 if not occluders:
                     continue   # face cleared above; nothing to render into it
                 self._renderDepth(occluders, view, proj)
@@ -607,12 +614,14 @@ class Shadows:
         caps = self.planner.caps
         if self._layered_cubes is None:
             make = getattr(self.owner.shader_program, 'use_layered_depth', None)
-            self._layered_cubes = bool(caps is not None and caps.has_vertex_layer and make is not None and make() is not None)
+            self._layered_cubes = bool(caps is not None and caps.has_vertex_layer and make is not None
+                                       and make() is not None)
         return self._layered_cubes
 
     def _renderLayeredCube(self, smap: Any, pos: np.ndarray, proj: np.ndarray, slot: int, cube_array: bool,
                            pool: list) -> Optional[bool]:
-        """Draw ``pool`` into a cube map: the casters that cannot be instanced into each face that sees them, then every group once for all six.
+        """Draw ``pool`` into a cube map: the casters that cannot be instanced into each face that sees them, then every
+        group once for all six.
 
         False where the driver would not attach all six faces to one pass (the cube is cleared again by the
         caller's per-face render), None where a face would not bind.
@@ -636,7 +645,8 @@ class Shadows:
                 return True
             if not smap.keep_layers(self.owner.shadow_cube_resolution):
                 return False
-            self._renderDepth([], np.eye(4, dtype='f'), proj, grouping=(groups, []), layers=(views, slot * 6 if cube_array else 0))
+            self._renderDepth([], np.eye(4, dtype='f'), proj, grouping=(groups, []),
+                              layers=(views, slot * 6 if cube_array else 0))
         finally:
             smap.unbind()
         return True
@@ -670,13 +680,15 @@ class Shadows:
                             shader.use_layered_depth()
                         if clip is not None:
                             clip(shader, None, None)
-                        # projectionMatrix is the light's; the modelview is each instance's own, read from its attributes.
+                        # projectionMatrix is the light's; the modelview is each instance's own, read from its
+                        # attributes.
                         shader.set_matrices(light_view, self.owner.projection, program=depth_prog)
                         if layers is not None:
                             shader.set_shadow_views(layers[0], layers[1], program=depth_prog)
                         shader.set_instancing(True, program=depth_prog)
                         if waving is not None:
-                            # A batch is never water, and the wave of the last caster of the frame before is still set on the program.
+                            # A batch is never water, and the wave of the last caster of the frame before is still set
+                            # on the program.
                             waving(None, program=depth_prog)
                         armed, skinned = True, None
                     placed = self._placeDepthGroup(group, light_view)
@@ -700,8 +712,11 @@ class Shadows:
                 # a single ground quad -- reads a per-instance joint base nothing has bound.
                 skinning(None, program=depth_prog)
 
-    def _placeDepthGroup(self, group: Any, light_view: np.ndarray) -> Optional[tuple[Any, np.ndarray, Optional[np.ndarray]]]:
-        """What drawing a whole InstanceGroup into the shadow map takes: its mesh, the members' modelviews and joint bases.
+    def _placeDepthGroup(
+        self, group: Any, light_view: np.ndarray
+    ) -> Optional[tuple[Any, np.ndarray, Optional[np.ndarray]]]:
+        """What drawing a whole InstanceGroup into the shadow map takes: its mesh, the members' modelviews and joint
+        bases.
 
         The per-instance modelview is in LIGHT space (tmatrix * light_view), so the
         depth shader's instanced branch places each caster correctly. Ids and materials
@@ -875,8 +890,13 @@ class Shadows:
                 self._renderDepthGroups(groups, shader, depth_prog, light_view, layers)
                 # Every caster's light-space modelview in one product of the
                 # stacked world matrices.
-                modelviews = (np.asarray([record[2] for record in casters], dtype='f')
-                              .reshape(-1, 4) @ light_view).reshape(-1, 4, 4) if casters else np.zeros((0, 4, 4), dtype='f')
+                modelviews = (
+                    (np.asarray([record[2] for record in casters], dtype='f').reshape(-1, 4) @ light_view).reshape(
+                        -1, 4, 4
+                    )
+                    if casters
+                    else np.zeros((0, 4, 4), dtype='f')
+                )
                 left = (depthruns.draw_depth_runs(self.owner, shader, depth_prog, casters, modelviews) if casters
                         else [])
                 for at in left:

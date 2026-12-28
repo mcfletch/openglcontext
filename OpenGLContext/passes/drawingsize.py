@@ -26,9 +26,11 @@ def output_viewport(mode: Any) -> Any:
 
 
 def configured_scale(context: Any) -> float:
-    """The share of the window's size along each axis that ``context``'s frames are drawn at: its ``quality.renderScale`` where ``quality.temporalAA`` is ``taau``, else 1.
+    """The share of the window's size along each axis that ``context``'s frames are drawn at: its
+    ``quality.renderScale`` where ``quality.temporalAA`` is ``taau``, else 1.
 
-    Unlike :func:`pixel_scale` this is the setting, which an idle loop reads between frames, when no frame is being drawn.
+    Unlike :func:`pixel_scale` this is the setting, which an idle loop reads between frames, when no frame is being
+    drawn.
     """
     from OpenGLContext import renderoptions  # noqa: PLC0415 kept with its use
 
@@ -38,8 +40,9 @@ def configured_scale(context: Any) -> float:
 
 
 def current_scale(context: Any) -> float:
-    """The share of the window's size along each axis that the last frame of ``context`` was drawn at: the scale ``quality.adapt`` or the quality ladder has reached,
-    and :func:`configured_scale` where the context has no frame's counts yet."""
+    """The share of the window's size along each axis that the last frame of ``context`` was drawn at: the scale
+    ``quality.adapt`` or the quality ladder has reached, and :func:`configured_scale` where the context has no frame's
+    counts yet."""
     stats = getattr(context, 'renderStats', None)
     found = getattr(stats, 'renderScale', None)
     if isinstance(found, float) and 0.0 < found <= 1.0 and stats is not None:

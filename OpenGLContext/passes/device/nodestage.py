@@ -71,8 +71,7 @@ class DeviceNodes:
         raises.
 
         The first draw into a target makes the pipeline, so a shader that does not translate raises here.  The other
-        draws
-        the frame has planned for the node are not recorded.
+        draws the frame has planned for the node are not recorded.
         """
         if drawn.drawer is None:
             record(*arguments)

@@ -33,8 +33,9 @@ def picture_texture(device: Device, pictures: Sequence[np.ndarray], mips: bool, 
                     counted: Optional[rayrecords.AlphaCounts] = None) -> Texture:
     """A device texture holding ``pictures``, one a layer and all of one size, with every mip level where ``mips``.
 
-    The levels are made as :func:`~OpenGLContext.passes.device.nodedrawers.write_pictures` makes them.  ``counted`` is the
-    alpha of the first picture where it was counted ahead (:func:`~OpenGLContext.passes.device.rayrecords.count_alpha`).
+    The levels are made as :func:`~OpenGLContext.passes.device.nodedrawers.write_pictures` makes them.  ``counted`` is
+    the alpha of the first picture where it was counted ahead
+    (:func:`~OpenGLContext.passes.device.rayrecords.count_alpha`).
     """
     height, width = pictures[0].shape[:2]
     levels = max(width, height).bit_length() if mips else 1
@@ -91,8 +92,8 @@ class DeviceTextures:
         self._no_layers: Optional[Layers] = None
         self._layer_textures: 'weakref.WeakKeyDictionary[Any, tuple[tuple, Texture]]' = weakref.WeakKeyDictionary()
         #: The target each generated texture is drawn into, the schedule that says which are drawn this frame, and
-        #: whether
-        #: the plan being made is a face of a cube, whose rows run as GL's do and whose triangles wind the other way.
+        #: whether the plan being made is a face of a cube, whose rows run as GL's do and whose triangles wind the other
+        #: way.
         self.generated: 'weakref.WeakKeyDictionary[Any, Any]' = weakref.WeakKeyDictionary()
         self.schedule: Optional[Any] = None
 
@@ -149,9 +150,8 @@ class DeviceTextures:
         first asked for.
 
         A cube is a :class:`~OpenGLContext.passes.device.generatedtargets.CubeTarget`, a picture a
-        :class:`~OpenGLContext.passes.device.generatedtargets.PictureTarget`.  It is made again when the node's size changes,
-        and
-        ``static`` is made again with it.  The shape wearing the node asks for it to be drawn
+        :class:`~OpenGLContext.passes.device.generatedtargets.PictureTarget`.  It is made again when the node's size
+        changes, and ``static`` is made again with it.  The shape wearing the node asks for it to be drawn
         (:meth:`generated_schedule`).
         """
         from OpenGLContext.windowsystem.devicewindow import DEPTH_FORMAT
@@ -251,8 +251,7 @@ class DeviceTextures:
         """:meth:`picture_of` for a ``MovieTexture``.
 
         ``static`` asks for the texture again each frame it is drawn, which is when a new frame is written into it, and
-        is
-        made again when the texture is another one.
+        is made again when the texture is another one.
         """
         read = functools.partial(self.movie_texture, device, node)
         texture = read()
@@ -285,10 +284,10 @@ class DeviceTextures:
                     digest: Optional[bytes] = None, counted: Optional[rayrecords.AlphaCounts] = None) -> Texture:
         """``node``'s texture on the device, made again when its texels change.
 
-        With ``mips`` the texture has every mip level (:func:`picture_texture`).  The texels are known
-        by their shape and a digest, so the pass holds no copy of the picture; ``digest`` is
-        :func:`~OpenGLContext.passes.device.readahead.digest_of` the texels where it has been worked out, and ``counted``
-        their alpha where that was.
+        With ``mips`` the texture has every mip level (:func:`picture_texture`).  The texels are known by their shape
+        and a digest, so the pass holds no copy of the picture; ``digest`` is
+        :func:`~OpenGLContext.passes.device.readahead.digest_of` the texels where it has been worked out, and
+        ``counted`` their alpha where that was.
         """
         key = (texels.shape, digest or readahead.digest_of(texels))
         held = self.uploads.get(node)
@@ -305,8 +304,8 @@ class DeviceTextures:
         return picture_texture(device, [texels], mips, counted=counted)
 
     def sampler_for(self, device: Device, state: Optional[framescene.SamplerState]) -> Sampler:
-        """The sampler of ``state`` (see :func:`~OpenGLContext.passes.device.framescene.sampler_state`); repeating and linear
-        for None."""
+        """The sampler of ``state`` (see :func:`~OpenGLContext.passes.device.framescene.sampler_state`); repeating and
+        linear for None."""
         if state is None:
             state = framescene.sampler_state(None)
         if state not in self.samplers:

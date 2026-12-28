@@ -299,7 +299,8 @@ class ZonePlanner:
         return held.pack, held.mask
 
     def stateFor(self, path: Any, tmatrix: Any, bvolume: Any) -> tuple[Optional[ZonePack], int]:
-        """The pack of the zones reaching an object and the lights it is outside the scope of, for a pass that has zones"""
+        """The pack of the zones reaching an object and the lights it is outside the scope of, for a pass that has zones
+        """
         objects = self.objects
         held = None
         if objects is not None:
@@ -431,7 +432,9 @@ class ZonePlanner:
 
     def _measure(self, items: Sequence[tuple[Any, Any]]
                  ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-        """The world boxes and bounding spheres of many ``(matrix, bounds)``: :func:`~OpenGLContext.passes.zonelayers.measure_objects`."""
+        """The world boxes and bounding spheres of many ``(matrix, bounds)``:
+        :func:`~OpenGLContext.passes.zonelayers.measure_objects`.
+        """
         return zonelayers.measure_objects(items)
 
     def groupPack(self, members: Sequence[Any], key: Hashable) -> Optional[ZonePack]:

@@ -1,23 +1,23 @@
 """The lights of a scene's glowing shapes as light nodes a desktop GL pass owns -- no GL
 
-``lights.emissive`` lights the surroundings of a shape whose material glows. The device pass writes those lights into its light buffer
-(:mod:`~OpenGLContext.passes.device.emitterlights`); the GL pass shades the light nodes its walk of the scene finds, so here the same lights
-are made into nodes, under a :class:`GlowLights` group that the pass walks beside the scene and that is not part of it. They are then
-listed, put in slots or clustered, shadowed and masked by zones as the scene's own lights are. A light sits inside its own shape, so
-that shape is left out of the light's shadow map; the most intense lights come first, and take the shadow maps where there are more
-lights than maps.
+``lights.emissive`` lights the surroundings of a shape whose material glows. The device pass writes those lights into
+its light buffer (:mod:`~OpenGLContext.passes.device.emitterlights`); the GL pass shades the light nodes its walk of the
+scene finds, so here the same lights are made into nodes, under a :class:`GlowLights` group that the pass walks beside
+the scene and that is not part of it. They are then listed, put in slots or clustered, shadowed and masked by zones as
+the scene's own lights are. A light sits inside its own shape, so that shape is left out of the light's shadow map; the
+most intense lights come first, and take the shadow maps where there are more lights than maps.
 
-The placing of the lights is :func:`~OpenGLContext.passes.device.emitterlights.emitters_of`'s. A light that lights every way is a
-:class:`~OpenGLContext.scenegraph.light.PointLight`. A part of a shape that faces one way is a
-:class:`~OpenGLContext.scenegraph.light.SpotLight` along the way it faces with a cut-off of a right angle and no beam, whose light falls
-off with the angle from that direction as a Lambertian panel's falls off with its cosine: the node is marked ``_facing``,
-which the lit shader reads in place of the cone's squared ramp. Each node's colour is the emission's colour
-scaled to a brightest channel of 1, and its intensity the brightest channel times the area the light shows a point. Its attenuation is
-the square of the distance less how far the light sits inside its shape, ``(d - near)^2``, never less than the square of twice its
-source's radius, and its radius is how far the light reaches.
+The placing of the lights is :func:`~OpenGLContext.passes.device.emitterlights.emitters_of`'s. A light that lights every
+way is a :class:`~OpenGLContext.scenegraph.light.PointLight`. A part of a shape that faces one way is a
+:class:`~OpenGLContext.scenegraph.light.SpotLight` along the way it faces with a cut-off of a right angle and no beam,
+whose light falls off with the angle from that direction as a Lambertian panel's falls off with its cosine: the node is
+marked ``_facing``, which the lit shader reads in place of the cone's squared ramp. Each node's colour is the emission's
+colour scaled to a brightest channel of 1, and its intensity the brightest channel times the area the light shows a
+point. Its attenuation is the square of the distance less how far the light sits inside its shape, ``(d - near)^2``,
+never less than the square of twice its source's radius, and its radius is how far the light reaches.
 
-A shape glows where its material's emissive colour times its strength has a channel of at least the threshold. Blended shapes and
-geometry with no triangles give no light.
+A shape glows where its material's emissive colour times its strength has a channel of at least the threshold. Blended
+shapes and geometry with no triangles give no light.
 """
 from __future__ import annotations
 
@@ -33,13 +33,14 @@ from OpenGLContext.scenegraph import light as light_module
 from OpenGLContext.scenegraph.basenodes import Group
 from OpenGLContext.scenegraph.meshdata import geometry_arrays
 
-__all__ = ['GlowLights', 'Glowing', 'emission_of', 'glowing_emitters', 'glowing_parts', 'lamp_threshold', 'light_nodes', 'light_table', 'nodes_of', 'parts_emitters', 'sourced_table', 'worlds_of']
+__all__ = ['GlowLights', 'Glowing', 'emission_of', 'glowing_emitters', 'glowing_parts', 'lamp_threshold', 'light_nodes',
+           'light_table', 'nodes_of', 'parts_emitters', 'sourced_table', 'worlds_of']
 
 #: The cut-off of a spot light that stands for a panel: the half of the world in front of it.
 PANEL_CUTOFF = math.pi / 2
 
-#: How far before a panel its light's shadow is drawn from, as a share of the source's radius. A panel stands behind the frame and
-#: glazing bars of its window, which cover little of it and all of what a point on it sees.
+#: How far before a panel its light's shadow is drawn from, as a share of the source's radius. A panel stands behind the
+#: frame and glazing bars of its window, which cover little of it and all of what a point on it sees.
 SHADOW_STANDOFF = 0.35
 
 
@@ -51,7 +52,9 @@ def lamp_threshold(context: Any) -> float:
 
 
 def emission_of(shape: Any) -> Optional[np.ndarray]:
-    """The linear emission of `shape`'s material: its emissive colour times its strength; None for a shape that is blended or has none."""
+    """The linear emission of `shape`'s material: its emissive colour times its strength; None for a shape that is
+    blended or has none.
+    """
     appearance = getattr(shape, 'appearance', None)
     material = getattr(appearance, 'material', None) if appearance is not None else None
     emissive = getattr(material, 'emissiveColor', None)
@@ -87,7 +90,8 @@ def glowing_parts(paths: Iterable[Any], threshold: float) -> list[Glowing]:
         positions = np.asarray(found.attributes['POSITION'], dtype=np.float64).reshape(-1, 3)
         indices = np.arange(len(positions) // 3 * 3) if found.indices is None else np.asarray(found.indices).ravel()
         low, high = positions.min(axis=0), positions.max(axis=0)
-        found_parts.append(Glowing(path, 0.5 * (low + high), 0.5 * (high - low), emission, emitterlights.surface_of(positions, indices)))
+        found_parts.append(Glowing(path, 0.5 * (low + high), 0.5 * (high - low), emission,
+                                   emitterlights.surface_of(positions, indices)))
     return found_parts
 
 
@@ -103,7 +107,8 @@ def parts_emitters(parts: Sequence[Glowing], worlds: np.ndarray, threshold: floa
     """The lights of `parts` placed by `worlds`; None where there are no parts."""
     if not parts:
         return None
-    return emitterlights.emitters_of(worlds, np.stack([part.centre for part in parts]), np.stack([part.half for part in parts]),
+    return emitterlights.emitters_of(worlds, np.stack([part.centre for part in parts]),
+                                     np.stack([part.half for part in parts]),
                                      np.stack([part.emission for part in parts]), threshold,
                                      surfaces=np.stack([part.surface for part in parts]), max_parts=max_parts)
 
@@ -114,8 +119,8 @@ def glowing_emitters(paths: Iterable[Any], threshold: float) -> Optional[emitter
     return parts_emitters(parts, worlds_of(parts), threshold)
 
 
-#: What a row of :func:`light_table` holds, in order: whether the light faces one way, its location, the way it faces, its colour, its
-#: intensity, its attenuation, its radius, and the least its attenuation divides by.
+#: What a row of :func:`light_table` holds, in order: whether the light faces one way, its location, the way it faces,
+#: its colour, its intensity, its attenuation, its radius, and the least its attenuation divides by.
 COLUMNS = ('spot', 'x', 'y', 'z', 'dx', 'dy', 'dz', 'r', 'g', 'b', 'intensity', 'a0', 'a1', 'a2', 'radius', 'floor')
 
 
@@ -135,9 +140,11 @@ def light_table(emitters: Optional[emitterlights.Emitters]) -> np.ndarray:
 
 
 def nodes_of(table: np.ndarray, sources: Sequence[Any] = ()) -> list[Any]:
-    """The light nodes of the rows of a :func:`light_table`, in world coordinates; ``sources`` names the shape each row is the light of.
+    """The light nodes of the rows of a :func:`light_table`, in world coordinates; ``sources`` names the shape each row
+    is the light of.
 
-    A light casts a shadow, and the shape it is the light of is left out of its shadow map (``_shadow_ignores``): the light sits inside it.
+    A light casts a shadow, and the shape it is the light of is left out of its shadow map (``_shadow_ignores``): the
+    light sits inside it.
     """
     nodes: list[Any] = []
     for at, row in enumerate(table):
@@ -147,7 +154,8 @@ def nodes_of(table: np.ndarray, sources: Sequence[Any] = ()) -> list[Any]:
             node.direction = tuple(float(v) for v in row[4:7])
             node.cutOffAngle = PANEL_CUTOFF
             node.beamWidth = 0.0
-            # Lit by the cosine to the way the panel faces (shaderpass.configure_light_from_node), not the cone's squared ramp.
+            # Lit by the cosine to the way the panel faces (shaderpass.configure_light_from_node), not the cone's
+            # squared ramp.
             node._facing = True
         else:
             node = light_module.PointLight()
@@ -169,17 +177,20 @@ def nodes_of(table: np.ndarray, sources: Sequence[Any] = ()) -> list[Any]:
     return nodes
 
 
-def sourced_table(parts: Sequence[Glowing], worlds: np.ndarray, threshold: float, budget: int = 0) -> tuple[np.ndarray, list[Any]]:
-    """The :func:`light_table` of `parts` placed by `worlds`, the most intense light first, and the shape each row is the light of.
+def sourced_table(parts: Sequence[Glowing], worlds: np.ndarray, threshold: float,
+                  budget: int = 0) -> tuple[np.ndarray, list[Any]]:
+    """The :func:`light_table` of `parts` placed by `worlds`, the most intense light first, and the shape each row is
+    the light of.
 
-    The most intense lights come first in the scene's list of lights, so they are the ones the shadow maps go to where there are
-    more lights than maps.
+    The most intense lights come first in the scene's list of lights, so they are the ones the shadow maps go to where
+    there are more lights than maps.
 
-    A long shape is lit by several lights along it. With a ``budget`` of shadow maps, it is split only as far as leaves every light a
-    map; where even whole shapes are more than the maps, the splitting is as with no budget.
+    A long shape is lit by several lights along it. With a ``budget`` of shadow maps, it is split only as far as leaves
+    every light a map; where even whole shapes are more than the maps, the splitting is as with no budget.
     """
     def split(max_parts: int) -> list[np.ndarray]:
-        return [light_table(parts_emitters([part], worlds[at:at + 1], threshold, max_parts)) for at, part in enumerate(parts)]
+        return [light_table(parts_emitters([part], worlds[at:at + 1], threshold, max_parts))
+                for at, part in enumerate(parts)]
 
     tables = split(emitterlights.MAX_PARTS)
     if budget > 0 and sum(map(len, tables)) > budget:
@@ -197,13 +208,15 @@ def sourced_table(parts: Sequence[Glowing], worlds: np.ndarray, threshold: float
 
 
 def light_nodes(emitters: Optional[emitterlights.Emitters]) -> list[Any]:
-    """`emitters` as light nodes in world coordinates: a spot light for each that faces one way and a point light for each other."""
+    """`emitters` as light nodes in world coordinates: a spot light for each that faces one way and a point light for
+    each other.
+    """
     return nodes_of(light_table(emitters))
 
 
 class GlowLights:
-    """The light nodes of a scene's glowing shapes, under :attr:`group`, made again when a shape that glows moves or when what they are
-    made from may have changed."""
+    """The light nodes of a scene's glowing shapes, under :attr:`group`, made again when a shape that glows moves or
+    when what they are made from may have changed."""
 
     def __init__(self) -> None:
         #: The group the pass walks beside the scene; its children are the lights.
@@ -215,12 +228,12 @@ class GlowLights:
         self._budget = 0
 
     def update(self, paths: Sequence[Any], threshold: float, key: Hashable, budget: int = 0) -> bool:
-        """Have :attr:`group` hold the lights of the shapes at the ends of `paths` at `threshold`, within a `budget` of shadow maps
-        (:func:`sourced_table`); whether they changed.
+        """Have :attr:`group` hold the lights of the shapes at the ends of `paths` at `threshold`, within a `budget` of
+        shadow maps (:func:`sourced_table`); whether they changed.
 
-        `key` changes whenever a shape's geometry or material, or the set of paths, may have changed; while it and the threshold are as
-        they were, the shapes that glow are kept and only their world matrices are read again, so a frame's cost grows with the shapes
-        that glow and not with the scene.
+        `key` changes whenever a shape's geometry or material, or the set of paths, may have changed; while it and the
+        threshold are as they were, the shapes that glow are kept and only their world matrices are read again, so a
+        frame's cost grows with the shapes that glow and not with the scene.
         """
         made = (key, float(threshold))
         if made != self._key:
@@ -241,7 +254,9 @@ class GlowLights:
         return True
 
     def keep(self, key: Hashable, threshold: float) -> None:
-        """Count the lights as made for `key` at `threshold`: what the walk of :attr:`group` itself changed is no reason to make them again."""
+        """Count the lights as made for `key` at `threshold`: what the walk of :attr:`group` itself changed is no reason
+        to make them again.
+        """
         self._key = (key, float(threshold))
 
     def clear(self) -> bool:

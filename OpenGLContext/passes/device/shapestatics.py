@@ -1,9 +1,9 @@
 """What each shape is drawn with on a device: its mesh, its material's blocks, maps and layers, and the state of its
 pipeline.
 
-:class:`DeviceStatics` makes a shape's :class:`~OpenGLContext.passes.device.framedraws.Static` when the shape is first drawn
-and keeps it while no
-field it was made from has been set.  It holds the meshes the statics share and the table of textures their runs read.
+:class:`DeviceStatics` makes a shape's :class:`~OpenGLContext.passes.device.framedraws.Static` when the shape is first
+drawn and keeps it while no field it was made from has been set.  It holds the meshes the statics share and the table of
+textures their runs read.
 """
 
 from __future__ import annotations
@@ -45,10 +45,9 @@ log = logging.getLogger(__name__)
 
 
 #: A shape whose static was made again :data:`RESTLESS_AFTER` times, each within :data:`RESTLESS_WITHIN` frames of the
-#: last, has a look that is being
-#: animated (a scrolling texture, a pulsing colour).  It is drawn by itself until its static has been left alone for
-#: :data:`RESTLESS_FRAMES` frames,
-#: since holding it anew makes the runs, the kept walks and what is made from them again each time.
+#: last, has a look that is being animated (a scrolling texture, a pulsing colour).  It is drawn by itself until its
+#: static has been left alone for :data:`RESTLESS_FRAMES` frames, since holding it anew makes the runs, the kept walks
+#: and what is made from them again each time.
 RESTLESS_AFTER = 4
 
 
@@ -151,10 +150,8 @@ class DeviceStatics:
         """What ``shape`` draws with: the one made for an earlier frame while no field it was made from has been set.
 
         A shape that cannot be built is logged once and answers a static that draws nothing, which a field set on the
-        shape clears.
-        With a ``budget`` that is spent, the static the shape had before a field of it was set, and None for a shape
-        that has had none:
-        the frame draws the shape as it was, or without it, and the next makes it.
+        shape clears. With a ``budget`` that is spent, the static the shape had before a field of it was set, and None
+        for a shape that has had none: the frame draws the shape as it was, or without it, and the next makes it.
         """
         cache = self.context.cache
         held = cache.getData(shape, STATIC_KEY)
@@ -293,8 +290,7 @@ class DeviceStatics:
                     mesh = self.meshes[geometry] = Mesh.in_pool(device, self.mesh_pool(device), arrays, ready)
                 elif content is None and skin is not None and device.multi_draw:
                     # A skinned mesh's vertices are those of its rest pose for as long as it lives, so it is on a page
-                    # of skinned meshes, which the
-                    # static store draws figures from in runs.
+                    # of skinned meshes, which the static store draws figures from in runs.
                     mesh = self.meshes[geometry] = Mesh.in_pool(device, self.mesh_pool(device), arrays, None,
                         skin=skin, estimate=estimate)
                 elif content is None and ready is not None:
@@ -410,8 +406,7 @@ class DeviceStatics:
         atlas = maps.get('baseColor') or maps.get('emissive')
         static.card = statetable.card_row(material, atlas.width if atlas is not None and atlas.width else 1)
         # Glass that blends draws alone, in the order of its origins; so does water, which each draw moves by a wave of
-        # its own.  Shapes of one skinned mesh
-        # are in one pose, so they group.
+        # its own.  Shapes of one skinned mesh are in one pose, so they group.
         static.group_key = None if (routed.glass and routed.blended) or sides or static.wave is not None else (
             static.mesh, static.resources, static.mapping, static.extras, static.cull, static.front_face)
         self.with_modes(static, appearance, shape)
@@ -421,8 +416,7 @@ class DeviceStatics:
         """Give ``static`` the blending and depth state of ``appearance``'s BlendMode and DepthMode.
 
         A BlendMode makes the shape blended.  A shape with either is drawn by itself; one that stands for placements
-        keeps them
-        as the one instanced draw of its own.
+        keeps them as the one instanced draw of its own.
         """
         static.modes = rendermodes.device_modes(appearance)
         if static.modes is None:
@@ -619,7 +613,9 @@ class DeviceStatics:
             appearance = shape.drawnAppearance
             if made is not None and not drawproperties.line_style(
                     getattr(appearance, 'lineProperties', None)).plain:
-                self.state.note('lines:wide', 'line width and style are not drawn on a render device; lines are one pixel')
+                self.state.note(
+                    'lines:wide', 'line width and style are not drawn on a render device; lines are one pixel'
+                )
         elif getattr(geometry, 'hasPointColours', None) is not None:
             made = framescene.point_vertices(geometry, solid)
             kind = 'point'
@@ -644,8 +640,7 @@ class DeviceStatics:
         """The static of a ``PBRMesh``'s lines or points (glTF's primitive modes), None for a mesh that has none.
 
         They are shaded as the mesh's triangles are, with its material, its maps and the light that reaches them; glass
-        is drawn
-        opaque.  A point is a square of the size its ``PointProperties`` gives, or
+        is drawn opaque.  A point is a square of the size its ``PointProperties`` gives, or
         :data:`~OpenGLContext.scenegraph.drawproperties.MESH_POINT_SIZE`.
         """
         found = framescene.mesh_stream_arrays(shape.geometry)

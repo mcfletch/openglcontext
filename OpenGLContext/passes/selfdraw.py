@@ -1,10 +1,11 @@
-"""What the lit pass draws for a shape whose geometry draws itself, resolved once and replayed while nothing it was made from changes
+"""What the lit pass draws for a shape whose geometry draws itself, resolved once and replayed while nothing it was made
+from changes
 
-A point set, a line set and a text are not meshes: each draws through a program of its own, or through
-the lit program with a buffer it keeps. Which program, which uniforms, which buffer, which vertex array
-and which ranges are resolved once, and an :class:`OwnDraw` holds the answers for one shape. The geometry makes it (``ownDraw(shape, mode)``)
-and the shape's :class:`~OpenGLContext.passes.shapedraw.ShapeDraw` keeps it beside the shape's other
-state, so it is made again when a field of a node the shape reaches is set.
+A point set, a line set and a text are not meshes: each draws through a program of its own, or through the lit program
+with a buffer it keeps. Which program, which uniforms, which buffer, which vertex array and which ranges are resolved
+once, and an :class:`OwnDraw` holds the answers for one shape. The geometry makes it (``ownDraw(shape, mode)``) and the
+shape's :class:`~OpenGLContext.passes.shapedraw.ShapeDraw` keeps it beside the shape's other state, so it is made again
+when a field of a node the shape reaches is set.
 
 A draw from it is a comparison with what the program holds from the draw before and a call for each
 difference: the program switch, the uniforms of its :class:`OwnState` (one object stands for each
@@ -23,12 +24,14 @@ from OpenGLContext.render import immediate, resources
 from OpenGLContext.render import state as render_state
 from OpenGLContext.render.state import BLEND_ALPHA
 
-__all__ = ['ArrayDraw', 'COVERAGE', 'NO_STATE', 'OBJECT_ID_ATTACHMENT', 'OwnDraw', 'OwnState', 'POINTS', 'WideLineDraw', 'own_state']
+__all__ = ['ArrayDraw', 'COVERAGE', 'NO_STATE', 'OBJECT_ID_ATTACHMENT', 'OwnDraw', 'OwnState', 'POINTS', 'WideLineDraw',
+           'own_state']
 
 #: The draw buffer a pass writes the packed object id to, which a blended point must not be mixed into.
 OBJECT_ID_ATTACHMENT = 1
 
-#: A uniform a draw sets: its name, its value and the kind of setter that uploads it (``'float'``, ``'int'``, ``'vec3'``, ``'vec4'``).
+#: A uniform a draw sets: its name, its value and the kind of setter that uploads it (``'float'``, ``'int'``,
+#: ``'vec3'``, ``'vec4'``).
 Uniform = tuple[str, Any, str]
 
 
@@ -136,7 +139,8 @@ class OwnDraw:
         return NO_STATE
 
     def draw(self, shader: Any, program: int, mode: Any, front: Any, row: int) -> None:
-        """Bind what differs from the draw before and draw; the program is bound and holds the state's uniforms and the matrices of the draw
+        """Bind what differs from the draw before and draw; the program is bound and holds the state's uniforms and the
+        matrices of the draw
 
         ``front`` is the winding that is front for triangles wound counter-clockwise under the draw's placement,
         and ``row`` the draw's row of the run's :class:`~OpenGLContext.passes.drawrecords.DrawRecords`.
@@ -239,7 +243,8 @@ class WideLineDraw(ArrayDraw):
             ('dashPeriod', float(sum(dashes)), 'float'),
         ]
         if dashes:
-            uniforms.append(('dashes', tuple(float(each) for each in dashes + [0.0] * (_MAX_DASHES - len(dashes))), 'float'))
+            uniforms.append(('dashes', tuple(float(each) for each in dashes + [0.0] * (_MAX_DASHES - len(dashes))),
+                             'float'))
         found = own_state(uniforms)
         self._viewport = (size, found)
         return found

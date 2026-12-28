@@ -37,7 +37,8 @@ class TemporalPlan(NamedTuple):
 
     frame: int
     ring: QueryRing
-    #: How many of the view's shapes the plan marks as left out; those drawn in an instanced group are drawn all the same
+    #: How many of the view's shapes the plan marks as left out; those drawn in an instanced group are drawn all the
+    #: same
     left_out: int
 
     def leaves_out(self, record: Any) -> bool:
@@ -80,7 +81,8 @@ class TemporalVisibilityMixin(PassResources):
         ``ContextDefinition.temporalVisibility`` (``OPENGLCONTEXT_TEMPORAL_VISIBILITY``). The option is off where the
         graphics API has no occlusion queries.
         """
-        return (not self._tv_unavailable and not self._tvGuard().failed and renderoptions.option_flag(self, 'drawing.temporalVisibility'))
+        return (not self._tv_unavailable and not self._tvGuard().failed
+                and renderoptions.option_flag(self, 'drawing.temporalVisibility'))
 
     def _tvGuard(self) -> LayerGuard:
         """The guard that switches the option off at its first failure, and deletes the queries"""
@@ -120,7 +122,8 @@ class TemporalVisibilityMixin(PassResources):
 
     def temporalPlan(self, frame: Any, toRender: Any, gathered: Any, id_map: Any = None,
                      shared: Any = ()) -> Optional[TemporalPlan]:
-        """The shapes of `toRender` to leave undrawn and to draw inside a query, or None where the frame is not planned"""
+        """The shapes of `toRender` to leave undrawn and to draw inside a query, or None where the frame is not planned
+        """
         if not self._tvSelectable(frame, toRender, id_map, shared):
             return None
         if self._tv_ring is None:

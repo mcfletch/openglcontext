@@ -1,10 +1,11 @@
-"""The grid of lights a traced reflection's hit finds its lights in: for each cell of a grid about a view's lights, the lights that can reach it.
+"""The grid of lights a traced reflection's hit finds its lights in: for each cell of a grid about a view's lights, the
+lights that can reach it.
 
-A hit is lit by a choice among the view's lights, weighed one by one (``shaders/slang/_rt_scene_hit.slang``).  In a view of
-:data:`GRID_FROM` lights or more, :class:`LightGrid` records a compute pass (``shaders/slang/light_grid.slang``) that marks in each cell the
-lights whose range or radius reaches it, and the hit weighs the lights of its cell alone.  A light that is left out gives the hit nothing and
-the others are met in the order they have in the light buffer, so the choice is the same.  A light with neither a range nor a radius is in
-every cell.  It names no graphics API.
+A hit is lit by a choice among the view's lights, weighed one by one (``shaders/slang/_rt_scene_hit.slang``).  In a view
+of :data:`GRID_FROM` lights or more, :class:`LightGrid` records a compute pass (``shaders/slang/light_grid.slang``) that
+marks in each cell the lights whose range or radius reaches it, and the hit weighs the lights of its cell alone.  A
+light that is left out gives the hit nothing and the others are met in the order they have in the light buffer, so the
+choice is the same.  A light with neither a range nor a radius is in every cell.  It names no graphics API.
 """
 from __future__ import annotations
 
@@ -16,7 +17,8 @@ import numpy as np
 from OpenGLContext import nativecore
 from OpenGLContext.render import slang
 from OpenGLContext.render.device import (
-    BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, ComputePipelineDescription, Device, Frame, Pipeline, ShaderStages,
+    BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, ComputePipelineDescription, Device,
+    Frame, Pipeline, ShaderStages,
 )
 
 __all__ = ['CELLS', 'GRID_FROM', 'HEADER_WORDS', 'GridShape', 'LightGrid', 'header_of', 'shape_of']
@@ -31,7 +33,8 @@ HEADER_WORDS = 12
 # the columns of a light's row (framescene.LightRecord.pack)
 _KIND, _RADIUS, _POSITION, _RANGE = 0, 2, slice(8, 11), 19
 _OFF, _DIRECTIONAL = 0, 1
-_GROUP = (BindingLayout(0, BindingKind.STORAGE, ShaderStages.COMPUTE), BindingLayout(1, BindingKind.STORAGE_READ_WRITE, ShaderStages.COMPUTE))
+_GROUP = (BindingLayout(0, BindingKind.STORAGE, ShaderStages.COMPUTE),
+          BindingLayout(1, BindingKind.STORAGE_READ_WRITE, ShaderStages.COMPUTE))
 
 
 class GridShape(NamedTuple):
@@ -43,17 +46,21 @@ class GridShape(NamedTuple):
 
 
 def shape_of(rows: np.ndarray) -> Optional[GridShape]:
-    """The grid for the lights of ``rows`` (:func:`~OpenGLContext.passes.device.lighttiles.rows_of`); None where none of them ends.
+    """The grid for the lights of ``rows`` (:func:`~OpenGLContext.passes.device.lighttiles.rows_of`); None where none of
+    them ends.
 
-    The grid spans the positions of the lights that a range or a radius ends, with cells as near cubes as :data:`CELLS` of them allow.
+    The grid spans the positions of the lights that a range or a radius ends, with cells as near cubes as :data:`CELLS`
+    of them allow.
     """
     core = nativecore.load()
     if core is not None and rows.dtype == np.float32 and rows.flags.c_contiguous:
-        found = core.light_grid_shape(rows, _KIND, _RADIUS, _POSITION.start, _RANGE, _OFF, _DIRECTIONAL, CELLS, MOST_ALONG)
+        found = core.light_grid_shape(rows, _KIND, _RADIUS, _POSITION.start, _RANGE, _OFF, _DIRECTIONAL, CELLS,
+                                      MOST_ALONG)
         return None if found is None else GridShape(*(tuple(each) for each in found))
     kind = rows[:, _KIND]
     ends = (kind != _OFF) & (kind != _DIRECTIONAL) & ((rows[:, _RANGE] > 0.0) | (rows[:, _RADIUS] > 0.0))
-    # An axis at a time: NumPy reduces a long column faster than many rows of three, and three numbers are quicker as Python's own.
+    # An axis at a time: NumPy reduces a long column faster than many rows of three, and three numbers are quicker as
+    # Python's own.
     places = rows[:, _POSITION].T
     for axis in places:
         ends &= np.isfinite(axis)
@@ -66,11 +73,14 @@ def shape_of(rows: np.ndarray) -> Optional[GridShape]:
     dims = [int(min(max(length / edge, 1.0), MOST_ALONG)) for length in extent]
     while dims[0] * dims[1] * dims[2] > CELLS:
         dims[dims.index(max(dims))] -= 1
-    return GridShape((low[0], low[1], low[2]), (extent[0] / dims[0], extent[1] / dims[1], extent[2] / dims[2]), (dims[0], dims[1], dims[2]))
+    return GridShape((low[0], low[1], low[2]), (extent[0] / dims[0], extent[1] / dims[1], extent[2] / dims[2]),
+                     (dims[0], dims[1], dims[2]))
 
 
 def header_of(shape: Optional[GridShape], count: int, first: int) -> bytes:
-    """The words before the masks of a grid of ``shape`` over ``count`` lights that start at light ``first`` of the buffer; no grid where ``shape`` is None."""
+    """The words before the masks of a grid of ``shape`` over ``count`` lights that start at light ``first`` of the
+    buffer; no grid where ``shape`` is None.
+    """
     words = np.zeros(HEADER_WORDS, np.uint32)
     if shape is not None:
         words[0:3] = np.array(shape.origin, np.float32).view(np.uint32)
@@ -102,10 +112,12 @@ class LightGrid:
         return self._buffer
 
     def run(self, frame: Frame, lights: Buffer, rows: Optional[np.ndarray], first: int) -> Buffer:
-        """Record the pass for the view whose lights are ``rows``, from light ``first`` of the buffer ``lights``; the grid's buffer.
+        """Record the pass for the view whose lights are ``rows``, from light ``first`` of the buffer ``lights``; the
+        grid's buffer.
 
-        A view of fewer than :data:`GRID_FROM` lights, or whose lights all go on without end, records no pass: the buffer says it holds no grid.
-        The header is written when it changes, and the buffer has room for :data:`CELLS` cells, so it is made again only for more lights.
+        A view of fewer than :data:`GRID_FROM` lights, or whose lights all go on without end, records no pass: the
+        buffer says it holds no grid. The header is written when it changes, and the buffer has room for :data:`CELLS`
+        cells, so it is made again only for more lights.
         """
         count = 0 if rows is None else len(rows)
         shape = shape_of(rows) if rows is not None and count >= GRID_FROM else None
@@ -122,7 +134,10 @@ class LightGrid:
             self._pipeline = self._device.create_compute_pipeline(ComputePipelineDescription(
                 slang.module_program(self._device, 'light_grid', compute='build_grid'), (_GROUP,)))
         if self._group is None or self._group[0] != (lights, buffer):
-            self._group = ((lights, buffer), self._device.create_bind_group(self._pipeline, 0, [BufferBinding(0, lights), BufferBinding(1, buffer)]))
+            self._group = (
+                (lights, buffer),
+                self._device.create_bind_group(self._pipeline, 0, [BufferBinding(0, lights), BufferBinding(1, buffer)]),
+            )
         with frame.compute_pass() as encoder:
             encoder.set_pipeline(self._pipeline)
             encoder.set_bind_group(0, self._group[1])

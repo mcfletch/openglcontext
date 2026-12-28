@@ -87,7 +87,8 @@ TYPE_ANSWERS = frozenset( ('neutral', 'shapes', 'columnar') )
 COLUMN_ANSWERS = frozenset( ('casts', 'transmissive', 'scatters') )
 #: What the table holds of what each path is drawn with (:class:`~OpenGLContext.passes.walklooks.WalkLooks`).
 LOOKS_ANSWER = 'looks'
-#: The keys of :meth:`GatheredPaths.derive` and :meth:`GatheredPaths.column` whose answers are made from the table's nodes and their states alone.
+#: The keys of :meth:`GatheredPaths.derive` and :meth:`GatheredPaths.column` whose answers are made from the table's
+#: nodes and their states alone.
 NODE_ANSWERS = TYPE_ANSWERS | COLUMN_ANSWERS | {LOOKS_ANSWER}
 
 
@@ -114,7 +115,8 @@ class WalkedPath( NamedTuple ):
     fixed: Any = None
 
     def unchanged( self ) -> bool:
-        """Whether the entry still describes its node: it is kept, and its state, volume and corners are the ones it had"""
+        """Whether the entry still describes its node: it is kept, and its state, volume and corners are the ones it had
+        """
         if not self.kept or (self.state is not None and shapestate.state_of( self.node ) is not self.state):
             return False
         volume = boundingvolume.getCachedVolume( self.node )
@@ -138,7 +140,8 @@ class WalkMemo:
     walk answers is the one before while no path changed.
     """
 
-    __slots__ = ('entries', 'generation', 'holders', 'matrices', 'nodes', 'paths', 'points', 'positions', 'raws', 'result', 'volatile')
+    __slots__ = ('entries', 'generation', 'holders', 'matrices', 'nodes', 'paths', 'points', 'positions', 'raws',
+                 'result', 'volatile')
 
     def __init__( self, paths: Sequence[Any], points: Any, matrices: Any ) -> None:
         self.paths = list( paths )

@@ -24,8 +24,8 @@ MOST_BEHIND = 2.0
 #: The spacing of a 32-bit depth buffer's values at its far end, which bounds the error of a position found from them.
 DEPTH_STEP = 5.9604645e-8
 
-#: The joint bilateral upsample of a half-size signal: how far off a pixel's plane a texel may be, as a share of the pixel's distance
-#: and as metres beside it, and the power of the cosine between the two triangles' normals.
+#: The joint bilateral upsample of a half-size signal: how far off a pixel's plane a texel may be, as a share of the
+#: pixel's distance and as metres beside it, and the power of the cosine between the two triangles' normals.
 UPSAMPLE_PLANE_SHARE = 0.01
 UPSAMPLE_PLANE_METRES = 0.01
 UPSAMPLE_NORMAL_POWER = 8.0
@@ -36,20 +36,23 @@ SSR_ROUGHNESS_FALLOFF = 8.0
 #: The reflection filter's standard deviation, in rays, on a mirror and on the roughest surface that reflects.
 SSR_SIGMA_MIRROR = 0.6
 SSR_SIGMA_ROUGH = 2.2
-#: The shares of the roughest reflecting roughness below which the filter reaches 1 ray, and above which 3 in place of 2.
+#: The shares of the roughest reflecting roughness below which the filter reaches 1 ray, and above which 3 in place of
+#: 2.
 SSR_NARROW_ROUGHNESS = 0.25
 SSR_WIDE_ROUGHNESS = 0.35
 
 #: How many standard deviations of the 3 x 3 rays about a pixel the frame before may stray from their mean.
 SSR_HISTORY_SIGMAS = 1.5
-#: The rays taken to have met nothing, and as many taken to have met what the others did, beside those about a pixel of a rough surface.
+#: The rays taken to have met nothing, and as many taken to have met what the others did, beside those about a pixel of
+#: a rough surface.
 SSR_UNSEEN_RAYS = 2.0
 #: The roughness below which a surface is a mirror, and above which its rays are samples of a lobe.
 SSR_MIRROR_ROUGHNESS = 0.08
 SSR_LOBE_ROUGHNESS = 0.2
 
-#: How far a distance of the frame before may be from the one expected and still be the same surface: a share of the distance, metres
-#: beside it, and what so many texels of the surface at its slant add, the slant no steeper than the last.
+#: How far a distance of the frame before may be from the one expected and still be the same surface: a share of the
+#: distance, metres beside it, and what so many texels of the surface at its slant add, the slant no steeper than the
+#: last.
 HISTORY_SHARE = 0.005
 HISTORY_METRES = 0.02
 HISTORY_SLANT = 1.5

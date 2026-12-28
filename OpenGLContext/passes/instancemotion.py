@@ -77,7 +77,8 @@ class InstanceMotionBuffer:
         return self._texture
 
     def write(self, frame: Any, matrices: np.ndarray) -> Optional[int]:
-        """Append ``matrices``, an ``(n, 4, 4)`` array of the frame numbered ``frame``; the index of the first, or None where they do not fit.
+        """Append ``matrices``, an ``(n, 4, 4)`` array of the frame numbered ``frame``; the index of the first, or None
+        where they do not fit.
 
         The first write of a frame starts again from the front, on new storage, so a draw of the frame before
         that has not finished keeps the matrices it reads. A buffer that is full grows by doubling up to

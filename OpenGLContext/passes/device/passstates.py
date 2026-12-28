@@ -1,8 +1,10 @@
-"""What a render pass of the device pass is and what it reads, as two values: what its pipelines, plans and shared bind groups depend on besides the draws.
+"""What a render pass of the device pass is and what it reads, as two values: what its pipelines, plans and shared bind
+groups depend on besides the draws.
 
 :meth:`~OpenGLContext.passes.device.devicepass.DevicePass.pass_state` makes one for each pass of a frame, and
-:meth:`~OpenGLContext.passes.device.drawpipelines.DevicePipelines.encode` takes it.  Two passes of equal states draw one draw with one pipeline, so a state is
-part of the key of what is kept from frame to frame.  :class:`PassReads` names the textures made in the frame that the pass reads.  No device.
+:meth:`~OpenGLContext.passes.device.drawpipelines.DevicePipelines.encode` takes it.  Two passes of equal states draw one
+draw with one pipeline, so a state is part of the key of what is kept from frame to frame.  :class:`PassReads` names the
+textures made in the frame that the pass reads.  No device.
 """
 from __future__ import annotations
 
@@ -16,7 +18,9 @@ __all__ = ['PassReads', 'PassState']
 
 
 class PassReads(NamedTuple):
-    """The textures a render pass reads that the frame made or keeps; None where there is none, for which a stand-in is bound."""
+    """The textures a render pass reads that the frame made or keeps; None where there is none, for which a stand-in is
+    bound.
+    """
 
     #: The layers of the shadow maps, and the cubes of the point lights'.
     maps: Texture
@@ -34,20 +38,24 @@ class PassReads(NamedTuple):
     scatter: Optional[Texture] = None
     #: The depth of the pass, where its draws sample it as they test against it.
     depth: Optional[Texture] = None
-    #: The shadows traced for the prepass: those of the first lights, of the lights after them, and of the sampled lights.
+    #: The shadows traced for the prepass: those of the first lights, of the lights after them, and of the sampled
+    #: lights.
     mask: Optional[Texture] = None
     second: Optional[Texture] = None
     sampled: Optional[Texture] = None
 
     def textures(self) -> tuple[Texture, ...]:
         """Each texture read, once."""
-        named = (self.maps, self.cubes, self.atlas, self.backdrop, self.back_faces, self.scatter, self.depth, self.mask, self.second, self.sampled)
+        named = (self.maps, self.cubes, self.atlas, self.backdrop, self.back_faces, self.scatter, self.depth, self.mask,
+                 self.second, self.sampled)
         probe = () if self.probe is None else (self.probe.irradiance, self.probe.prefilter)
         return tuple(dict.fromkeys(each for each in (*named, *probe) if each is not None))
 
 
 class PassState(NamedTuple):
-    """The state of one render pass; the default is a pass that draws surfaces into an 8-bit colour target and tests and writes their depth."""
+    """The state of one render pass; the default is a pass that draws surfaces into an 8-bit colour target and tests and
+    writes their depth.
+    """
 
     #: Whether the colour target is the HDR format's.
     hdr: bool = False
@@ -81,8 +89,8 @@ class PassState(NamedTuple):
     depth_only: bool = False
     #: Whether that depth pass writes the surfaces' vertex normals too, for the shadow pass.
     writing_normals: bool = False
-    #: For a pass of a mirror view after its depth pass: 1 for a pass that writes depth, 2 for the pass of the surfaces the depth pass drew,
-    #: which does not; 0 for any other pass.
+    #: For a pass of a mirror view after its depth pass: 1 for a pass that writes depth, 2 for the pass of the surfaces
+    #: the depth pass drew, which does not; 0 for any other pass.
     primed: int = 0
     #: Whether the draws write the nearest back face of the frame's glass.
     back_facing: bool = False

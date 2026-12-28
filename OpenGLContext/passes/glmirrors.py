@@ -145,9 +145,8 @@ class Mirrors:
     def reflectionBudget(self) -> "Budget":
         """The most this frame's reflections may cost, from the definition.
 
-        ``reflectionViews`` of 0 takes :func:`~OpenGLContext.passes.reflectiontiles.default_views`:
-        sixteen mirror views where one submission reaches them all or the run
-        is captured, two where each is a draw of the scene. Settles the
+        ``reflectionViews`` of 0 takes :func:`~OpenGLContext.passes.reflectiontiles.default_views`: sixteen mirror views
+        where one submission reaches them all or the run is captured, two where each is a draw of the scene. Settles the
         multi-view strategy where nothing has yet.
         """
         from OpenGLContext.multiview.strategy import MultiviewCapabilities

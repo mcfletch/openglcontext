@@ -1,16 +1,18 @@
-"""Instanced vegetation on a render device: tree meshes (``InstancedMeshLOD``), grass clumps (``InstancedClumps``) and cards (``InstancedBillboards``).
+"""Instanced vegetation on a render device: tree meshes (``InstancedMeshLOD``), grass clumps (``InstancedClumps``) and
+cards (``InstancedBillboards``).
 
 Each node holds its instances as rows of six floats (x, y, z, yaw, scale, shade).  The set is uploaded once, when it is
-staged, as a storage buffer, and every draw of it first runs a compute pass (``shaders/slang/vegetation_cull.slang``) that keeps the
-instances whose box reaches into the view and the disc, packing them into a buffer of their own and counting them in an
-indirect draw command, which the render pass draws from.  A node is drawn more than once a frame (each part of the frame, each
-shadow map), and every draw has a visible buffer and a command of its own, so one draw's rows are not another's.  A node whose
-``cull`` is False draws the whole set from the staged buffer without the pass.
+staged, as a storage buffer, and every draw of it first runs a compute pass (``shaders/slang/vegetation_cull.slang``)
+that keeps the instances whose box reaches into the view and the disc, packing them into a buffer of their own and
+counting them in an indirect draw command, which the render pass draws from.  A node is drawn more than once a frame
+(each part of the frame, each shadow map), and every draw has a visible buffer and a command of its own, so one draw's
+rows are not another's.  A node whose ``cull`` is False draws the whole set from the staged buffer without the pass.
 
-``shaders/slang/vegetation.slang`` is ``veg_mesh``, ``veg_clump`` and ``veg_billboard`` of the GL layers, with the dithered
-cross-fades between levels of detail counted from the lower left of the target as ``gl_FragCoord`` is.  Only the near meshes
-cast shadows, as they do on GL: the same vertices placed by the light and the cutout of the atlas.  The meshes and the clumps write the
-G-buffer the screen-space passes read (the ``*_fragment_gbuffer`` entries); the cards do not.
+``shaders/slang/vegetation.slang`` is ``veg_mesh``, ``veg_clump`` and ``veg_billboard`` of the GL layers, with the
+dithered cross-fades between levels of detail counted from the lower left of the target as ``gl_FragCoord`` is.  Only
+the near meshes cast shadows, as they do on GL: the same vertices placed by the light and the cutout of the atlas.  The
+meshes and the clumps write the G-buffer the screen-space passes read (the ``*_fragment_gbuffer`` entries); the cards do
+not.
 
 See ``docs/vegetation.rst#vegetation-rays``.
 """
@@ -48,7 +50,8 @@ CULL_BYTES = 8 * 16 + 3 * 16
 MAX_PLANES = 8
 #: The bytes of an indirect draw command: five 32-bit words.
 COMMAND_BYTES = 20
-#: How much larger than the set a visible buffer is made, so that a set that grows by a scatter does not make a new buffer each time.
+#: How much larger than the set a visible buffer is made, so that a set that grows by a scatter does not make a new
+#: buffer each time.
 HEADROOM = 1.5
 GROUP = 64
 _NO_ROWS = np.zeros((0, INSTANCE_FLOATS), np.float32)
@@ -66,13 +69,18 @@ _CULL_GROUP = (
 )
 #: One instance: its place and yaw, its scale and its shade.
 _ROW_LAYOUT = VertexLayout(INSTANCE_FLOATS * 4, (
-    VertexAttribute(VertexFormat.FLOAT32X4, 0, 3), VertexAttribute(VertexFormat.FLOAT32, 16, 4), VertexAttribute(VertexFormat.FLOAT32, 20, 5)), step=VertexStep.INSTANCE)
+    VertexAttribute(VertexFormat.FLOAT32X4, 0, 3), VertexAttribute(VertexFormat.FLOAT32, 16, 4),
+    VertexAttribute(VertexFormat.FLOAT32, 20, 5)), step=VertexStep.INSTANCE)
 _CARD_ROW_LAYOUT = VertexLayout(INSTANCE_FLOATS * 4, (
-    VertexAttribute(VertexFormat.FLOAT32X4, 0, 2), VertexAttribute(VertexFormat.FLOAT32, 16, 3), VertexAttribute(VertexFormat.FLOAT32, 20, 4)), step=VertexStep.INSTANCE)
+    VertexAttribute(VertexFormat.FLOAT32X4, 0, 2), VertexAttribute(VertexFormat.FLOAT32, 16, 3),
+    VertexAttribute(VertexFormat.FLOAT32, 20, 4)), step=VertexStep.INSTANCE)
 _MESH_LAYOUT = VertexLayout(32, (
-    VertexAttribute(VertexFormat.FLOAT32X3, 0, 0), VertexAttribute(VertexFormat.FLOAT32X3, 12, 1), VertexAttribute(VertexFormat.FLOAT32X2, 24, 2)))
-_CARD_LAYOUT = VertexLayout(20, (VertexAttribute(VertexFormat.FLOAT32X3, 0, 0), VertexAttribute(VertexFormat.FLOAT32X2, 12, 1)))
-_SHADOW_DEPTH = DepthState(True, CompareFunction.LESS, shadowmath.SHADOW_POLYGON_OFFSET_UNITS, shadowmath.SHADOW_POLYGON_OFFSET_FACTOR)
+    VertexAttribute(VertexFormat.FLOAT32X3, 0, 0), VertexAttribute(VertexFormat.FLOAT32X3, 12, 1),
+    VertexAttribute(VertexFormat.FLOAT32X2, 24, 2)))
+_CARD_LAYOUT = VertexLayout(20, (VertexAttribute(VertexFormat.FLOAT32X3, 0, 0),
+                                 VertexAttribute(VertexFormat.FLOAT32X2, 12, 1)))
+_SHADOW_DEPTH = DepthState(True, CompareFunction.LESS, shadowmath.SHADOW_POLYGON_OFFSET_UNITS,
+                           shadowmath.SHADOW_POLYGON_OFFSET_FACTOR)
 
 #: Where each kind of draw has its vertex and fragment stages.
 _ENTRIES = {
@@ -92,14 +100,23 @@ class _Culler:
 
     def __init__(self, device: Device) -> None:
         self.device = device
-        self.pipeline = device.create_compute_pipeline(ComputePipelineDescription(slang.module_program(device, 'vegetation_cull', compute='cull_rows'), (_CULL_GROUP,)))
+        self.pipeline = device.create_compute_pipeline(
+            ComputePipelineDescription(
+                slang.module_program(device, 'vegetation_cull', compute='cull_rows'), (_CULL_GROUP,)
+            )
+        )
         self.ring = UniformRing(device, CULL_BYTES)
 
-    def block(self, frame: NodeFrame, viewed: bool, disc: Optional[tuple[float, float, float]], extent: tuple[float, float, float],
+    def block(self, frame: NodeFrame, viewed: bool, disc: Optional[tuple[float, float, float]],
+              extent: tuple[float, float, float],
               count: int, commands: int) -> bytes:
-        """The ``Cull`` block of a pass over ``count`` rows, which keeps those in the view of ``frame`` where ``viewed``."""
-        used, held = frame.shared('vegetation cull planes', lambda: _cull_planes(frame.frustum_planes())) if viewed else _NO_PLANES
-        return held + _CULL_VALUES.pack(used, count, commands, 0, *(disc if disc is not None else (0.0, 0.0, -1.0)), 0.0, *extent, 0.0)
+        """The ``Cull`` block of a pass over ``count`` rows, which keeps those in the view of ``frame`` where
+        ``viewed``.
+        """
+        used, held = frame.shared('vegetation cull planes',
+                                  lambda: _cull_planes(frame.frustum_planes())) if viewed else _NO_PLANES
+        return held + _CULL_VALUES.pack(used, count, commands, 0, *(disc if disc is not None else (0.0, 0.0, -1.0)),
+                                        0.0, *extent, 0.0)
 
 
 def _cull_planes(planes: np.ndarray) -> tuple[int, bytes]:
@@ -119,15 +136,18 @@ class _Slot:
     """One draw's rows kept by the cull, and the command that counts them."""
 
     def __init__(self, device: Device, capacity: int, fresh: np.ndarray) -> None:
-        self.visible = device.create_buffer(BufferUsage.VERTEX | BufferUsage.STORAGE, size=max(capacity, INSTANCE_FLOATS * 4))
-        self.command = device.create_buffer(BufferUsage.STORAGE | BufferUsage.INDIRECT | BufferUsage.COPY_SRC, data=fresh)
+        self.visible = device.create_buffer(BufferUsage.VERTEX | BufferUsage.STORAGE,
+                                            size=max(capacity, INSTANCE_FLOATS * 4))
+        self.command = device.create_buffer(BufferUsage.STORAGE | BufferUsage.INDIRECT | BufferUsage.COPY_SRC,
+                                            data=fresh)
         self.groups: dict[Any, BindGroup] = {}
 
 
 class _Rows:
     """A staged set of rows on the device, and the slots its draws of one frame use."""
 
-    def __init__(self, drawer: NodeDrawer, rows: np.ndarray, extent: tuple[float, float, float], parts: list[tuple[int, bool]]) -> None:
+    def __init__(self, drawer: NodeDrawer, rows: np.ndarray, extent: tuple[float, float, float],
+                 parts: list[tuple[int, bool]]) -> None:
         self.device = drawer.device
         self.culler = cast(_Culler, drawer.shared.found(self.device, lambda: _Culler(drawer.device)))
         self.count = len(rows)
@@ -170,7 +190,8 @@ class _Rows:
         """The compute work that fills ``slot`` with the rows in view: a function of the frame's compute pass."""
         slot.command.write(self.fresh)
         self.culler.ring.begin(frame.serial)
-        buffer, offset = self.culler.ring.add(self.culler.block(frame, viewed, disc, self.extent, self.count, len(self.parts)))
+        buffer, offset = self.culler.ring.add(self.culler.block(frame, viewed, disc, self.extent, self.count,
+                                                                len(self.parts)))
         key = (buffer, self.source)
         group = slot.groups.get(key)
         if group is None:
@@ -190,14 +211,17 @@ class _Rows:
 
 def _staged(held: Optional[_Rows], drawer: NodeDrawer, rows: np.ndarray, extent: tuple[float, float, float],
             parts: list[tuple[int, bool]]) -> Optional[_Rows]:
-    """``rows`` on the device: in the buffers of ``held``, the set they replace, where they fit, and None for the first set with none."""
+    """``rows`` on the device: in the buffers of ``held``, the set they replace, where they fit, and None for the first
+    set with none.
+    """
     if held is not None and held.restage(rows, extent):
         return held
     return _Rows(drawer, rows, extent, parts) if len(rows) else None
 
 
 class _Texture:
-    """A vegetation picture on the device: an sRGB texture with its mip levels, and the sampler that repeats it or clamps it to its edges.
+    """A vegetation picture on the device: an sRGB texture with its mip levels, and the sampler that repeats it or
+    clamps it to its edges.
 
     Its transparent pixels are coloured (:mod:`~OpenGLContext.scenegraph.cutout`), as on OpenGL.
     """
@@ -206,7 +230,8 @@ class _Texture:
         texels = np.ascontiguousarray(np.asarray(bleed_colour(rgba_image(source))), dtype=np.uint8)
         height, width = texels.shape[:2]
         levels = max(width, height).bit_length()
-        self.texture = device.create_texture(width, height, TextureFormat.RGBA8_SRGB, TextureUsage.SAMPLED | TextureUsage.COPY_DST,
+        self.texture = device.create_texture(width, height, TextureFormat.RGBA8_SRGB,
+                                             TextureUsage.SAMPLED | TextureUsage.COPY_DST,
                                              mip_levels=levels)
         nodedrawers.write_pictures(device, self.texture, [texels], levels)
         self.sampler = device.create_sampler(filter='linear', wrap=wrap, mipmap='linear')
@@ -217,7 +242,11 @@ class _Mesh:
 
     def __init__(self, device: Device, vertices: np.ndarray, indices: Optional[np.ndarray]) -> None:
         self.vertices = device.create_buffer(BufferUsage.VERTEX, data=np.ascontiguousarray(vertices, np.float32))
-        self.indices = None if indices is None else device.create_buffer(BufferUsage.INDEX, data=np.ascontiguousarray(indices, np.uint32))
+        self.indices = (
+            None
+            if indices is None
+            else device.create_buffer(BufferUsage.INDEX, data=np.ascontiguousarray(indices, np.uint32))
+        )
         self.count = len(vertices) if indices is None else len(indices)
 
 
@@ -231,7 +260,9 @@ class _Maps:
 
 
 class _Proxy:
-    """The triangles of a tree's part as the ray scene holds them: the arrays a :class:`~OpenGLContext.passes.device.rayrecords.FrameRays` reads, and the material rays read of them."""
+    """The triangles of a tree's part as the ray scene holds them: the arrays a
+    :class:`~OpenGLContext.passes.device.rayrecords.FrameRays` reads, and the material rays read of them.
+    """
 
     __slots__ = ('__weakref__', 'arrays', 'hit_rows', 'material')
 
@@ -240,7 +271,8 @@ class _Proxy:
 
     def __init__(self, parts: tuple[np.ndarray, ...], picture: '_Texture') -> None:
         position, normal, uv, index = parts
-        self.arrays = SimpleNamespace(attributes={'POSITION': position, 'NORMAL': normal, 'TEXCOORD_0': uv}, indices=np.asarray(index, np.uint32))
+        self.arrays = SimpleNamespace(attributes={'POSITION': position, 'NORMAL': normal, 'TEXCOORD_0': uv},
+                                      indices=np.asarray(index, np.uint32))
         self.hit_rows = None
         factors = {'base_color': (1.0, 1.0, 1.0), 'emissive': (0.0, 0.0, 0.0), 'metallic': 0.0, 'roughness': 0.9}
         tail = framescene.object_tail(factors, 1.0, 1, False, alpha_cutoff=self.CUTOFF)
@@ -248,9 +280,11 @@ class _Proxy:
 
 
 def instance_worlds(rows: np.ndarray, path: np.ndarray) -> np.ndarray:
-    """The row-vector world matrices of the instances ``rows`` (x, y, z, yaw, scale, shade) of a node reached by the matrix ``path``.
+    """The row-vector world matrices of the instances ``rows`` (x, y, z, yaw, scale, shade) of a node reached by the
+    matrix ``path``.
 
-    An instance is turned about +Y by its yaw, scaled and moved to its base point, as ``instance_place`` of ``vegetation.slang`` does.
+    An instance is turned about +Y by its yaw, scaled and moved to its base point, as ``instance_place`` of
+    ``vegetation.slang`` does.
     """
     rows = np.asarray(rows, np.float64).reshape(-1, INSTANCE_FLOATS)
     cos, sin, scale = np.cos(rows[:, 3]), np.sin(rows[:, 3]), rows[:, 4]
@@ -266,8 +300,8 @@ def instance_worlds(rows: np.ndarray, path: np.ndarray) -> np.ndarray:
 
 def view_values(frame: NodeFrame, model_view: np.ndarray, clip: np.ndarray, sun: Optional[np.ndarray],
                 sun_color: tuple[float, float, float]) -> tuple[float, bytes, np.ndarray, bytes]:
-    """What every layer at one place under one sun reads of a view: the eye-space z of its origin, and the ``Veg`` block as its matrices,
-    its eight vectors (the last three for :meth:`_Layer.constants` to fill) and the display."""
+    """What every layer at one place under one sun reads of a view: the eye-space z of its origin, and the ``Veg`` block
+    as its matrices, its eight vectors (the last three for :meth:`_Layer.constants` to fill) and the display."""
     rotation = np.asarray(model_view)[:3, :3].T
     up = rotation @ UP_WORLD
     rows = np.zeros((8, 4), np.float32)
@@ -284,7 +318,8 @@ def view_values(frame: NodeFrame, model_view: np.ndarray, clip: np.ndarray, sun:
 
 
 class _Layer(NodeDrawer):
-    """What the three vegetation nodes share: the uniform block, the pipelines and the draw of a set through the cull."""
+    """What the three vegetation nodes share: the uniform block, the pipelines and the draw of a set through the cull.
+    """
 
     casts = False
     #: Which stages draw the node: a key of ``_ENTRIES``.
@@ -301,11 +336,14 @@ class _Layer(NodeDrawer):
 
     # -- what a subclass says ------------------------------------------------------
     def sets(self) -> list[tuple[_Rows, list[tuple[_Mesh, _Texture]]]]:
-        """Each staged set with the meshes drawn from it, one for each part of its command, with the picture each wears."""
+        """Each staged set with the meshes drawn from it, one for each part of its command, with the picture each wears.
+        """
         raise NotImplementedError
 
     def constants(self, block: np.ndarray) -> None:
-        """Write the node's own values into the ``card``, ``levels`` and ``fades`` rows of ``block`` (a ``(3, 4)`` array)."""
+        """Write the node's own values into the ``card``, ``levels`` and ``fades`` rows of ``block`` (a ``(3, 4)``
+        array).
+        """
 
     # -- the block and the pipelines ---------------------------------------------------
     def veg_block(self, head: bytes, rows: np.ndarray, tail: bytes) -> bytes:
@@ -326,9 +364,11 @@ class _Layer(NodeDrawer):
                 state = PipelineState(depth=_SHADOW_DEPTH)
             else:
                 state = PipelineState(cull=CullMode.NONE, front_face=FrontFace(front_face),
-                                      depth=gbuffertargets.DEPTH if target.gbuffer else DepthState(True, CompareFunction.LESS))
+                                      depth=gbuffertargets.DEPTH if target.gbuffer
+                                      else DepthState(True, CompareFunction.LESS))
             found = self._pipelines[key] = self.device.create_pipeline(pipelines.description(
-                state, program=slang.module_program(self.device, 'vegetation', vertex=vertex, fragment=fragment), vertex_layouts=layouts,
+                state, program=slang.module_program(self.device, 'vegetation', vertex=vertex, fragment=fragment),
+                vertex_layouts=layouts,
                 bind_groups=(_GROUP,), color_format=target.color_format, depth_format=target.depth_format,
                 extra_color_formats=target.extra_formats))
         return found
@@ -338,7 +378,8 @@ class _Layer(NodeDrawer):
         found = self._groups.get(key)
         if found is None:
             found = self._groups[key] = self.device.create_bind_group(pipeline, 0, [
-                BufferBinding(0, buffer, size=VEG_BYTES), TextureBinding(1, picture.texture), SamplerBinding(2, picture.sampler)])
+                BufferBinding(0, buffer, size=VEG_BYTES), TextureBinding(1, picture.texture),
+                SamplerBinding(2, picture.sampler)])
         return found
 
     # -- the draws ---------------------------------------------------------------------
@@ -353,9 +394,13 @@ class _Layer(NodeDrawer):
         if not sets:
             return []
         matrix, sun = np.asarray(path.transformMatrix(), dtype=np.float64), getattr(self.node, 'sun', None)
-        # The layers of a scene are mostly at one place under one sun, so what a view makes of those is worked out for them together.
-        name = ('vegetation view', matrix.tobytes(), view.tobytes(), clip.tobytes(), None if sun is None else np.asarray(sun).tobytes(), self.sun_color)
-        depth, head, vectors, tail = frame.shared(name, lambda: view_values(frame, matrix @ view, clip, sun, self.sun_color))
+        # The layers of a scene are mostly at one place under one sun, so what a view makes of those is worked out for
+        # them together.
+        name = ('vegetation view', matrix.tobytes(), view.tobytes(), clip.tobytes(),
+                None if sun is None else np.asarray(sun).tobytes(), self.sun_color)
+        depth, head, vectors, tail = frame.shared(
+            name, lambda: view_values(frame, matrix @ view, clip, sun, self.sun_color)
+        )
         self.ring.begin(frame.serial)
         buffer, offset = self.ring.add(self.veg_block(head, vectors, tail))
         front = framescene.turned_front_face('ccw', frame.mirrored)
@@ -367,11 +412,13 @@ class _Layer(NodeDrawer):
                 continue
             slot = rows.slot(frame.serial) if culls else None
             compute = rows.cull(slot, frame, not shadow, disc) if slot is not None else None
-            draws.append(NodeDraw(self.recorder(rows, meshes, slot, buffer, offset, front, shadow), depth, compute=compute,
+            draws.append(NodeDraw(self.recorder(rows, meshes, slot, buffer, offset, front, shadow), depth,
+                                  compute=compute,
                                   gbuffer=self.gbuffer and not shadow))
         return draws
 
-    def recorder(self, rows: _Rows, meshes: list[tuple[_Mesh, _Texture]], slot: Optional[_Slot], buffer: Buffer, offset: int,
+    def recorder(self, rows: _Rows, meshes: list[tuple[_Mesh, _Texture]], slot: Optional[_Slot], buffer: Buffer,
+                 offset: int,
                  front: str, shadow: bool) -> Any:
         kind = 'depth' if shadow else self.kind
 
@@ -397,12 +444,15 @@ class _Layer(NodeDrawer):
     def draws(self, frame: NodeFrame, path: Any) -> list[NodeDraw]:
         return self.planned(frame, path, frame.model_view, frame.clip, False)
 
-    def shadow_draws(self, frame: NodeFrame, path: Any, view: np.ndarray, clip: np.ndarray, size: int) -> list[NodeDraw]:
+    def shadow_draws(self, frame: NodeFrame, path: Any, view: np.ndarray, clip: np.ndarray,
+                     size: int) -> list[NodeDraw]:
         return self.planned(frame, path, view, clip, True)
 
     def shadow_key(self, path: Any) -> tuple[tuple, tuple]:
         node = self.node
-        return ((path.transformMatrix(),), (getattr(node, 'generation', 0), bool(getattr(node, 'drawn', True)), bool(getattr(node, 'cull', True)), self.disc()))
+        return ((path.transformMatrix(),),
+                (getattr(node, 'generation', 0), bool(getattr(node, 'drawn', True)), bool(getattr(node, 'cull', True)),
+                 self.disc()))
 
 
 class BillboardDrawer(_Layer):
@@ -416,7 +466,8 @@ class BillboardDrawer(_Layer):
         super().__init__(device, node, shared)
         self._held: Optional[tuple] = None
         self._set: Optional[_Rows] = None
-        quad = np.array([(-0.5, 0, 0, 0, 1), (0.5, 0, 0, 1, 1), (0.5, 1, 0, 1, 0), (-0.5, 0, 0, 0, 1), (0.5, 1, 0, 1, 0), (-0.5, 1, 0, 0, 0)], np.float32)
+        quad = np.array([(-0.5, 0, 0, 0, 1), (0.5, 0, 0, 1, 1), (0.5, 1, 0, 1, 0), (-0.5, 0, 0, 0, 1),
+                         (0.5, 1, 0, 1, 0), (-0.5, 1, 0, 0, 0)], np.float32)
         self._mesh = _Mesh(device, quad, None)
         self._picture = _Texture(device, node.texture, 'clamp')
         node.culledOnGPU = True
@@ -447,7 +498,8 @@ class ClumpDrawer(_Layer):
         self._mesh = _Mesh(device, np.concatenate([node.P, node.N, node.UV], 1), node.idx)
         P = node.P
         #: How far the mesh reaches sideways, up and down from its base.
-        self._extent = ((float(np.hypot(P[:, 0], P[:, 2]).max()), max(float(P[:, 1].max()), 0.0), max(-float(P[:, 1].min()), 0.0))
+        self._extent = ((float(np.hypot(P[:, 0], P[:, 2]).max()), max(float(P[:, 1].max()), 0.0),
+                         max(-float(P[:, 1].min()), 0.0))
                         if len(P) else (0.0, 0.0, 0.0))
         self._picture = _Texture(device, node.texture_src)
 
@@ -484,7 +536,8 @@ class MeshDrawer(_Layer):
             for (position, normal, uv, index), path in node.species_parts(entry):
                 if path not in pictures:
                     pictures[path] = _Texture(device, path)
-                parts.append((_Mesh(device, np.concatenate([position, normal, uv], 1), index.astype(np.uint32)), pictures[path]))
+                parts.append((_Mesh(device, np.concatenate([position, normal, uv], 1), index.astype(np.uint32)),
+                              pictures[path]))
                 proxies.append(_Proxy((position, normal, uv, index), pictures[path]))
             self._species.append((parts, None))
             self._proxies.append(proxies)
@@ -508,9 +561,11 @@ class MeshDrawer(_Layer):
         pass
 
     def ray_proxies(self, path: Any) -> Optional[RayProxies]:
-        """The trees of the near set as meshes of the ray scene: each species' parts at each row, the same meshes the node draws.
+        """The trees of the near set as meshes of the ray scene: each species' parts at each row, the same meshes the
+        node draws.
 
-        What the ray scene holds changes with the near set, which the node stages as the camera moves, and with the matrix the node is reached by.
+        What the ray scene holds changes with the near set, which the node stages as the camera moves, and with the
+        matrix the node is reached by.
         """
         self.sets()
         matrix = np.asarray(path.transformMatrix(), np.float64)

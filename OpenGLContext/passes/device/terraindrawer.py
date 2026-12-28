@@ -1,9 +1,9 @@
 """Splat-textured ground on a render device: ``SplatTerrain`` and the ``GroundPatch`` meshes of a streamed world.
 
-The draw is ``shaders/slang/terrain.slang``, which follows ``terrain_splat.frag``: up to four detail materials blended by
-the control map over world XZ, a normal perturbed by the detail normals, the baked sun term and the sky and ground
-ambient, then the display and fog of the frame (``_layer_display.slang``).  The ground casts into the shadow
-maps with its mesh alone, and writes the G-buffer the screen-space passes read (``terrain_fragment_gbuffer``).
+The draw is ``shaders/slang/terrain.slang``, which follows ``terrain_splat.frag``: up to four detail materials blended
+by the control map over world XZ, a normal perturbed by the detail normals, the baked sun term and the sky and ground
+ambient, then the display and fog of the frame (``_layer_display.slang``).  The ground casts into the shadow maps with
+its mesh alone, and writes the G-buffer the screen-space passes read (``terrain_fragment_gbuffer``).
 
 A :class:`GroundShading` is one world's ground, so the textures made from it (the colour and normal layers as
 array textures with their mip levels, the control map and the baked light) and the pipelines are shared by every
@@ -47,9 +47,11 @@ _GROUP = (
 )
 _DEPTH_GROUP = (BindingLayout(7, BindingKind.UNIFORM, ShaderStages.VERTEX, dynamic=True),)
 #: A ground vertex: its position and normal.
-_LAYOUT = VertexLayout(24, (VertexAttribute(VertexFormat.FLOAT32X3, 0, 0), VertexAttribute(VertexFormat.FLOAT32X3, 12, 1)))
+_LAYOUT = VertexLayout(24, (VertexAttribute(VertexFormat.FLOAT32X3, 0, 0),
+                            VertexAttribute(VertexFormat.FLOAT32X3, 12, 1)))
 #: The depth pass's polygon offset, the shadow maps' own.
-_SHADOW_DEPTH = DepthState(True, CompareFunction.LESS, shadowmath.SHADOW_POLYGON_OFFSET_UNITS, shadowmath.SHADOW_POLYGON_OFFSET_FACTOR)
+_SHADOW_DEPTH = DepthState(True, CompareFunction.LESS, shadowmath.SHADOW_POLYGON_OFFSET_UNITS,
+                           shadowmath.SHADOW_POLYGON_OFFSET_FACTOR)
 
 
 def _array_texture(device: Device, images: list[np.ndarray]) -> Texture:
@@ -63,9 +65,11 @@ def _array_texture(device: Device, images: list[np.ndarray]) -> Texture:
 
 
 class _Ground:
-    """What the patches of one :class:`GroundShading` share on a device: its textures, samplers, pipelines and uniform blocks.
+    """What the patches of one :class:`GroundShading` share on a device: its textures, samplers, pipelines and uniform
+    blocks.
 
-    The shading is the weak key these are kept under (:class:`~OpenGLContext.passes.device.nodedrawers.SharedResources`), so nothing here refers to it.
+    The shading is the weak key these are kept under
+    (:class:`~OpenGLContext.passes.device.nodedrawers.SharedResources`), so nothing here refers to it.
     """
 
     def __init__(self, device: Device, shading: ground.GroundShading) -> None:
@@ -91,17 +95,20 @@ class _Ground:
 
     def pipeline(self, target: NodeTarget, front_face: str) -> Pipeline:
         """The ground's pipeline for a pass of ``target``'s formats, or its depth pipeline for a shadow map's."""
-        key = (target.color_format, target.depth_format, front_face if not target.shadow else None, target.shadow, target.gbuffer)
+        key = (target.color_format, target.depth_format, front_face if not target.shadow else None, target.shadow,
+               target.gbuffer)
         found = self._pipelines.get(key)
         if found is None:
             if target.shadow:
                 state = PipelineState(depth=_SHADOW_DEPTH)
                 found = self.device.create_pipeline(pipelines.description(
                     state, program=slang.module_program(self.device, 'terrain', vertex='terrain_depth_vertex'),
-                    vertex_layouts=(_LAYOUT,), bind_groups=(_DEPTH_GROUP,), color_format=None, depth_format=target.depth_format))
+                    vertex_layouts=(_LAYOUT,), bind_groups=(_DEPTH_GROUP,), color_format=None,
+                    depth_format=target.depth_format))
             else:
                 state = PipelineState(cull=CullMode.BACK, front_face=FrontFace(front_face),
-                                      depth=gbuffertargets.DEPTH if target.gbuffer else DepthState(True, CompareFunction.LESS))
+                                      depth=gbuffertargets.DEPTH if target.gbuffer
+                                      else DepthState(True, CompareFunction.LESS))
                 found = self.device.create_pipeline(pipelines.description(
                     state, program=slang.module_program(
                         self.device, 'terrain', vertex='terrain_vertex',
@@ -187,7 +194,8 @@ class TerrainDrawer(NodeDrawer):
         normal[:3, :3] = np.asarray(model_view)[:3, :3]
         shared.ring.begin(frame.serial)
         buffer, offset = shared.ring.add(
-            framescene.matrix_bytes(patch.model) + framescene.matrix_bytes(model_view) + framescene.matrix_bytes(frame.clip)
+            framescene.matrix_bytes(patch.model) + framescene.matrix_bytes(model_view)
+            + framescene.matrix_bytes(frame.clip)
             + framescene.matrix_bytes(normal) + rows.tobytes() + nodedrawers.display_block(frame))
         front = nodedrawers.front_face_of(model_view, frame)
         depth = float(model_view[3, 2])
@@ -206,7 +214,8 @@ class TerrainDrawer(NodeDrawer):
         patch = self.patch()
         return ((path.transformMatrix(), *((None, None) if patch is None else (patch.vertices, patch.indices))), ())
 
-    def shadow_draws(self, frame: NodeFrame, path: Any, view: np.ndarray, clip: np.ndarray, size: int) -> list[NodeDraw]:
+    def shadow_draws(self, frame: NodeFrame, path: Any, view: np.ndarray, clip: np.ndarray,
+                     size: int) -> list[NodeDraw]:
         patch = self.patch()
         if patch is None:
             return []

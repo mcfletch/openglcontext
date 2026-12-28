@@ -236,7 +236,6 @@ select = [
     "BLE001",  # a broad except, in the render packages (per-file-ignores, below)
 ]
 ignore = [
-    "E501",  # line too long (handled by formatter)
     "E741",  # ambiguous variable name
     # `from OpenGL.GL import *` is how a GL program is written, and this engine
     # is written that way throughout; the names are there at run time. What
@@ -288,7 +287,12 @@ ignore = [
 "wgpu.gpu.request_adapter_sync".msg = "find an adapter through OpenGLContext.backends.webgpu.glbackend, whose OpenGL ones can be dropped with a GLX context current"
 "os.getenv".msg = "read through OpenGLContext.renderoptions (env_flag, env_number, env_choice, env_text, their _once forms)"
 
+[tool.ruff.lint.pycodestyle]
+max-line-length = 120
+
 [tool.ruff.lint.per-file-ignores]
+# E501, a line over 120 characters, holds for the passes.
+"!OpenGLContext/passes/**" = ["E501"]
 # BLE001 holds for the render path, where a handler that catches everything hides
 # the defect that raised: passes, render and backends.  Each handler
 # that stays there gives its reason, and calls

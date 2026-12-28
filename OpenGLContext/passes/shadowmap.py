@@ -51,7 +51,9 @@ def _depth_texture(size: int, **shape: Any) -> TextureObject:
 
 
 class _ShadowMaps:
-    """What the three kinds of shadow map share: a depth texture, the depth-only target that draws into it, and the pass open on it."""
+    """What the three kinds of shadow map share: a depth texture, the depth-only target that draws into it, and the pass
+    open on it.
+    """
 
     #: Named in the log where the driver refuses the target.
     KIND = 'shadow'
@@ -84,7 +86,8 @@ class _ShadowMaps:
         return self._names()
 
     def _begin(self, depth: TextureTarget, keep: bool = False) -> bool:
-        """Begin a pass that clears ``depth``, or continue the one open on the next layer or face; False where the target is incomplete.
+        """Begin a pass that clears ``depth``, or continue the one open on the next layer or face; False where the
+        target is incomplete.
 
         A run of layers or faces is one pass, which puts the framebuffer and viewport back once, at :meth:`unbind`.
         With ``keep`` the pass keeps what ``depth`` holds.
@@ -228,7 +231,9 @@ class ShadowMapCubeArray(_ShadowMaps):
             return None
 
     def keep_layers(self, size: Optional[int] = None, num_cubes: Optional[int] = None) -> bool:
-        """Begin a depth pass on every layer-face of the array, keeping what they hold, for a draw that writes ``gl_Layer`` (``cube*6 + face``); :meth:`unbind` ends it."""
+        """Begin a depth pass on every layer-face of the array, keeping what they hold, for a draw that writes
+        ``gl_Layer`` (``cube*6 + face``); :meth:`unbind` ends it.
+        """
         names = self._ensure(size or self.size, num_cubes or self.num_cubes)
         if names is None:
             return False
@@ -236,7 +241,9 @@ class ShadowMapCubeArray(_ShadowMaps):
 
     def bind_face(self, cube_index: int, face: int, size: Optional[int] = None,
                   num_cubes: Optional[int] = None) -> bool:
-        """Begin a depth pass on one cube's one face (layer-face cube*6+face), clearing it, or continue the pass on it; :meth:`unbind` ends it."""
+        """Begin a depth pass on one cube's one face (layer-face cube*6+face), clearing it, or continue the pass on it;
+        :meth:`unbind` ends it.
+        """
         names = self._ensure(size or self.size, num_cubes or self.num_cubes)
         if names is None:
             return False
@@ -273,7 +280,9 @@ class ShadowMapCube(_ShadowMaps):
             return None
 
     def keep_layers(self, size: Optional[int] = None) -> bool:
-        """Begin a depth pass on all six faces, keeping what they hold, for a draw that writes ``gl_Layer`` (the face); :meth:`unbind` ends it."""
+        """Begin a depth pass on all six faces, keeping what they hold, for a draw that writes ``gl_Layer`` (the face);
+        :meth:`unbind` ends it.
+        """
         names = self._ensure(size or self.size)
         if names is None:
             return False

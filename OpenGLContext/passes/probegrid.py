@@ -38,9 +38,11 @@ from OpenGLContext.scenegraph import imagebasedlight
 __all__ = [
     'BAND_FACTORS', 'DEFAULT_BIAS', 'DC_SCALE', 'MODES', 'TILE', 'TILE_INTERIOR',
     'LUMINANCE', 'ProbeLayout', 'ProbeSchedule',
-    'bake_capture', 'buried_probes', 'chebyshev_visibility', 'cube_directions', 'evaluate', 'irradiance_coefficients', 'project_cube',
+    'bake_capture', 'buried_probes', 'chebyshev_visibility', 'cube_directions', 'evaluate', 'irradiance_coefficients',
+    'project_cube',
     'depth_to_distance', 'project_visibility', 'sample_irradiance', 'sh_basis', 'sh_volume',
-    'specular_normalisation', 'texel_solid_angles', 'visibility_atlas', 'visibility_lookup', 'visibility_tile', 'visibility_weights',
+    'specular_normalisation', 'texel_solid_angles', 'visibility_atlas', 'visibility_lookup', 'visibility_tile',
+    'visibility_weights',
 ]
 
 #: Texels on a side of a probe's visibility tile, the one-texel border included.
@@ -88,7 +90,8 @@ _SH_2C = 0.25 * math.sqrt(15.0 / math.pi)
 def sh_basis(directions: np.ndarray) -> np.ndarray:
     """The nine real spherical-harmonic functions at each unit direction: ``(..., 3)`` to ``(..., 9)``.
 
-    Ordered 1, y, z, x, xy, yz, 3 z^2 - 1, xz, x^2 - y^2, as :mod:`~OpenGLContext.scenegraph.imagebasedlight` orders them.
+    Ordered 1, y, z, x, xy, yz, 3 z^2 - 1, xz, x^2 - y^2, as :mod:`~OpenGLContext.scenegraph.imagebasedlight` orders
+    them.
     """
     d = np.asarray(directions, dtype='d')
     x, y, z = d[..., 0], d[..., 1], d[..., 2]
@@ -148,9 +151,10 @@ def project_cube(faces: np.ndarray) -> np.ndarray:
     :func:`irradiance_coefficients` is what a probe stores.
     """
     values = np.asarray(faces, dtype='d')[..., :3]
-    # einsum and not a matrix product: a product this large is split across BLAS threads, which then spin for a tenth of a second
-    # after it and keep every core busy for as long as captures keep arriving.
-    found: np.ndarray = np.einsum('ni,nj->ij', _capture_tables(values.shape[1]).basis, values.reshape(-1, 3), optimize=False)
+    # einsum and not a matrix product: a product this large is split across BLAS threads, which then spin for a tenth of
+    # a second after it and keep every core busy for as long as captures keep arriving.
+    found: np.ndarray = np.einsum('ni,nj->ij', _capture_tables(values.shape[1]).basis, values.reshape(-1, 3),
+                                  optimize=False)
     return found
 
 
@@ -184,7 +188,8 @@ class ProbeLayout:
     far in metres past the box the grid still lights fully, before its coverage fades.
     """
 
-    def __init__(self, center: Sequence[float], size: Sequence[float], counts: Sequence[int], margin: float = 0.0) -> None:
+    def __init__(self, center: Sequence[float], size: Sequence[float], counts: Sequence[int],
+                 margin: float = 0.0) -> None:
         self.margin = float(margin)
         if not (math.isfinite(self.margin) and self.margin >= 0.0):
             raise ValueError('a probe grid\'s margin is a distance of 0 or more, not %r' % (margin,))
@@ -220,7 +225,8 @@ class ProbeLayout:
 
     @property
     def fade(self) -> float:
-        """How far outside the box the grid's coverage runs out: one probe spacing, or half the box for a single probe."""
+        """How far outside the box the grid's coverage runs out: one probe spacing, or half the box for a single probe.
+        """
         widest = float(self.spacing.max())
         return widest if widest > 0.0 else max(0.5 * float(self.size.max()), 1e-3)
 
@@ -315,15 +321,19 @@ def chebyshev_visibility(distance: np.ndarray, mean: np.ndarray, mean_squared: n
 
 
 def _tile_directions() -> np.ndarray:
-    """The unit direction at the centre of each interior texel of a visibility tile, ``(6, 6, 3)`` by ``[row, column]``."""
+    """The unit direction at the centre of each interior texel of a visibility tile, ``(6, 6, 3)`` by ``[row, column]``.
+    """
     centres = (np.arange(TILE_INTERIOR) + 0.5) / TILE_INTERIOR * 2.0 - 1.0
     x, y = np.meshgrid(centres, centres)
-    return np.asarray(normalcoding.decode(np.stack([x, y], axis=-1).reshape(-1, 2))).reshape(TILE_INTERIOR, TILE_INTERIOR, 3)
+    return np.asarray(normalcoding.decode(np.stack([x, y], axis=-1).reshape(-1, 2))).reshape(
+        TILE_INTERIOR, TILE_INTERIOR, 3
+    )
 
 
 @functools.lru_cache(maxsize=8)
 def visibility_weights(size: int) -> np.ndarray:
-    """The weight of each texel of a cube of ``size`` texels a face in each texel of a visibility record, ``(36, 6 * size * size)``.
+    """The weight of each texel of a cube of ``size`` texels a face in each texel of a visibility record, ``(36, 6 *
+    size * size)``.
 
     Solid angle times the cosine to the power 50 between the texel's direction and the record texel's; made once for
     a size, and not writable, since every probe of that size shares it.
@@ -485,7 +495,8 @@ def specular_normalisation(grid_along: np.ndarray, probe_along: np.ndarray, cove
     if direct is not None:
         grid = grid + np.asarray(direct, dtype='d')
     probe = np.asarray(probe_along, dtype='d')
-    ratio = np.where(probe > _NORMALISATION_FLOOR, np.clip(grid / np.maximum(probe, _NORMALISATION_FLOOR), 0.0, 1.0), 1.0)
+    ratio = np.where(probe > _NORMALISATION_FLOOR, np.clip(grid / np.maximum(probe, _NORMALISATION_FLOOR), 0.0, 1.0),
+                     1.0)
     return np.asarray(1.0 + np.asarray(coverage, dtype='d')[..., None] * (ratio - 1.0))
 
 

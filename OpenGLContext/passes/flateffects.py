@@ -147,7 +147,8 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
     _screen_space_guard: Optional[LayerGuard] = None
     #: Whether the log has said the context has too few draw buffers for the G-buffer.
     _screen_space_refused = False
-    #: Whether the log has said the context cannot render to RGBA16F, which bloom, the resolve and the G-buffer are drawn into.
+    #: Whether the log has said the context cannot render to RGBA16F, which bloom, the resolve and the G-buffer are
+    #: drawn into.
     _float_refused = False
     #: Frames the screen-space passes have run, which turns their sampling pattern from one to the next.
     _screen_space_frames = 0
@@ -845,7 +846,8 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         temporal = screen_space = False
         if self.supports_bloom:
             driver = self.temporalDriver()
-            driver.configure(self, bool(getattr(self.context, 'renderingForCapture', False) or getattr(self.context, 'recording', False)))
+            driver.configure(self, bool(getattr(self.context, 'renderingForCapture', False)
+                                        or getattr(self.context, 'recording', False)))
             temporal = driver.wanted
             screen_space = self.screenSpaceWanted()
         if not (glow or temporal or screen_space):
@@ -869,9 +871,9 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         """False where an option is on that draws into RGBA16F targets and the context cannot render to them.
 
         Bloom, the temporal resolve and the screen-space passes all draw the scene into a linear RGBA16F target
-        (``float_render_target`` of :class:`~OpenGLContext.render.capabilities.RenderCapabilities`: ``GL_EXT_color_buffer_float``
-        on ES 3.0 and 3.1). Where the context cannot, the frame is drawn straight to the window as it is with the options off,
-        and the log says so once.
+        (``float_render_target`` of :class:`~OpenGLContext.render.capabilities.RenderCapabilities`:
+        ``GL_EXT_color_buffer_float`` on ES 3.0 and 3.1). Where the context cannot, the frame is drawn straight to the
+        window as it is with the options off, and the log says so once.
         """
         if not self.frameOptions().hdr_wanted:
             return True
@@ -908,8 +910,13 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         if buffers < GBUFFER_DRAW_BUFFERS:
             if not self._screen_space_refused:
                 self._screen_space_refused = True
-                log.info('ambient occlusion and screen-space reflections need %d draw buffers and colour attachments and this '
-                         'context has %d; they are off', GBUFFER_DRAW_BUFFERS, buffers)
+                log.info(
+                    'ambient occlusion and screen-space reflections need %d draw buffers and colour attachments and '
+                    'this '
+                    'context has %d; they are off',
+                    GBUFFER_DRAW_BUFFERS,
+                    buffers,
+                )
             return False
         return True
 
@@ -925,7 +932,8 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         return self.framePlan.screen_space or history is None or history.moved_before
 
     def motionWanted(self) -> bool:
-        """Whether a temporally resolved frame writes the G-buffer, for the motion of the shapes that move on their own."""
+        """Whether a temporally resolved frame writes the G-buffer, for the motion of the shapes that move on their own.
+        """
         return (hasattr(self._litProgram(), 'set_gbuffer') and self._gbufferBuffers() >= GBUFFER_DRAW_BUFFERS)
 
     @staticmethod
@@ -998,16 +1006,19 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
             if self._ambient_occlusion is None:
                 self._ambient_occlusion = AmbientOcclusion()
             corrected = self._ambient_occlusion.apply(
-                scene, depth, buffers, projection, options.occlusion_radius, 1.0, number, ambient_specular=probe_specular,
+                scene, depth, buffers, projection, options.occlusion_radius, 1.0, number,
+                ambient_specular=probe_specular,
                 ambient_diffuse=probe_diffuse)
         return corrected
 
     def correctOpaque(self, toRender: list, transmissive: set) -> bool:
-        """Make the screen-space corrections in the scene's colour now, before glass and blended surfaces are drawn over it.
+        """Make the screen-space corrections in the scene's colour now, before glass and blended surfaces are drawn over
+        it.
 
-        The G-buffer describes the opaque surfaces alone, so what it corrects is the picture of those. Glass then refracts the
-        corrected light. ``transmissive`` holds the indices of the glass among the records ``toRender``. Returns whether the picture was
-        corrected: a frame with nothing seen through is corrected at its end, with no copy.
+        The G-buffer describes the opaque surfaces alone, so what it corrects is the picture of those. Glass then
+        refracts the corrected light. ``transmissive`` holds the indices of the glass among the records ``toRender``.
+        Returns whether the picture was corrected: a frame with nothing seen through is corrected at its end, with no
+        copy.
         """
         pass_ = self._bloom_pass
         plan = self.framePlan
@@ -1030,7 +1041,9 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
             self._frame_history.remember(shown, frames[0].modelproj)
 
     def levelScale(self) -> float:
-        """The share of the window's coverage the levels of detail are chosen for: the fraction of the window's size the frame is drawn at (1 unless ``taau`` resolves it) times ``quality.levelDetail``."""
+        """The share of the window's coverage the levels of detail are chosen for: the fraction of the window's size the
+        frame is drawn at (1 unless ``taau`` resolves it) times ``quality.levelDetail``.
+        """
         driver = self._temporal
         drawn = 1.0 if driver is None or not driver.wanted else float(driver.plan.effective_scale)
         return drawn * renderoptions.option_number(self, 'quality.levelDetail')
@@ -1061,12 +1074,11 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
     def _askForConvergence(self) -> None:
         """Tell the context how many frames the resolve still wants, and ask for the next one if any.
 
-        A window draws only when something changes, and a history takes several frames to reach the
-        picture a still camera converges on. :meth:`Context.noteConvergence
-        <OpenGLContext.context.Context.noteConvergence>` keeps the count for the loop and for a
-        settled capture; the request is the one a frame that is not finished makes.  A light-probe grid kept fresh by captures
-        wants frames until its light has settled as well, and screen-space reflections and bounce light until their
-        rays have averaged out.
+        A window draws only when something changes, and a history takes several frames to reach the picture a still
+        camera converges on. :meth:`Context.noteConvergence <OpenGLContext.context.Context.noteConvergence>` keeps the
+        count for the loop and for a settled capture; the request is the one a frame that is not finished makes.  A
+        light-probe grid kept fresh by captures wants frames until its light has settled as well, and screen-space
+        reflections and bounce light until their rays have averaged out.
         """
         wanted = self._temporal.frames_to_converge() if self._temporal is not None else 0
         grids = getattr(self, 'probeGridFramesToSettle', None)
@@ -1113,7 +1125,8 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
             self._temporal_timer.end()
 
     def beginMotion(self, frames: Sequence[Any]) -> None:
-        """Start the frame's motion: this frame's projection and the one before, which the lit programs draw it between."""
+        """Start the frame's motion: this frame's projection and the one before, which the lit programs draw it between.
+        """
         if not self.framePlan.gbuffer or len(frames) != 1:
             return
         if self._motion is None:
@@ -1143,14 +1156,17 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         return int(key)
 
     def previousMatrices(self, records: Sequence[Any], matrices: "Sequence[Any] | np.ndarray") -> Optional[np.ndarray]:
-        """The modelview each of ``records`` had a frame ago, for the matrices it has now; None where no motion is drawn."""
+        """The modelview each of ``records`` had a frame ago, for the matrices it has now; None where no motion is
+        drawn.
+        """
         history = self._motion
         if history is None or not self.framePlan.gbuffer:
             return None
         return history.previous([self._motionKey(record) for record in records], np.asarray(matrices, dtype=np.float32))
 
     def previousPlacements(self, records: Sequence[Any]) -> Optional[list[Optional[np.ndarray]]]:
-        """The placements each of ``records`` that stands for a set had a frame ago, whole; None for a record that does not.
+        """The placements each of ``records`` that stands for a set had a frame ago, whole; None for a record that does
+        not.
 
         The whole result is None where no motion is drawn. Each set is kept for the next frame as it is now.
         """

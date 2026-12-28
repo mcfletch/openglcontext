@@ -45,7 +45,8 @@ from OpenGLContext.scenegraph.imagedata import ImageDataTexture
 from OpenGLContext.scenegraph.lightmap import Lightmap
 from OpenGLContext.scenegraph.meshdata import geometry_arrays
 
-__all__ = ['BakedShape', 'bake_lightmaps', 'bake_lights', 'capture_cubes', 'metered_exposure', 'scene_shapes', 'scene_solids']
+__all__ = ['BakedShape', 'bake_lightmaps', 'bake_lights', 'capture_cubes', 'metered_exposure', 'scene_shapes',
+           'scene_solids']
 
 log = logging.getLogger(__name__)
 
@@ -82,7 +83,9 @@ class BakedShape:
 
     @property
     def holds_light(self) -> bool:
-        """Whether any texel of the lightmap holds light: an ambient value, or a direction image that leaves its zero byte (128)."""
+        """Whether any texel of the lightmap holds light: an ambient value, or a direction image that leaves its zero
+        byte (128).
+        """
         ambient = getattr(self.lightmap.texture, 'image', None)
         if ambient is not None and bool(np.asarray(ambient.convert('RGB')).any()):
             return True
@@ -113,7 +116,8 @@ def scene_shapes(root: Any) -> list[tuple[Any, np.ndarray]]:
     return found
 
 
-def scene_solids(placed: Iterable[tuple[Any, np.ndarray]], two_sided_backs: bool = True) -> tuple[np.ndarray, np.ndarray]:
+def scene_solids(placed: Iterable[tuple[Any, np.ndarray]],
+                 two_sided_backs: bool = True) -> tuple[np.ndarray, np.ndarray]:
     """``(triangles, facing)`` of the shapes ``placed`` (the pairs :func:`scene_shapes` answers).
 
     ``triangles`` is ``(T, 3, 3)`` in the world and ``facing`` ``(T, 3)`` the unit direction each triangle's front looks
@@ -152,7 +156,9 @@ def bake_lights(root: Any) -> list[lightmapbake.BakeLight]:
         if isinstance(node, lights.DirectionalLight):
             aim = np.asarray(node.direction, dtype=np.float64) @ matrix[:3, :3]
             if np.linalg.norm(aim) > 0.0:
-                found.append(lightmapbake.BakeLight('directional', colour, direction=_triple(aim / np.linalg.norm(aim))))
+                found.append(
+                    lightmapbake.BakeLight('directional', colour, direction=_triple(aim / np.linalg.norm(aim)))
+                )
             continue
         where = np.append(np.asarray(node.location, dtype=np.float64), 1.0) @ matrix
         scale = float(max(np.linalg.norm(row) for row in matrix[:3, :3]))
@@ -222,7 +228,9 @@ FRAMES_FOR_TEXTURES = 30
 
 
 def _use_gpu(capture: str) -> bool:
-    """Whether a bake draws its cubes with :mod:`~OpenGLContext.passes.lightmapgpu`, for the ``capture`` it was asked for."""
+    """Whether a bake draws its cubes with :mod:`~OpenGLContext.passes.lightmapgpu`, for the ``capture`` it was asked
+    for.
+    """
     if capture not in ('auto', 'gpu', 'scene'):
         raise ValueError("capture is 'auto', 'gpu' or 'scene', not %r" % (capture,))
     if capture == 'scene':
@@ -234,7 +242,9 @@ def _use_gpu(capture: str) -> bool:
 
 
 class _GpuBounces:
-    """A bake's GPU capture: the scene's shapes gathered once, the sky captured once, and the lightmap each draw is lit by."""
+    """A bake's GPU capture: the scene's shapes gathered once, the sky captured once, and the lightmap each draw is lit
+    by.
+    """
 
     def __init__(self, capture: lightmapgpu.GpuCubeCapture, flat: Any, sky: Optional[np.ndarray],
                  receiver_of: list[Optional[int]], size: int) -> None:
@@ -265,7 +275,8 @@ class _GpuBounces:
                 break
             context.OnDraw(force=1)
         else:
-            log.warning('%d textures of the scene have not loaded; they are left off the capture', scene.pending_textures(flat))
+            log.warning('%d textures of the scene have not loaded; they are left off the capture',
+                        scene.pending_textures(flat))
         sky = flat.zoneStage.captureSky(size) if hasattr(flat, 'zoneStage') else None
         if sky is not None:
             sky = sky / capture_exposure(flat)
@@ -278,7 +289,8 @@ class _GpuBounces:
                 progress: Callable[[int, int], None]) -> np.ndarray:
         """The radiance cubes at ``centres``, with each baked shape lit by its entry of ``lightmaps``."""
         lit = [None if index is None else lightmaps[index] for index in self.receiver_of]
-        return self.capture_.capture(centres, self.size, lit, mode=self.flat, sky=self.sky, near=CAPTURE_NEAR, progress=progress)
+        return self.capture_.capture(centres, self.size, lit, mode=self.flat, sky=self.sky, near=CAPTURE_NEAR,
+                                     progress=progress)
 
     def close(self) -> None:
         self.capture_.close()
@@ -296,7 +308,8 @@ def _world(arrays: Any, matrix: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.
 
 
 def _geometry_with(shape: Any, arrays: Any, layout: lightmapbake.Layout) -> Any:
-    """A mesh of ``shape``'s arrays cut along the charts of ``layout``, with the layout's coordinates as its second set."""
+    """A mesh of ``shape``'s arrays cut along the charts of ``layout``, with the layout's coordinates as its second set.
+    """
     from OpenGLContext.scenegraph.pbrmesh import PBRMesh
     attributes = arrays.attributes
     source = layout.source
@@ -307,7 +320,8 @@ def _geometry_with(shape: Any, arrays: Any, layout: lightmapbake.Layout) -> Any:
     return PBRMesh(
         positions=taken('POSITION'), normals=taken('NORMAL'), texcoords=taken('TEXCOORD_0'),
         tangents=taken('TANGENT'), colors=taken('COLOR_0'), indices=layout.triangles.astype(np.uint32).ravel(),
-        texcoords1=layout.uv.astype(np.float32), appearance=shape.appearance, solid=getattr(shape.geometry, 'solid', True))
+        texcoords1=layout.uv.astype(np.float32), appearance=shape.appearance,
+        solid=getattr(shape.geometry, 'solid', True))
 
 
 def _images(texels: lightmapbake.Texels, ambient: np.ndarray, direction: np.ndarray,
@@ -332,7 +346,9 @@ class _Receiver:
     def __init__(self, shape: Any, matrix: np.ndarray, arrays: Any, density: float, max_size: int, size: int) -> None:
         material = getattr(shape.appearance, 'material', None)
         if not hasattr(material, 'lightmap'):
-            raise ValueError('a shape is baked into a PhysicalMaterial, and this one has %s' % (type(material).__name__,))
+            raise ValueError(
+                'a shape is baked into a PhysicalMaterial, and this one has %s' % (type(material).__name__,)
+            )
         positions, normals, triangles = _world(arrays, matrix)
         self.shape = shape
         self.arrays = arrays

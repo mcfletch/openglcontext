@@ -1,15 +1,18 @@
-"""Volumetric fog and light shafts on a device with compute shaders: the grid of cells, its passes and what the frame gives them.
+"""Volumetric fog and light shafts on a device with compute shaders: the grid of cells, its passes and what the frame
+gives them.
 
-:class:`DeviceFog` keeps the froxel grid of :mod:`OpenGLContext.passes.fogvolume` as storage buffers and records, for a frame, the
-passes of ``shaders/slang/fog_columns.slang``, ``fog_inject.slang``, ``fog_integrate.slang`` and ``fog_apply.slang``: the depth of the nearest
-surface in each column of the view is read, the cells in front of it are lit by the
-frame's lights and blended with the cells of the frame before, integrated along each column of the view, and composited over
-the lit colour.  A frame with halo lights draws their scattering first, at one pixel of each :data:`HALO_SCALE` by :data:`HALO_SCALE`
-block, and the composite takes it from the blocks about each pixel whose rays end on that pixel's surface.  A light's visibility in a cell is a ray from it into the frame's ray scene where the frame traces its shadows
-(:class:`~OpenGLContext.passes.device.rayrecords.FrameRays`), and a read of its shadow map where it does not.
+:class:`DeviceFog` keeps the froxel grid of :mod:`OpenGLContext.passes.fogvolume` as storage buffers and records, for a
+frame, the passes of ``shaders/slang/fog_columns.slang``, ``fog_inject.slang``, ``fog_integrate.slang`` and
+``fog_apply.slang``: the depth of the nearest surface in each column of the view is read, the cells in front of it are
+lit by the frame's lights and blended with the cells of the frame before, integrated along each column of the view, and
+composited over the lit colour.  A frame with halo lights draws their scattering first, at one pixel of each
+:data:`HALO_SCALE` by :data:`HALO_SCALE` block, and the composite takes it from the blocks about each pixel whose rays
+end on that pixel's surface.  A light's visibility in a cell is a ray from it into the frame's ray scene where the frame
+traces its shadows (:class:`~OpenGLContext.passes.device.rayrecords.FrameRays`), and a read of its shadow map where it
+does not.
 
-:func:`plan_for` is the pass's side: whether a frame is fogged and with what.  A frame that is fogged volumetrically leaves the
-Fog's fade by distance out of its draws (:data:`NO_FOG`).
+:func:`plan_for` is the pass's side: whether a frame is fogged and with what.  A frame that is fogged volumetrically
+leaves the Fog's fade by distance out of its draws (:data:`NO_FOG`).
 """
 from __future__ import annotations
 
@@ -46,22 +49,28 @@ _COMPUTE = ShaderStages.COMPUTE
 #: The inject pass's own group: the block, the cells of the frame before and the cells it writes.
 _CELLS = (BindingLayout(0, BindingKind.UNIFORM, _COMPUTE), BindingLayout(1, BindingKind.STORAGE, _COMPUTE),
           BindingLayout(2, BindingKind.STORAGE_READ_WRITE, _COMPUTE))
-#: What its cells are lit through where visibility is a ray, and where it is a shadow map: the ray scene; the ``Shadows`` block, the depth array, the sampler and the cubes.
+#: What its cells are lit through where visibility is a ray, and where it is a shadow map: the ray scene; the
+#: ``Shadows`` block, the depth array, the sampler and the cubes.
 _RAY_GROUP = (BindingLayout(0, BindingKind.ACCELERATION_STRUCTURE, _COMPUTE), *alpha_layout(1, _COMPUTE))
-_MAP_GROUP = (BindingLayout(0, BindingKind.UNIFORM, _COMPUTE), BindingLayout(1, BindingKind.DEPTH_TEXTURE_ARRAY, _COMPUTE),
-              BindingLayout(2, BindingKind.COMPARISON_SAMPLER, _COMPUTE), BindingLayout(3, BindingKind.DEPTH_CUBE_ARRAY, _COMPUTE))
+_MAP_GROUP = (BindingLayout(0, BindingKind.UNIFORM, _COMPUTE),
+              BindingLayout(1, BindingKind.DEPTH_TEXTURE_ARRAY, _COMPUTE),
+              BindingLayout(2, BindingKind.COMPARISON_SAMPLER, _COMPUTE),
+              BindingLayout(3, BindingKind.DEPTH_CUBE_ARRAY, _COMPUTE))
 #: The depths of the nearest surfaces of the columns, which the inject pass limits its cells by.
 _SURFACE_GROUP = (BindingLayout(0, BindingKind.STORAGE, _COMPUTE),)
 #: The columns pass's group: the block, the frame's depth and the depths it writes, a float a column.
 _COLUMNS = (BindingLayout(0, BindingKind.UNIFORM, _COMPUTE), BindingLayout(1, BindingKind.DEPTH_TEXTURE, _COMPUTE),
             BindingLayout(2, BindingKind.STORAGE_READ_WRITE, _COMPUTE))
-#: The apply pass's group 2: the integrated cells and the cells of the frame, the environment the haze is read from and its sampler,
-#: and the halo lights' scattering.
-_APPLY_GROUP = (BindingLayout(0, BindingKind.STORAGE, ShaderStages.FRAGMENT), BindingLayout(1, BindingKind.STORAGE, ShaderStages.FRAGMENT),
-                BindingLayout(2, BindingKind.TEXTURE_CUBE_ARRAY, ShaderStages.FRAGMENT), BindingLayout(3, BindingKind.SAMPLER, ShaderStages.FRAGMENT),
+#: The apply pass's group 2: the integrated cells and the cells of the frame, the environment the haze is read from and
+#: its sampler, and the halo lights' scattering.
+_APPLY_GROUP = (BindingLayout(0, BindingKind.STORAGE, ShaderStages.FRAGMENT),
+                BindingLayout(1, BindingKind.STORAGE, ShaderStages.FRAGMENT),
+                BindingLayout(2, BindingKind.TEXTURE_CUBE_ARRAY, ShaderStages.FRAGMENT),
+                BindingLayout(3, BindingKind.SAMPLER, ShaderStages.FRAGMENT),
                 BindingLayout(4, BindingKind.TEXTURE, ShaderStages.FRAGMENT))
-#: The pixels across and down the block of the frame each texel of the halo lights' target stands for.  The scattering of a lamp changes
-#: slowly across a surface, and the composite takes a texel only where its ray ends on the pixel's own surface.
+#: The pixels across and down the block of the frame each texel of the halo lights' target stands for.  The scattering
+#: of a lamp changes slowly across a surface, and the composite takes a texel only where its ray ends on the pixel's own
+#: surface.
 HALO_SCALE = 2
 #: The bytes of a cell: four floats.
 _CELL_BYTES = 16
@@ -71,10 +80,12 @@ _FORMAT = TextureFormat.RGBA16_FLOAT
 
 
 class FogSource(NamedTuple):
-    """What the visibility of a light in the grid is read from: the frame's ray scene, or its shadow maps (the ``Shadows`` block, the depth array and the cubes).
+    """What the visibility of a light in the grid is read from: the frame's ray scene, or its shadow maps (the
+    ``Shadows`` block, the depth array and the cubes).
 
-    ``settling`` says the ray scene is still being built, so that what its rays meet is incomplete and the cells it lights
-    are not kept for the frames after it.  ``environment`` is what :class:`~OpenGLContext.passes.atmosphere.SkyLight` describes.
+    ``settling`` says the ray scene is still being built, so that what its rays meet is incomplete and the cells it
+    lights are not kept for the frames after it.  ``environment`` is what
+    :class:`~OpenGLContext.passes.atmosphere.SkyLight` describes.
     """
 
     rays: Optional[FrameRays] = None
@@ -85,7 +96,9 @@ class FogSource(NamedTuple):
 
 
 def unsupported_reason(device: Device) -> Optional[str]:
-    """Why ``device`` cannot fog volumetrically, or None where it can: the passes are SPIR-V compute and fragment shaders."""
+    """Why ``device`` cannot fog volumetrically, or None where it can: the passes are SPIR-V compute and fragment
+    shaders.
+    """
     if device.shader_language != 'spirv':
         return 'its shaders are %s and the fog is written in SPIR-V' % (device.shader_language,)
     return None
@@ -97,7 +110,8 @@ def supported(device: Device) -> bool:
 
 
 def sky_for(probe: Optional[Any], walked: Any) -> atmosphere.SkyLight:
-    """The sky the haze is read from in a frame lit by ``probe``: its environment where it is not the studio, drawn at the bound HDRBackground's exposure.
+    """The sky the haze is read from in a frame lit by ``probe``: its environment where it is not the studio, drawn at
+    the bound HDRBackground's exposure.
 
     A frame with no probe, or the built-in studio, has no sky of its own and the haze takes the medium's own colour.
     """
@@ -109,15 +123,19 @@ def sky_for(probe: Optional[Any], walked: Any) -> atmosphere.SkyLight:
 
 
 def plan_for(context: Any, device: Device, walked: Any, rows: np.ndarray, headlight: bool, casting: int,
-             exposure: float, model_view: np.ndarray, projection: np.ndarray, drawn: np.ndarray, more: Optional[np.ndarray] = None,
-             sky: atmosphere.SkyLight = atmosphere.NO_SKY, rays: bool = False, halos: Optional[int] = None) -> Optional[FogPlan]:
-    """The fog of the frame being planned, or None where it has none: the option is off, the device cannot run it or no Fog is bound.
+             exposure: float, model_view: np.ndarray, projection: np.ndarray, drawn: np.ndarray,
+             more: Optional[np.ndarray] = None,
+             sky: atmosphere.SkyLight = atmosphere.NO_SKY, rays: bool = False,
+             halos: Optional[int] = None) -> Optional[FogPlan]:
+    """The fog of the frame being planned, or None where it has none: the option is off, the device cannot run it or no
+    Fog is bound.
 
-    ``walked`` is the walk of the scene, ``rows`` the frame's lamps in the light buffer (``headlight`` whether the last is the headlight),
-    ``more`` the rows that follow them there (the emissive shapes') and ``casting`` a bit for each lamp that has a ray of its own.
-    ``model_view`` and ``projection`` are the camera's, with no jitter, and ``drawn`` the projection the frame is drawn with.
-    ``sky`` is the environment the haze beyond the grid is read from (:func:`sky_for`) and ``rays`` whether the frame traces its shadows.
-    ``halos`` is how many lamps have a halo of their own, None for what ``fog.haloLights`` says.
+    ``walked`` is the walk of the scene, ``rows`` the frame's lamps in the light buffer (``headlight`` whether the last
+    is the headlight), ``more`` the rows that follow them there (the emissive shapes') and ``casting`` a bit for each
+    lamp that has a ray of its own. ``model_view`` and ``projection`` are the camera's, with no jitter, and ``drawn``
+    the projection the frame is drawn with. ``sky`` is the environment the haze beyond the grid is read from
+    (:func:`sky_for`) and ``rays`` whether the frame traces its shadows. ``halos`` is how many lamps have a halo of
+    their own, None for what ``fog.haloLights`` says.
     """
     if not renderoptions.option_flag(context, 'fog.enabled'):
         return None
@@ -154,8 +172,10 @@ class DeviceFog:
         self._inject: dict[bool, Pipeline] = {}
         self._integrate: Optional[Pipeline] = None
         self._columns: Optional[Pipeline] = None
-        self._compose = ScreenPass(device, 'fog_apply', 'apply_fragment', (_FORMAT,), (COLOUR, DEPTH), fogvolume.APPLY_BYTES, further=_APPLY_GROUP)
-        self._halo_pass = ScreenPass(device, 'fog_apply', 'halo_fragment', (_FORMAT,), (COLOUR, DEPTH), fogvolume.APPLY_BYTES)
+        self._compose = ScreenPass(device, 'fog_apply', 'apply_fragment', (_FORMAT,), (COLOUR, DEPTH),
+                                   fogvolume.APPLY_BYTES, further=_APPLY_GROUP)
+        self._halo_pass = ScreenPass(device, 'fog_apply', 'halo_fragment', (_FORMAT,), (COLOUR, DEPTH),
+                                     fogvolume.APPLY_BYTES)
         self._halos: Optional[Texture] = None
         self._no_halos: Optional[Texture] = None
         self._groups: dict[tuple[Any, ...], BindGroup] = {}
@@ -163,7 +183,8 @@ class DeviceFog:
         self._blank: Optional[tuple[Texture, Sampler]] = None
         #: The camera of the frame before, row-vector model-view times projection, where its cells are still the grid's.
         self._previous: Optional[np.ndarray] = None
-        #: Whether the cells of the frame before were lit with a complete ray scene, so that the frame after may blend into them.
+        #: Whether the cells of the frame before were lit with a complete ray scene, so that the frame after may blend
+        #: into them.
         self._kept = False
         self._frames = 0
         self._ping = 0
@@ -172,7 +193,9 @@ class DeviceFog:
 
     @property
     def milliseconds(self) -> Optional[float]:
-        """The GPU time of the newest frame's fog passes, once :meth:`measure` has been asked for and a frame has been read."""
+        """The GPU time of the newest frame's fog passes, once :meth:`measure` has been asked for and a frame has been
+        read.
+        """
         return None if self._timer is None else self._timer.milliseconds
 
     def measure(self) -> None:
@@ -202,7 +225,9 @@ class DeviceFog:
         return self._corrected
 
     def _halo_target(self, plan: FogPlan) -> Texture:
-        """The texture of the halo lights' scattering the composite reads: the frame's where it has halo lights, a texel it does not read where it has none."""
+        """The texture of the halo lights' scattering the composite reads: the frame's where it has halo lights, a texel
+        it does not read where it has none.
+        """
         if len(plan.lights.halos):
             assert self._halos is not None
             return self._halos
@@ -231,7 +256,9 @@ class DeviceFog:
         return self._columns
 
     def _visibility_group(self, source: FogSource) -> BindGroup:
-        """The bind group of what a cell's light is seen through: the ray scene, or the shadow block with its maps and cubes."""
+        """The bind group of what a cell's light is seen through: the ray scene, or the shadow block with its maps and
+        cubes.
+        """
         if source.rays is not None:
             rays = source.rays
             return self._group(('rays', rays.serial), lambda: self._device.create_bind_group(
@@ -248,11 +275,14 @@ class DeviceFog:
                                        SamplerBinding(2, sampler), TextureBinding(3, cubes)]))
 
     def _stand_in(self) -> tuple[Texture, Sampler]:
-        """A one-texel cube and a sampler, for a frame with no environment: the shader reads them only where the plan has a sky."""
+        """A one-texel cube and a sampler, for a frame with no environment: the shader reads them only where the plan
+        has a sky.
+        """
         if self._blank is None:
             from OpenGLContext.passes.device import environmentprobe  # noqa: PLC0415 kept with its use
 
-            self._blank = (environmentprobe.dummy_probe_textures(self._device)[0], self._device.create_sampler(filter='linear', wrap='clamp'))
+            self._blank = (environmentprobe.dummy_probe_textures(self._device)[0],
+                           self._device.create_sampler(filter='linear', wrap='clamp'))
         return self._blank
 
     def _group(self, key: tuple[Any, ...], make: Any) -> BindGroup:
@@ -288,12 +318,18 @@ class DeviceFog:
         further = self._visibility_group(source)
         grid = plan.grid
         groups = ((grid.columns + _GROUP - 1) // _GROUP, (grid.rows + _GROUP - 1) // _GROUP)
-        inject_cells = self._group(('inject', traced, self._ping), lambda: self._device.create_bind_group(self._pipeline(traced), 0, [
-            BufferBinding(0, self._params, size=fogvolume.PARAMS_BYTES), BufferBinding(1, before), BufferBinding(2, written)]))
+        inject_cells = self._group(('inject', traced, self._ping),
+                                   lambda: self._device.create_bind_group(self._pipeline(traced), 0, [
+            BufferBinding(0, self._params, size=fogvolume.PARAMS_BYTES), BufferBinding(1, before),
+            BufferBinding(2, written)]))
         nearest = self._surfaces
-        surfaces = self._group(('surfaces', traced), lambda: self._device.create_bind_group(self._pipeline(traced), 2, [BufferBinding(0, nearest)]))
+        surfaces = self._group(
+            ('surfaces', traced),
+            lambda: self._device.create_bind_group(self._pipeline(traced), 2, [BufferBinding(0, nearest)]),
+        )
         columns = self._group(('columns', depth), lambda: self._device.create_bind_group(self._column_reader(), 0, [
-            BufferBinding(0, self._params, size=fogvolume.PARAMS_BYTES), TextureBinding(1, depth), BufferBinding(2, nearest)]))
+            BufferBinding(0, self._params, size=fogvolume.PARAMS_BYTES), TextureBinding(1, depth),
+            BufferBinding(2, nearest)]))
         with frame.compute_pass() as encoder:
             encoder.set_pipeline(self._column_reader())
             encoder.set_bind_group(0, columns)
@@ -305,8 +341,10 @@ class DeviceFog:
             encoder.set_bind_group(2, surfaces)
             encoder.dispatch(grid.slices, groups[0], groups[1])
         integrated = self._integrated
-        integrate_cells = self._group(('integrate', self._ping), lambda: self._device.create_bind_group(self._integrator(), 0, [
-            BufferBinding(0, self._params, size=fogvolume.PARAMS_BYTES), BufferBinding(1, written), BufferBinding(2, integrated)]))
+        integrate_cells = self._group(('integrate', self._ping),
+                                      lambda: self._device.create_bind_group(self._integrator(), 0, [
+            BufferBinding(0, self._params, size=fogvolume.PARAMS_BYTES), BufferBinding(1, written),
+            BufferBinding(2, integrated)]))
         with frame.compute_pass() as encoder:
             encoder.set_pipeline(self._integrator())
             encoder.set_bind_group(0, integrate_cells)
@@ -316,8 +354,10 @@ class DeviceFog:
         halos = self._halo_target(plan)
         if len(plan.lights.halos):
             self._halo_pass.run(frame, (halos,), block, (scene, depth), clear=(0.0,) * 4)
-        composed = self._group(('compose', self._ping, environment[0], environment[1], halos), lambda: self._compose.group([
-            BufferBinding(0, integrated), BufferBinding(1, written), TextureBinding(2, environment[0]), SamplerBinding(3, environment[1]),
+        composed = self._group(('compose', self._ping, environment[0], environment[1], halos),
+                               lambda: self._compose.group([
+            BufferBinding(0, integrated), BufferBinding(1, written), TextureBinding(2, environment[0]),
+            SamplerBinding(3, environment[1]),
             TextureBinding(4, halos)]))
         self._compose.run(frame, (corrected,), block, (scene, depth), further=composed)
         if timer is not None and stamped:
@@ -330,7 +370,8 @@ class DeviceFog:
         return corrected
 
     def debug_textures(self) -> dict[str, Texture]:
-        """The colour with the medium applied, as ``corrected``, for :mod:`~OpenGLContext.passes.device.debugtargets`."""
+        """The colour with the medium applied, as ``corrected``, for :mod:`~OpenGLContext.passes.device.debugtargets`.
+        """
         return {} if self._corrected is None else {'corrected': self._corrected}
 
     def restart(self) -> None:

@@ -39,8 +39,7 @@ class DeviceMotion:
         self._pass_state = pass_state
         self._pass_reads = pass_reads
         #: The motion of the shapes that move on their own in a frame resolved over time: each shape's place a frame
-        #: ago, the texture the motion
-        #: pass draws into, and the table of the matrices it reads.
+        #: ago, the texture the motion pass draws into, and the table of the matrices it reads.
         self._shapes = motionbuffers.ShapeHistory()
         self.texture: Optional[motionbuffers.MotionTexture] = None
         self.buffers: Optional[motionbuffers.MotionBuffers] = None
@@ -51,12 +50,9 @@ class DeviceMotion:
         motion pass.
 
         ``shapes.draws`` are the shapes' draws before instancing collapses them, ``model_view`` and ``projection`` the
-        camera's without a jitter.
-        A shape moved when its transform or its pose changed. A draw of one shape is drawn alone; an instanced draw is
-        drawn whole where any
-        shape it stands for moved, with the model-view each instance had. An impostor, water and a draw of edges or
-        corners are left to the
-        camera's motion.
+        camera's without a jitter. A shape moved when its transform or its pose changed. A draw of one shape is drawn
+        alone; an instanced draw is drawn whole where any shape it stands for moved, with the model-view each instance
+        had. An impostor, water and a draw of edges or corners are left to the camera's motion.
         """
         singles = [each for each in shapes.draws
                    if each.kind == 'mesh' and not each.blended and not each.glass and each.placements is None
@@ -111,8 +107,8 @@ class DeviceMotion:
 
     def stored_motion_draw(self, run: Draw, stored_slots: np.ndarray, camera: np.ndarray) -> Draw:
         """The motion pass's draw of the run ``run`` of shapes that moved lately: its records and indirect records are
-        the colour pass's, and each
-        instance has the model-view it had a frame ago, with ``camera`` the model-view of the camera of that frame."""
+        the colour pass's, and each instance has the model-view it had a frame ago, with ``camera`` the model-view of
+        the camera of that frame."""
         assert run.members is not None
         slots = stored_slots[np.asarray(run.members, dtype=np.intp)]
         made = run.again()
@@ -128,8 +124,8 @@ class DeviceMotion:
         each instance has the model-view it had a frame ago.
 
         ``then`` is the world transform each shape ``group`` stands for had a frame ago and ``camera`` the model-view of
-        that frame.  ``before`` is
-        the model-views as the records are, where the caller has worked them out with those of other groups.
+        that frame.  ``before`` is the model-views as the records are, where the caller has worked them out with those
+        of other groups.
         """
         assert group.movers is not None
         made = Draw(group.mesh, b'', group.resources, group.cull, group.front_face, False, group.depth,
@@ -147,8 +143,7 @@ class DeviceMotion:
         left it.
 
         The texture is that of ``depth``'s size and holds, where a draw wrote it, how far the surface moved since the
-        frame before. None where
-        nothing moved.
+        frame before. None where nothing moved.
         """
         if not plan.motion_draws:
             return None

@@ -1,13 +1,13 @@
 """A light-probe grid on a render device: the block and buffer the lit surface reads it from.
 
-:class:`GridBuffers` holds the block that says where the grid is and one storage buffer of the probes, the two bindings of
-:func:`layouts` that ``shaders/slang/_lit_probegrid.slang`` declares.  A storage buffer takes no sampled texture of a
+:class:`GridBuffers` holds the block that says where the grid is and one storage buffer of the probes, the two bindings
+of :func:`layouts` that ``shaders/slang/_lit_probegrid.slang`` declares.  A storage buffer takes no sampled texture of a
 stage, which the lit surface has few of to spare on a device that binds 16.  The buffer is made where the node or its
 counts change, and only the probes a node says changed are written, as
 :class:`~OpenGLContext.passes.probegridpass.ProbeGridTextures` does for GL.
 
-A probe is :data:`PROBE_ROWS` rows of four floats: its nine coefficients, then its visibility tile row by row, two texels
-a row.
+A probe is :data:`PROBE_ROWS` rows of four floats: its nine coefficients, then its visibility tile row by row, two
+texels a row.
 """
 from __future__ import annotations
 
@@ -21,14 +21,23 @@ from OpenGLContext import renderoptions
 from OpenGLContext.passes import probegrid, probegridbake
 from OpenGLContext.passes.device import probecaptures
 from OpenGLContext.passes.probegridstate import GridFrame, ProbeGridState, frame_grid, light_positions
-from OpenGLContext.render.device import BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, Device, ShaderStages
+from OpenGLContext.render.device import (
+    BindingKind,
+    BindingLayout,
+    Buffer,
+    BufferBinding,
+    BufferUsage,
+    Device,
+    ShaderStages,
+)
 from OpenGLContext.scenegraph import lightprobegrid
 from OpenGLContext.scenegraph.boundingvolume import boundingBox
 from OpenGLContext.passes.layerguard import LayerGuard
 
 log = logging.getLogger(__name__)
 
-__all__ = ['BINDINGS', 'GRID_BYTES', 'PROBE_ROWS', 'DeviceProbeGrid', 'GridBuffers', 'grid_block', 'layouts', 'probe_rows']
+__all__ = ['BINDINGS', 'GRID_BYTES', 'PROBE_ROWS', 'DeviceProbeGrid', 'GridBuffers', 'grid_block', 'layouts',
+           'probe_rows']
 
 #: The binding numbers of the block and the probes.
 BINDINGS = (9, 10)
@@ -59,7 +68,8 @@ def grid_block(frame: Optional[GridFrame]) -> bytes:
 
 
 def probe_rows(coefficients: np.ndarray, tiles: Optional[np.ndarray]) -> np.ndarray:
-    """The buffer's rows of the probes of ``coefficients`` ``(n, 9, 3)`` and, where given, ``tiles`` ``(n, 8, 8, 2)``."""
+    """The buffer's rows of the probes of ``coefficients`` ``(n, 9, 3)`` and, where given, ``tiles`` ``(n, 8, 8, 2)``.
+    """
     count = len(coefficients)
     rows = np.zeros((count, PROBE_ROWS, 4), np.float32)
     rows[:, :9, :3] = coefficients
@@ -69,11 +79,11 @@ def probe_rows(coefficients: np.ndarray, tiles: Optional[np.ndarray]) -> np.ndar
 
 
 class DeviceProbeGrid:
-    """A device pass's light-probe grid from frame to frame: which grid lights the frame, its data on the device, and the
-    captures that keep it fresh.
+    """A device pass's light-probe grid from frame to frame: which grid lights the frame, its data on the device, and
+    the captures that keep it fresh.
 
-    Each frame the pass asks :meth:`paths` for the grids it may be lit from, :meth:`update` to keep the captured ones fresh
-    and :meth:`place` to choose the frame's and write it; then it draws the faces :attr:`captures` has due.
+    Each frame the pass asks :meth:`paths` for the grids it may be lit from, :meth:`update` to keep the captured ones
+    fresh and :meth:`place` to choose the frame's and write it; then it draws the faces :attr:`captures` has due.
     """
 
     def __init__(self, device: Device) -> None:
@@ -83,10 +93,12 @@ class DeviceProbeGrid:
         self.captures = probecaptures.ProbeCaptures(device)
 
     def paths(self, context: Any, scene: Any, declared: Sequence[Any], generation: Any, *, off: bool) -> Sequence[Any]:
-        """The paths of the grids this frame may be lit from: ``declared``, the scene's own, or the one ``gi.sceneProbeGrid`` lays
-        over its box, measured again where ``generation`` (what counts the changes to the scene's structure) differs.
+        """The paths of the grids this frame may be lit from: ``declared``, the scene's own, or the one
+        ``gi.sceneProbeGrid`` lays over its box, measured again where ``generation`` (what counts the changes to the
+        scene's structure) differs.
 
-        None at all with the ``gi.probeGrid`` option off, or where ``off``: a frame whose bounce light is found another way.
+        None at all with the ``gi.probeGrid`` option off, or where ``off``: a frame whose bounce light is found another
+        way.
         """
         if off or not renderoptions.option_flag(context, 'gi.probeGrid'):
             return ()
@@ -96,11 +108,11 @@ class DeviceProbeGrid:
 
     def update(self, context: Any, scene: Any, paths: Sequence[Any], *, generation: Any, shape_states: Any, moved: bool,
                lights: Sequence[Any], glow_cutoff: float, deferred: int) -> bool:
-        """Take the captures that have been read into the grids of ``paths`` kept fresh, and ask for this frame's; whether
-        another frame is wanted.
+        """Take the captures that have been read into the grids of ``paths`` kept fresh, and ask for this frame's;
+        whether another frame is wanted.
 
-        ``generation``, ``shape_states``, ``moved``, ``lights`` (their paths), ``glow_cutoff`` and ``deferred`` are what the probes light
-        (:meth:`ProbeGridState.world <OpenGLContext.passes.probegridstate.ProbeGridState.world>`).
+        ``generation``, ``shape_states``, ``moved``, ``lights`` (their paths), ``glow_cutoff`` and ``deferred`` are what
+        the probes light (:meth:`ProbeGridState.world <OpenGLContext.passes.probegridstate.ProbeGridState.world>`).
         """
         state = self.state
         found = state.recaptured(paths)
@@ -195,7 +207,8 @@ class GridBuffers:
         self._placed = data
 
     def bindings(self) -> list[Any]:
-        """The bindings of :func:`layouts`: the block, and the probes or a stand-in of one probe where there are none."""
+        """The bindings of :func:`layouts`: the block, and the probes or a stand-in of one probe where there are none.
+        """
         if self._block is None:
             self.place(None)
         if self._blank is None:

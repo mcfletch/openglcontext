@@ -5,8 +5,9 @@ needs a device.  :func:`prepare` does that from a loader thread, which
 :func:`~OpenGLContext.passes.priming.prime` hands each shape of a subtree to, and the pass takes what was made
 (:func:`take_picture`, :func:`take_triangles`) in place of making it in the frame.  What is made is taken once.
 
-A scene that was not primed (one made in ``OnInit``) has the same done by :class:`Ahead` while its first frames are drawn: worker
-threads read the pictures and pack the triangles, and the frame builds the shapes whose reading has finished.
+A scene that was not primed (one made in ``OnInit``) has the same done by :class:`Ahead` while its first frames are
+drawn: worker threads read the pictures and pack the triangles, and the frame builds the shapes whose reading has
+finished.
 
 Triangles are made ready for a ``PBRMesh`` whose ``static`` says its arrays do not change, which is what a tile
 loader marks the meshes it reads.  A picture is held until the node's ``image`` is set.
@@ -32,21 +33,26 @@ from OpenGLContext.scenegraph.pbrmesh import PBRMesh
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.strictfailures import reraise_if_strict
 
-__all__ = ['Ahead', 'Picture', 'Triangles', 'digest_of', 'factors_of', 'prepare', 'read', 'take_picture', 'take_triangles']
+__all__ = ['Ahead', 'Picture', 'Triangles', 'digest_of', 'factors_of', 'prepare', 'read', 'take_picture',
+           'take_triangles']
 
 log = logging.getLogger(__name__)
 
-#: Whether :func:`prepare` also makes the vertices a ray hit reads, which a pass that traces rays sets once it has made its ray scene.
+#: Whether :func:`prepare` also makes the vertices a ray hit reads, which a pass that traces rays sets once it has made
+#: its ray scene.
 hit_rows_wanted = False
 
-#: The keys, in the cache of what depends on a node alone, of a picture made ready, one the pass has read, and triangles made ready.
+#: The keys, in the cache of what depends on a node alone, of a picture made ready, one the pass has read, and triangles
+#: made ready.
 _PICTURE, _READ, _TRIANGLES = 'webgpu.ready.picture', 'webgpu.ready.read', 'webgpu.ready.triangles'
 #: The key of the factors a material was made ready with.
 _FACTORS = 'webgpu.ready.factors'
 
 
 class Picture(NamedTuple):
-    """A texture node's pixels (:func:`~OpenGLContext.passes.device.framescene.texture_texels`), their digest and their alpha, counted."""
+    """A texture node's pixels (:func:`~OpenGLContext.passes.device.framescene.texture_texels`), their digest and their
+    alpha, counted.
+    """
 
     texels: np.ndarray
     digest: bytes
@@ -54,19 +60,20 @@ class Picture(NamedTuple):
 
 
 class Triangles(NamedTuple):
-    """A mesh's arrays, its packed vertices (:func:`~OpenGLContext.passes.device.framescene.vertex_data`), its second buffer
-    (:func:`~OpenGLContext.passes.device.framescene.vertex_extras`) and the corners of its box."""
+    """A mesh's arrays, its packed vertices (:func:`~OpenGLContext.passes.device.framescene.vertex_data`), its second
+    buffer (:func:`~OpenGLContext.passes.device.framescene.vertex_extras`) and the corners of its box."""
 
     arrays: Any
     packed: tuple[bytes, int, np.ndarray]
     extras: bytes
     corners: np.ndarray
-    #: The vertices as a ray hit reads them (:func:`~OpenGLContext.passes.device.rayrecords.hit_vertices`), made where the pass traces rays.
+    #: The vertices as a ray hit reads them (:func:`~OpenGLContext.passes.device.rayrecords.hit_vertices`), made where
+    #: the pass traces rays.
     hit: Optional[np.ndarray] = None
 
 
-#: Bytes from which a picture is hashed in parts, and the parts it is hashed in.  A part is hashed with the interpreter's lock released, so
-#: the parts take one thread each.
+#: Bytes from which a picture is hashed in parts, and the parts it is hashed in.  A part is hashed with the
+#: interpreter's lock released, so the parts take one thread each.
 PARALLEL_BYTES = 4 << 20
 PARTS = 8
 _pool: Optional[ThreadPoolExecutor] = None
@@ -75,8 +82,8 @@ _pool: Optional[ThreadPoolExecutor] = None
 def digest_of(texels: np.ndarray) -> bytes:
     """What names ``texels`` beside their shape.
 
-    A picture of ``PARALLEL_BYTES`` or more is hashed in ``PARTS`` parts at once, and named by the hash of the parts' hashes; a
-    4096 by 4096 picture of four channels takes 7 ms where one hash of it takes 48.
+    A picture of ``PARALLEL_BYTES`` or more is hashed in ``PARTS`` parts at once, and named by the hash of the parts'
+    hashes; a 4096 by 4096 picture of four channels takes 7 ms where one hash of it takes 48.
     """
     global _pool
     flat = np.ascontiguousarray(texels).reshape(-1).view(np.uint8)
@@ -85,12 +92,15 @@ def digest_of(texels: np.ndarray) -> bytes:
     if _pool is None:
         _pool = ThreadPoolExecutor(max_workers=min(PARTS, os.cpu_count() or 1), thread_name_prefix='texel-digest')
     step = -(-flat.nbytes // PARTS)
-    parts = _pool.map(lambda start: hashlib.blake2b(flat[start:start + step], digest_size=16).digest(), range(0, flat.nbytes, step))
+    parts = _pool.map(lambda start: hashlib.blake2b(flat[start:start + step], digest_size=16).digest(),
+                      range(0, flat.nbytes, step))
     return hashlib.blake2b(b''.join(parts), digest_size=16).digest()
 
 
 def prepare(shape: Any) -> None:
-    """Make ready what the pass will read of ``shape``.  Any thread may call it, while no other thread is drawing ``shape``."""
+    """Make ready what the pass will read of ``shape``.  Any thread may call it, while no other thread is drawing
+    ``shape``.
+    """
     geometry = getattr(shape, 'geometry', None)
     if _wants_triangles(geometry):
         made = _triangles_of(geometry)
@@ -113,8 +123,9 @@ def prepare(shape: Any) -> None:
 def factors_of(material: Any) -> dict:
     """The uniform factors of ``material`` (:func:`~OpenGLContext.passes.pbrpass._material_factors`).
 
-    A PhysicalMaterial's are made once for the node, whichever shapes draw with it, and kept until a field of it or of a node it holds is
-    set; the dict is shared and is not changed.  The factors of any other kind of material are made at each call.
+    A PhysicalMaterial's are made once for the node, whichever shapes draw with it, and kept until a field of it or of a
+    node it holds is set; the dict is shared and is not changed.  The factors of any other kind of material are made at
+    each call.
     """
     from OpenGLContext.passes import pbrpass, shapestate  # noqa: PLC0415 the pass's module imports this one's siblings
 
@@ -141,7 +152,8 @@ def _triangles_of(geometry: Any) -> Optional[Triangles]:
     from OpenGLContext.passes.device import rayrecords  # noqa: PLC0415 rayrecords names this module's switch
 
     packed = framescene.vertex_data(arrays)
-    return Triangles(arrays, packed, framescene.vertex_extras(arrays, None, False), framescene.box_corners(arrays.attributes['POSITION']),
+    return Triangles(arrays, packed, framescene.vertex_extras(arrays, None, False),
+                     framescene.box_corners(arrays.attributes['POSITION']),
                      rayrecords.hit_vertices(arrays, packed) if hit_rows_wanted else None)
 
 
@@ -151,8 +163,9 @@ def _is_large_mesh(geometry: Any) -> bool:
 
 
 def _is_large_picture(image: Any) -> bool:
-    """Whether a texture node's ``image`` has :data:`LARGE_PICTURE` texels: a PIL picture gives its width and height, an SFImage the words
-    it holds (a texel each after the first three), and an image that gives neither, a compressed file, is taken as large."""
+    """Whether a texture node's ``image`` has :data:`LARGE_PICTURE` texels: a PIL picture gives its width and height, an
+    SFImage the words it holds (a texel each after the first three), and an image that gives neither, a compressed file,
+    is taken as large."""
     size = getattr(image, 'size', None)
     if isinstance(size, tuple):
         return bool(size[0] * size[1] >= LARGE_PICTURE)
@@ -188,16 +201,20 @@ def _mesh_of(geometry: Any) -> _Mesh:
 
 
 class _Reading(NamedTuple):
-    """The work on one node: what it reads as it was when the work was started, and what a worker thread is making of it."""
+    """The work on one node: what it reads as it was when the work was started, and what a worker thread is making of
+    it.
+    """
 
     source: Any
     work: 'Future[Any]'
 
 
-#: The threads :class:`Ahead` reads pictures and packs triangles on, where the machine has that many beside the one that draws.
+#: The threads :class:`Ahead` reads pictures and packs triangles on, where the machine has that many beside the one that
+#: draws.
 WORKERS = 4
-#: The vertices of a mesh, and the texels of a picture, from which :class:`Ahead` reads it.  A smaller one costs the drawing thread as much to
-#: hand over as to read, and the workers hold the interpreter's lock for most of what they do with it.
+#: The vertices of a mesh, and the texels of a picture, from which :class:`Ahead` reads it.  A smaller one costs the
+#: drawing thread as much to hand over as to read, and the workers hold the interpreter's lock for most of what they do
+#: with it.
 LARGE_MESH = 4096
 LARGE_PICTURE = 128 * 128
 
@@ -205,10 +222,10 @@ LARGE_PICTURE = 128 * 128
 class Ahead:
     """The pictures and triangles of shapes, made on worker threads while the thread that draws goes on.
 
-    :meth:`start` gives the workers the shapes a view holds, and :meth:`ready` says whether what one shape reads has been made, and
-    puts it where :func:`take_picture`, :func:`take_triangles` and the mesh's ``boundingVolume`` find it.  The workers read the nodes
-    and make arrays; the thread that calls :meth:`ready` writes the nodes' caches.  A node that was set while a worker read it is left
-    for the frame to read.
+    :meth:`start` gives the workers the shapes a view holds, and :meth:`ready` says whether what one shape reads has
+    been made, and puts it where :func:`take_picture`, :func:`take_triangles` and the mesh's ``boundingVolume`` find it.
+     The workers read the nodes and make arrays; the thread that calls :meth:`ready` writes the nodes' caches.  A node
+    that was set while a worker read it is left for the frame to read.
     """
 
     def __init__(self, workers: int = WORKERS) -> None:
@@ -218,11 +235,14 @@ class Ahead:
         self._shapes: 'weakref.WeakKeyDictionary[Any, list[Any]]' = weakref.WeakKeyDictionary()
         self._reading: 'weakref.WeakKeyDictionary[Any, _Reading]' = weakref.WeakKeyDictionary()
 
-    def start(self, shapes: Iterable[Any], built: Callable[[Any], bool] = lambda geometry: False, seconds: Optional[float] = None) -> None:
-        """Read what each of ``shapes`` not started before will ask for, of meshes of :data:`LARGE_MESH` vertices and pictures of
-        :data:`LARGE_PICTURE` texels or more; ``built`` is true of a geometry whose mesh has been made already.
+    def start(self, shapes: Iterable[Any], built: Callable[[Any], bool] = lambda geometry: False,
+              seconds: Optional[float] = None) -> None:
+        """Read what each of ``shapes`` not started before will ask for, of meshes of :data:`LARGE_MESH` vertices and
+        pictures of :data:`LARGE_PICTURE` texels or more; ``built`` is true of a geometry whose mesh has been made
+        already.
 
-        With ``seconds``, the call ends at the first shape it starts after that long, and the next call goes on from there.
+        With ``seconds``, the call ends at the first shape it starts after that long, and the next call goes on from
+        there.
         """
         started = self._shapes
         until = None if seconds is None else time.perf_counter() + seconds
@@ -250,7 +270,8 @@ class Ahead:
         self._reading[node] = _Reading(source, self._pool.submit(make, node))
 
     def ready(self, shape: Any, timeout: Optional[float]) -> bool:
-        """Whether what ``shape`` reads has been made, waiting ``timeout`` seconds for it at most, and however long it takes where None.
+        """Whether what ``shape`` reads has been made, waiting ``timeout`` seconds for it at most, and however long it
+        takes where None.
 
         True for a shape that was not started.
         """

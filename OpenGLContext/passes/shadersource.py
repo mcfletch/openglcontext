@@ -81,7 +81,8 @@ def _resolve_includes(src: str, seen: set) -> str:
 
 
 def wgsl_label(*names: str) -> str:
-    """What names the module :func:`wgsl_source` joins from ``names`` in a compile error: each file and the line it starts at.
+    """What names the module :func:`wgsl_source` joins from ``names`` in a compile error: each file and the line it
+    starts at.
 
     A line number in a compile error is a line of the joined text, and this says which file that line is in.
     """
@@ -109,7 +110,8 @@ _CONDITION = re.compile(r'\s*// #(if|else|endif)\b\s*(\w+)?\s*(?:==\s*(\d+))?\s*
 
 
 def conditioned(text: str, values: dict[str, int]) -> str:
-    """``text`` with the lines between ``// #if NAME`` (or ``NAME == n``) and ``// #endif`` kept where the condition holds in ``values``.
+    """``text`` with the lines between ``// #if NAME`` (or ``NAME == n``) and ``// #endif`` kept where the condition
+    holds in ``values``.
 
     A directive and a line of a branch not taken become empty lines, so a line keeps its number
     and a compile error's line number is the number in the file.
@@ -229,7 +231,8 @@ def resolve_shadow_config() -> tuple[int, bool]:
     try:
         from OpenGLContext.passes.shadowcaps import ShadowCapabilities
         caps = ShadowCapabilities.detect(None)
-        n = max(1, min(CUBE_ARRAY_MAX_SHADOW_LIGHTS if caps.has_cube_array else HARD_MAX_SHADOW_LIGHTS, caps.max_shadow_lights()))
+        n = max(1, min(CUBE_ARRAY_MAX_SHADOW_LIGHTS if caps.has_cube_array else HARD_MAX_SHADOW_LIGHTS,
+                       caps.max_shadow_lights()))
         config = (n, bool(caps.has_cube_array))
         if caps.detected:
             _SHADOW_CONFIG = config
@@ -300,7 +303,8 @@ _UNDEFINED = object()
 
 
 def _condition(directive: str, word: str, macros: dict[str, Any]) -> Optional[bool]:
-    """Whether the ``#if``, ``#ifdef`` or ``#ifndef`` ``directive`` holds under ``macros``; None where that is not known.
+    """Whether the ``#if``, ``#ifdef`` or ``#ifndef`` ``directive`` holds under ``macros``; None where that is not
+    known.
 
     ``macros`` maps a name to its value, to :data:`_UNDEFINED` or to :data:`_UNDECIDED`; a name it has no entry for
     is one nothing has said, and a condition on it is not known.

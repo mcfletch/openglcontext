@@ -1,10 +1,11 @@
-"""Rain on WebGPU and Vulkan: the streaks of a :class:`~OpenGLContext.scenegraph.weather.Weather`, in one instanced draw.
+"""Rain on WebGPU and Vulkan: the streaks of a :class:`~OpenGLContext.scenegraph.weather.Weather`, in one instanced
+draw.
 
-``shaders/slang/rain.slang`` places each streak from its number and the weather's clock, so the draw has no vertex buffer and its cost is
-the streaks and not the scene.  The streaks fall through a box of ``rainRadius`` metres about the camera, are lit by the lights of the tile
-of the frame each is in (the lights of the scene and the glowing shapes', at most ``LIGHTS`` of a tile's list), and are added to it, tested
-against the depth of the surfaces and writing none.  Nothing is drawn where the context's ``weather`` option is
-off or the node's rain is none.
+``shaders/slang/rain.slang`` places each streak from its number and the weather's clock, so the draw has no vertex
+buffer and its cost is the streaks and not the scene.  The streaks fall through a box of ``rainRadius`` metres about the
+camera, are lit by the lights of the tile of the frame each is in (the lights of the scene and the glowing shapes', at
+most ``LIGHTS`` of a tile's list), and are added to it, tested against the depth of the surfaces and writing none.
+ Nothing is drawn where the context's ``weather`` option is off or the node's rain is none.
 """
 from __future__ import annotations
 
@@ -17,13 +18,15 @@ from OpenGLContext.passes.device import lighttiles, nodedrawers, framescene, wea
 from OpenGLContext.passes.device.nodedrawers import NodeDraw, NodeDrawer, NodeFrame, NodeTarget, UniformRing
 from OpenGLContext.render import slang
 from OpenGLContext.render.device import (
-    BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, CompareFunction, CullMode, DepthState, Device, Pipeline,
+    BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, CompareFunction, CullMode, DepthState,
+    Device, Pipeline,
     PrimitiveTopology, RenderPassEncoder, ShaderStages,
 )
 from OpenGLContext.render.state import BLEND_ADDITIVE, PipelineState
 
 __all__ = [
-    'FAR_RATIO', 'FAR_SHARE', 'LEAST_LENGTH_PIXELS', 'LEAST_SHARE', 'LIGHTS', 'RAIN_BYTES', 'SCATTER', 'SKY_SHARE', 'RainDrawer', 'rain_block',
+    'FAR_RATIO', 'FAR_SHARE', 'LEAST_LENGTH_PIXELS', 'LEAST_SHARE', 'LIGHTS', 'RAIN_BYTES', 'SCATTER', 'SKY_SHARE',
+    'RainDrawer', 'rain_block',
     'shown_streaks', 'streak_extent', 'streaks_drawn',
 ]
 
@@ -31,25 +34,29 @@ __all__ = [
 LIGHTS = 16
 #: The bytes of ``Rain`` in ``rain.slang``: two matrices, five vectors, the display and the far box.
 RAIN_BYTES = 2 * 64 + 5 * 16 + nodedrawers.DISPLAY_BYTES + 16
-#: The half side of the far box of rain as a multiple of the near box's (``rainRadius``), and its streaks as a share of the near box's.
+#: The half side of the far box of rain as a multiple of the near box's (``rainRadius``), and its streaks as a share of
+#: the near box's.
 FAR_RATIO = 3.2
 FAR_SHARE = 3.0
-#: The least length of a streak on the screen, in pixels, and the least share of its light a streak keeps where it is thickened to a pixel.
+#: The least length of a streak on the screen, in pixels, and the least share of its light a streak keeps where it is
+#: thickened to a pixel.
 LEAST_LENGTH_PIXELS = 6.0
 LEAST_SHARE = 0.3
 #: The width of a streak in metres, and the least it is drawn in pixels.
 STREAK_WIDTH = 0.012
 LEAST_PIXELS = 1.1
-#: The multiple of a light's radiance a streak scatters toward the eye: a drop gathers the light of a patch of air much wider than itself.
+#: The multiple of a light's radiance a streak scatters toward the eye: a drop gathers the light of a patch of air much
+#: wider than itself.
 SCATTER = 8.0
-#: The share of the environment's mean radiance (:func:`~OpenGLContext.passes.device.environmentprobe.mean_radiance`) that falls on a streak, which makes it
-#: show against a lit sky where no lamp does.
+#: The share of the environment's mean radiance (:func:`~OpenGLContext.passes.device.environmentprobe.mean_radiance`)
+#: that falls on a streak, which makes it show against a lit sky where no lamp does.
 SKY_SHARE = 1.3
 
 _GROUP = (BindingLayout(0, BindingKind.UNIFORM, ShaderStages.GRAPHICS, dynamic=True),)
 #: The view's frame block, its lights and the tile lists they are found by.
 _LIGHT_GROUP = (BindingLayout(0, BindingKind.UNIFORM, ShaderStages.GRAPHICS, dynamic=True),
-                BindingLayout(1, BindingKind.STORAGE, ShaderStages.GRAPHICS), BindingLayout(2, BindingKind.STORAGE, ShaderStages.GRAPHICS))
+                BindingLayout(1, BindingKind.STORAGE, ShaderStages.GRAPHICS),
+                BindingLayout(2, BindingKind.STORAGE, ShaderStages.GRAPHICS))
 
 
 def shown_streaks(weather: Any) -> int:
@@ -63,12 +70,15 @@ def streaks_drawn(weather: Any) -> int:
     return near + int(round(near * FAR_SHARE))
 
 
-def streak_extent(distance: float, pixel: float, length: float, width: float = STREAK_WIDTH) -> tuple[float, float, float]:
-    """The width and length in metres of a streak of ``length`` at ``distance`` metres from the eye, and the share of its light it keeps.
+def streak_extent(distance: float, pixel: float, length: float,
+                  width: float = STREAK_WIDTH) -> tuple[float, float, float]:
+    """The width and length in metres of a streak of ``length`` at ``distance`` metres from the eye, and the share of
+    its light it keeps.
 
-    ``pixel`` is the size of a pixel at one metre.  A streak is at least :data:`LEAST_PIXELS` wide and :data:`LEAST_LENGTH_PIXELS` long on the screen,
-    which is what ``rain.slang`` draws; the share is the width it had over the width it is given, and no less than :data:`LEAST_SHARE`: a drop
-    thinner than a pixel is a streak blurred by its fall and by the exposure, which reads at a distance where its geometric coverage of the pixel would not.
+    ``pixel`` is the size of a pixel at one metre.  A streak is at least :data:`LEAST_PIXELS` wide and
+    :data:`LEAST_LENGTH_PIXELS` long on the screen, which is what ``rain.slang`` draws; the share is the width it had
+    over the width it is given, and no less than :data:`LEAST_SHARE`: a drop thinner than a pixel is a streak blurred by
+    its fall and by the exposure, which reads at a distance where its geometric coverage of the pixel would not.
     """
     one = max(distance, 0.1) * pixel
     wide = max(width, LEAST_PIXELS * one)
@@ -76,7 +86,9 @@ def streak_extent(distance: float, pixel: float, length: float, width: float = S
 
 
 def _display(frame: NodeFrame) -> bytes:
-    """The display of ``frame`` as ``rain.slang``'s ``LayerDisplay``, with no fog: an added streak is not mixed with the fog's colour."""
+    """The display of ``frame`` as ``rain.slang``'s ``LayerDisplay``, with no fog: an added streak is not mixed with the
+    fog's colour.
+    """
     return np.array([
         frame.exposure, frame.tone, 1.0 if frame.linear else 0.0, 1.0 if frame.document else 0.0,
         0.0, 0.0, 0.0, 0.0,
@@ -90,14 +102,23 @@ def rain_block(frame: NodeFrame, weather: Any, clock: float) -> bytes:
     wind_x, wind_z = weather.wind
     rows = np.zeros((5, 4), np.float32)
     rows[0] = (*camera, max(float(weather.rainRadius), 1.0))
-    rows[1] = (max(float(weather.rainSpeed), 0.0), max(float(weather.rainLength), 0.0), clock % weatherblock.CLOCK_WRAP, weather.streaks)
+    rows[1] = (max(float(weather.rainSpeed), 0.0), max(float(weather.rainLength), 0.0), clock % weatherblock.CLOCK_WRAP,
+               weather.streaks)
     rows[2] = (wind_x, wind_z, STREAK_WIDTH, LEAST_PIXELS)
     rows[3] = (*weather.color_of_rain(), SCATTER)
     # A pixel at one metre is 2 / (the lens's scale and the target's height) metres across.
-    rows[4] = (2.0 / (max(float(np.asarray(frame.projection)[1, 1]), 1e-6) * max(frame.size[1], 1)), *(SKY_SHARE * np.asarray(frame.sky_light, dtype=np.float64)))
+    rows[4] = (2.0 / (max(float(np.asarray(frame.projection)[1, 1]), 1e-6) * max(frame.size[1], 1)),
+               *(SKY_SHARE * np.asarray(frame.sky_light, dtype=np.float64)))
     near = float(max(float(weather.rainRadius), 1.0))
-    far = np.array([(near * FAR_RATIO, shown_streaks(weather) * FAR_SHARE, LEAST_LENGTH_PIXELS, LEAST_SHARE)], np.float32)
-    return framescene.matrix_bytes(view) + framescene.matrix_bytes(frame.clip) + rows.tobytes() + _display(frame) + far.tobytes()
+    far = np.array([(near * FAR_RATIO, shown_streaks(weather) * FAR_SHARE, LEAST_LENGTH_PIXELS, LEAST_SHARE)],
+                   np.float32)
+    return (
+        framescene.matrix_bytes(view)
+        + framescene.matrix_bytes(frame.clip)
+        + rows.tobytes()
+        + _display(frame)
+        + far.tobytes()
+    )
 
 
 class RainDrawer(NodeDrawer):
@@ -119,7 +140,8 @@ class RainDrawer(NodeDrawer):
             state = PipelineState(topology=PrimitiveTopology.TRIANGLE_STRIP, cull=CullMode.NONE, blend=BLEND_ADDITIVE,
                                   depth=DepthState(False, CompareFunction.LESS))
             found = self._pipelines[key] = self.device.create_pipeline(pipelines.description(
-                state, program=slang.module_program(self.device, 'rain', vertex='rain_vertex', fragment='rain_fragment'),
+                state, program=slang.module_program(self.device, 'rain', vertex='rain_vertex',
+                                                    fragment='rain_fragment'),
                 bind_groups=(_GROUP, _LIGHT_GROUP), color_format=target.color_format, depth_format=target.depth_format))
         return found
 
@@ -127,14 +149,17 @@ class RainDrawer(NodeDrawer):
         key = (pipeline, buffer)
         found = self._groups.get(key)
         if found is None:
-            found = self._groups[key] = self.device.create_bind_group(pipeline, 0, [BufferBinding(0, buffer, size=RAIN_BYTES)])
+            found = self._groups[key] = self.device.create_bind_group(
+                pipeline, 0, [BufferBinding(0, buffer, size=RAIN_BYTES)]
+            )
         return found
 
     def light_group(self, pipeline: Pipeline, frame: NodeFrame) -> tuple[BindGroup, int]:
-        """The bind group of the frame's block, lights and tile lists, and the offset in the block's ring of the frame's block.
+        """The bind group of the frame's block, lights and tile lists, and the offset in the block's ring of the frame's
+        block.
 
-        The block is the view's as the lit surfaces read it, which :attr:`NodeFrame.lighting` answers once the frame's lights are written; a
-        frame that gives none has no lights.
+        The block is the view's as the lit surfaces read it, which :attr:`NodeFrame.lighting` answers once the frame's
+        lights are written; a frame that gives none has no lights.
         """
         found = frame.lighting() if frame.lighting is not None else None
         if found is None:

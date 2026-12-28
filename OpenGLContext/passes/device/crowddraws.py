@@ -40,15 +40,12 @@ class DeviceCrowds:
         entries drawn so.
 
         Shapes that draw alike (the key of :attr:`Static.crowd_key`, and the winding their placement gives) in a number
-        that
-        instancing collapses are one instanced draw, whose records are made here from the shapes' matrices and tails,
-        and
-        one :class:`CasterBatch` for the shadow maps.  A frame whose draws carry state per shape (a LocalFog,
-        ClipPlanes, zones,
-        picking, the wireframe, a capture) has none.  The draws, the casters and the shapes of the last call are
-        ``shapes.crowd_draws``, ``shapes.crowd_casters`` and ``shapes.crowd_shapes``.  The crowds whose figures stand
-        for no state a frame changes
-        are kept as columns (:class:`~OpenGLContext.passes.device.crowdrows.CrowdRows`), which the next frame draws from.
+        that instancing collapses are one instanced draw, whose records are made here from the shapes' matrices and
+        tails, and one :class:`CasterBatch` for the shadow maps.  A frame whose draws carry state per shape (a LocalFog,
+        ClipPlanes, zones, picking, the wireframe, a capture) has none.  The draws, the casters and the shapes of the
+        last call are ``shapes.crowd_draws``, ``shapes.crowd_casters`` and ``shapes.crowd_shapes``.  The crowds whose
+        figures stand for no state a frame changes are kept as columns
+        (:class:`~OpenGLContext.passes.device.crowdrows.CrowdRows`), which the next frame draws from.
         """
         if not self.crowds_allowed(shapes.view):
             return set()
@@ -104,8 +101,7 @@ class DeviceCrowds:
         drawn so, none where they are not.
 
         Each path's matrix is read from the holder it was made from, and the records are made again for the figures that
-        moved or for all of them
-        where the camera has.
+        moved or for all of them where the camera has.
         """
         rows = self.rows
         if not self.crowds_allowed(made_of.view) or not rows.select(shapes, self.crowd_stamp(device, made_of.view)):

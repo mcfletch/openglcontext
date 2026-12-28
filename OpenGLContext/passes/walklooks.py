@@ -62,7 +62,8 @@ class WalkLooks:
         return carried
 
     def of(self, rows: Any, nodes: Sequence[Any]) -> tuple[Any, Any, Any, list[Optional[frozenset[str]]]]:
-        """The group, whether the appearance has modes, and the program parts of the paths ``rows``, whose nodes are ``nodes``
+        """The group, whether the appearance has modes, and the program parts of the paths ``rows``, whose nodes are
+        ``nodes``
 
         The program parts are numbers into the list this answers last, which is shared by every answer of the table.
         """

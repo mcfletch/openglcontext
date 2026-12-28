@@ -49,49 +49,73 @@ class ReflectionsMixin(PassResources):
         super().disposeResources()
 
     def planarReflectionsEnabled(self) -> bool:
-        """Whether mirrors and water reflect the scene this frame (:meth:`Mirrors.planarReflectionsEnabled <OpenGLContext.passes.glmirrors.Mirrors.planarReflectionsEnabled>`)."""
+        """Whether mirrors and water reflect the scene this frame (:meth:`Mirrors.planarReflectionsEnabled
+        <OpenGLContext.passes.glmirrors.Mirrors.planarReflectionsEnabled>`).
+        """
         return self.mirrors.planarReflectionsEnabled()
 
     def reflectsScene(self) -> bool:
-        """Whether this frame may draw reflections (:meth:`Mirrors.reflectsScene <OpenGLContext.passes.glmirrors.Mirrors.reflectsScene>`)."""
+        """Whether this frame may draw reflections (:meth:`Mirrors.reflectsScene
+        <OpenGLContext.passes.glmirrors.Mirrors.reflectsScene>`).
+        """
         return self.mirrors.reflectsScene()
 
     def reflectionBudget(self) -> "Budget":
-        """The most this frame's reflections may cost (:meth:`Mirrors.reflectionBudget <OpenGLContext.passes.glmirrors.Mirrors.reflectionBudget>`)."""
+        """The most this frame's reflections may cost (:meth:`Mirrors.reflectionBudget
+        <OpenGLContext.passes.glmirrors.Mirrors.reflectionBudget>`).
+        """
         return self.mirrors.reflectionBudget()
 
     def reflectionAtlasSize(self) -> tuple[int, int]:
-        """The reflection atlas's size in texels (:meth:`Mirrors.reflectionAtlasSize <OpenGLContext.passes.glmirrors.Mirrors.reflectionAtlasSize>`)."""
+        """The reflection atlas's size in texels (:meth:`Mirrors.reflectionAtlasSize
+        <OpenGLContext.passes.glmirrors.Mirrors.reflectionAtlasSize>`).
+        """
         return self.mirrors.reflectionAtlasSize()
 
     def reflectionShare(self) -> float:
-        """The atlas's share of the window's pixels (:meth:`Mirrors.reflectionShare <OpenGLContext.passes.glmirrors.Mirrors.reflectionShare>`)."""
+        """The atlas's share of the window's pixels (:meth:`Mirrors.reflectionShare
+        <OpenGLContext.passes.glmirrors.Mirrors.reflectionShare>`).
+        """
         return self.mirrors.reflectionShare()
 
     def renderReflections(self, frames: list[Any], lighting: Optional[Lighting] = None) -> None:
-        """Draw this frame's reflections into the atlas (:meth:`Mirrors.draw <OpenGLContext.passes.glmirrors.Mirrors.draw>`)."""
+        """Draw this frame's reflections into the atlas (:meth:`Mirrors.draw
+        <OpenGLContext.passes.glmirrors.Mirrors.draw>`).
+        """
         self.mirrors.draw(frames, lighting)
 
     def sceneMirrors(self) -> Any:
-        """Indices into this frame's gather of the shapes that are mirrors (:meth:`Mirrors.sceneMirrors <OpenGLContext.passes.glmirrors.Mirrors.sceneMirrors>`)."""
+        """Indices into this frame's gather of the shapes that are mirrors (:meth:`Mirrors.sceneMirrors
+        <OpenGLContext.passes.glmirrors.Mirrors.sceneMirrors>`).
+        """
         return self.mirrors.sceneMirrors()
 
     def mirrorsIn(self, frame: Any) -> list[Any]:
-        """The scene's mirrors inside a mirror view's frustum (:meth:`Mirrors.mirrorsIn <OpenGLContext.passes.glmirrors.Mirrors.mirrorsIn>`)."""
+        """The scene's mirrors inside a mirror view's frustum (:meth:`Mirrors.mirrorsIn
+        <OpenGLContext.passes.glmirrors.Mirrors.mirrorsIn>`).
+        """
         return self.mirrors.mirrorsIn(frame)
 
     def mirrorContents(self, frame: Any, texels: float = 0.0) -> list[Any]:
-        """What a mirror view's frame draws (:meth:`Mirrors.mirrorContents <OpenGLContext.passes.glmirrors.Mirrors.mirrorContents>`)."""
+        """What a mirror view's frame draws (:meth:`Mirrors.mirrorContents
+        <OpenGLContext.passes.glmirrors.Mirrors.mirrorContents>`).
+        """
         return self.mirrors.mirrorContents(frame, texels)
 
     def mirrorFrames(self, plan: Any) -> list[Any]:
-        """A view frame per mirror view of ``plan`` (:meth:`Mirrors.mirrorFrames <OpenGLContext.passes.glmirrors.Mirrors.mirrorFrames>`)."""
+        """A view frame per mirror view of ``plan`` (:meth:`Mirrors.mirrorFrames
+        <OpenGLContext.passes.glmirrors.Mirrors.mirrorFrames>`).
+        """
         return self.mirrors.mirrorFrames(plan)
 
     def applyPlanarReflection(self, shader: Any, record: Any, program: Any = None) -> None:
-        """Have the shape about to be drawn read its reflection, or none (:meth:`Mirrors.applyPlanarReflection <OpenGLContext.passes.glmirrors.Mirrors.applyPlanarReflection>`)."""
+        """Have the shape about to be drawn read its reflection, or none (:meth:`Mirrors.applyPlanarReflection
+        <OpenGLContext.passes.glmirrors.Mirrors.applyPlanarReflection>`).
+        """
         self.mirrors.applyPlanarReflection(shader, record, program)
 
     def clearPlanarReflection(self) -> None:
-        """Nothing reads a reflection until the next view says what it reads (:meth:`Mirrors.clearPlanarReflection <OpenGLContext.passes.glmirrors.Mirrors.clearPlanarReflection>`)."""
+        """Nothing reads a reflection until the next view says what it reads (:meth:`Mirrors.clearPlanarReflection
+        <OpenGLContext.passes.glmirrors.Mirrors.clearPlanarReflection>`).
+        """
         self.mirrors.clearPlanarReflection()

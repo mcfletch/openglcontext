@@ -31,8 +31,11 @@ from vrml import cache, protofunctions
 from vrml.vrml97 import nodetypes
 from vrml.weaklist import WeakRefs
 
-__all__ = ('BY_VIEW', 'depend_on_field', 'ShapeState', 'STATE_KEY', 'all_columnar', 'all_shapes', 'changed_since', 'neutral', 'derived', 'walk_effects', 'environment_changed', 'environment_stamp', 'generation', 'has_state', 'holder', 'sorts_by_state', 'state_of', 'stateful',
-           'touched', 'volume_is_read', 'watch', 'watch_signal', 'NodeWatch', 'node_watch', 'WATCH_KEY', 'Look', 'LOOK_KEY', 'look_of', 'PLAIN_SORT_KEY')
+__all__ = ('BY_VIEW', 'depend_on_field', 'ShapeState', 'STATE_KEY', 'all_columnar', 'all_shapes', 'changed_since',
+           'neutral', 'derived', 'walk_effects', 'environment_changed', 'environment_stamp', 'generation', 'has_state',
+           'holder', 'sorts_by_state', 'state_of', 'stateful',
+           'touched', 'volume_is_read', 'watch', 'watch_signal', 'NodeWatch', 'node_watch', 'WATCH_KEY', 'Look',
+           'LOOK_KEY', 'look_of', 'PLAIN_SORT_KEY')
 
 #: The key a shape's state is held under in vrml's cache.
 STATE_KEY = 'shape.state'
@@ -57,9 +60,9 @@ _recent: collections.deque[tuple[int, Optional[weakref.ref[Any]]]] = collections
 def _moved(shape: Optional[weakref.ref[Any]] = None) -> None:
     """Count a change that has been made, to the state of ``shape`` (a weak reference) where it is one shape's
 
-    A reader takes the generation before it reads what a state holds, so a change counted before it is
-    made can be read as the state's last answer under the new number. The count is under a lock because
-    a loader thread and the render thread both move it, and ``+=`` on an integer is not one step on every build of Python.
+    A reader takes the generation before it reads what a state holds, so a change counted before it is made can be read
+    as the state's last answer under the new number. The count is under a lock because a loader thread and the render
+    thread both move it, and ``+=`` on an integer is not one step on every build of Python.
     """
     global _changes
     with _lock:
@@ -79,7 +82,9 @@ def environment_changed() -> None:
 
 
 def environment_stamp() -> int:
-    """A count that moves when :func:`environment_changed` is called; what a held answer was made under is compared with it"""
+    """A count that moves when :func:`environment_changed` is called; what a held answer was made under is compared with
+    it
+    """
     return _environment
 
 
@@ -128,14 +133,18 @@ class _Holder(cache.CacheHolder):
         return self.client if self.key == STATE_KEY else None
 
     def _counts(self) -> bool:
-        """Whether clearing this holder is a change to what a table is made from; a node's volume is that where :func:`volume_is_read` says so"""
+        """Whether clearing this holder is a change to what a table is made from; a node's volume is that where
+        :func:`volume_is_read` says so
+        """
         if self.key != VOLUME_KEY:
             return True
         node = self.client()
         return node is None or volume_is_read(node)
 
     def depend(self, node: Any, field: Any = None) -> None:
-        """Depend on ``field`` of ``node`` through the node's one connection (:class:`NodeWatch`), in place of three of its own"""
+        """Depend on ``field`` of ``node`` through the node's one connection (:class:`NodeWatch`), in place of three of
+        its own
+        """
         if field is None:
             super().depend(node, None)
             return
@@ -156,18 +165,19 @@ class _Holder(cache.CacheHolder):
 def volume_is_read(node: Any) -> bool:
     """Whether a table of a frame is made from the bounding volume of ``node``
 
-    The walk and the batches are made from the volumes of the shapes. The volume of a grouping node follows the matrices and children below
-    it, and nothing a frame holds is read from it, so an animated Transform leaves every table as it was: the walk finds the shapes under it
-    moved through their own matrices.
+    The walk and the batches are made from the volumes of the shapes. The volume of a grouping node follows the matrices
+    and children below it, and nothing a frame holds is read from it, so an animated Transform leaves every table as it
+    was: the walk finds the shapes under it moved through their own matrices.
     """
     return not isinstance(node, nodetypes.Grouping) or isinstance(node, nodetypes.Rendering)
 
 
 def depend_on_field(holder: Any, node: Any, field: Any) -> None:
-    """Clear ``holder`` when ``field`` of ``node``, a field or its name, is set, deleted or routed to, through the node's one connection (:class:`NodeWatch`)
+    """Clear ``holder`` when ``field`` of ``node``, a field or its name, is set, deleted or routed to, through the
+    node's one connection (:class:`NodeWatch`)
 
-    A holder that depends on a node's every field, or on the fields of many nodes that many holders share, connects the dispatcher once for
-    each node and not three times for each field of each holder.
+    A holder that depends on a node's every field, or on the fields of many nodes that many holders share, connects the
+    dispatcher once for each node and not three times for each field of each holder.
     """
     if isinstance(field, bytes):
         field = field.decode('utf-8')
@@ -253,7 +263,8 @@ class NodeWatch(cache.CacheHolder):
             found.add(holder)
 
     def fire(self, signal: Any = None, sender: Any = None) -> None:
-        """Clear the holders subscribed to ``signal``, the holders of this node as a whole and those of the nodes that hold it
+        """Clear the holders subscribed to ``signal``, the holders of this node as a whole and those of the nodes that
+        hold it
 
         Receives each signal the node sends.
         """
@@ -456,7 +467,8 @@ class ShapeState:
     answers for every shape that holds it (:class:`Look`).
     """
 
-    __slots__ = ('batch', 'by_view', 'casts', 'drawing', 'environment', 'look', 'origin', 'probes', 'proxied', 'rays', 'scatters',
+    __slots__ = ('batch', 'by_view', 'casts', 'drawing', 'environment', 'look', 'origin', 'probes', 'proxied', 'rays',
+                 'scatters',
                  'shadow_only', 'sort_fixed', 'transmissive')
 
     def __init__(self, shape: Any) -> None:
@@ -547,7 +559,8 @@ def _alpha_probe(appearance: Any) -> Optional[_AlphaProbe]:
 
 
 def _fixed_sort_key(appearance: Any) -> Optional[tuple[Any, ...]]:
-    """The sort key of a shape with ``appearance`` that no frame changes: opaque and drawing no texture of its own, else None
+    """The sort key of a shape with ``appearance`` that no frame changes: opaque and drawing no texture of its own, else
+    None
 
     :meth:`OpenGLContext.scenegraph.shape.Shape.sortKey` reads the texture a
     pass has uploaded and, for a blended shape, its distance, so only a
@@ -629,7 +642,9 @@ def neutral(node: Any) -> bool:
     kind = type(node)
     found = _NEUTRAL.get(kind)
     if found is None:
-        found = _NEUTRAL[kind] = not has_state(node) and not hasattr(kind, 'appearance') and not hasattr(kind, 'geometry')
+        found = _NEUTRAL[kind] = (
+            not has_state(node) and not hasattr(kind, 'appearance') and not hasattr(kind, 'geometry')
+        )
     return found
 
 
@@ -643,7 +658,8 @@ def all_columnar(records: Any) -> bool:
     if derive is None:
         return False
     walked = getattr(records, 'walked', None)
-    if walked is not None and walked.derive('columnar', lambda: all(has_state(node) or neutral(node) for node in walked.nodes)):
+    if walked is not None and walked.derive('columnar', lambda: all(has_state(node) or neutral(node)
+                                                                    for node in walked.nodes)):
         return True
     found: bool = derive('columnar', lambda: all(has_state(record[5]) or neutral(record[5]) for record in records))
     return found
@@ -667,7 +683,8 @@ def all_shapes(records: Any) -> bool:
 
 
 def walk_effects(walked: Any) -> tuple[bool, bool, bool]:
-    """Whether any shape of a walk's table transmits light, and whether any scatters it, as ``(shapes, transmits, scatters)``
+    """Whether any shape of a walk's table transmits light, and whether any scatters it, as ``(shapes, transmits,
+    scatters)``
 
     ``shapes`` is whether every node of the table is a shape or a neutral node, which transmits and scatters
     nothing; where it is not, the other two are True, since a node that is not a shape has no state to say.

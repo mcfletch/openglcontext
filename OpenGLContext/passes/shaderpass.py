@@ -249,7 +249,8 @@ class SceneShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
     #: The matrices of the draws the pass is about to make; see :meth:`set_draw_records`.
     _draw_records: Optional[DrawRecords] = None
 
-    #: The :class:`~OpenGLContext.passes.selfdraw.OwnState` each program was left in by a draw from a record of a geometry that draws itself; forgotten as each run of draws starts and ends.
+    #: The :class:`~OpenGLContext.passes.selfdraw.OwnState` each program was left in by a draw from a record of a
+    #: geometry that draws itself; forgotten as each run of draws starts and ends.
     _own_applied: Optional[dict[int, Any]] = None
 
     def set_previous_matrices(self, program: int, modelview: Any, row: Optional[int]) -> None:
@@ -532,7 +533,9 @@ class SceneShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
         return None
 
     def set_shadow_views(self, views: Any, layer_base: int, program: Optional[int] = None) -> None:
-        """Give the layered depth program the view of each face (six 4x4 matrices) and the layer its first face is written to."""
+        """Give the layered depth program the view of each face (six 4x4 matrices) and the layer its first face is
+        written to.
+        """
         if program is None:
             program = self.layered_depth_program
         loc = self._get_location('shadowViews', program)
@@ -1073,7 +1076,8 @@ class SceneShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
         key = np.ascontiguousarray(matrix, dtype='f').tobytes()
         self._set_uniform(name, key, program, _mat4_bytes)
 
-    #: Draws held until the next change of state (:mod:`OpenGLContext.scenegraph.meshpool`); None unless a loop of draws is queueing them.
+    #: Draws held until the next change of state (:mod:`OpenGLContext.scenegraph.meshpool`); None unless a loop of draws
+    #: is queueing them.
     drawQueue: Any = None
 
     def flushDraws(self) -> None:

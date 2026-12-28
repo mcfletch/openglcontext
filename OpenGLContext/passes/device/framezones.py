@@ -1,11 +1,12 @@
 """Zones on a render device: what they say about each draw and the camera, worked out with no device.
 
-:mod:`OpenGLContext.passes.zonepass` is the GL pass's side of :mod:`OpenGLContext.scenegraph.zone`; this module is the WebGPU pass's,
-over the same arithmetic (:mod:`OpenGLContext.passes.zonelayers`).  A frame's zones are placed once (:meth:`FrameZones.place`); each
-draw is then asked which environment layers reach it (:meth:`FrameZones.pack`, a :class:`~OpenGLContext.passes.zonelayers.ZonePack`
-as the shader's ``zone_states`` holds it), which of the lights zones control are off for it (:meth:`FrameZones.lights_off`), and
-the camera which nodes zones hide (:meth:`FrameZones.hidden_at`).  An answer is kept for a draw while its object, the zones, the probe
-layers and the lights' slots are what it was worked out for.
+:mod:`OpenGLContext.passes.zonepass` is the GL pass's side of :mod:`OpenGLContext.scenegraph.zone`; this module is the
+WebGPU pass's, over the same arithmetic (:mod:`OpenGLContext.passes.zonelayers`).  A frame's zones are placed once
+(:meth:`FrameZones.place`); each draw is then asked which environment layers reach it (:meth:`FrameZones.pack`, a
+:class:`~OpenGLContext.passes.zonelayers.ZonePack` as the shader's ``zone_states`` holds it), which of the lights zones
+control are off for it (:meth:`FrameZones.lights_off`), and the camera which nodes zones hide
+(:meth:`FrameZones.hidden_at`).  An answer is kept for a draw while its object, the zones, the probe layers and the
+lights' slots are what it was worked out for.
 
 A zone's probe layers and the captures that fill them are :class:`ProbeLayers`'.
 """
@@ -29,8 +30,8 @@ log = logging.getLogger(__name__)
 
 __all__ = ['FrameZones', 'ZONE_BYTES', 'pack_zone_state', 'world_box']
 
-#: Bytes of one zone state, the shader's ``ZoneState``: the layer count and the kinds (two vectors), the layers' world-to-shape
-#: matrices, their dimensions, and their intensity, blend and probe layer.
+#: Bytes of one zone state, the shader's ``ZoneState``: the layer count and the kinds (two vectors), the layers'
+#: world-to-shape matrices, their dimensions, and their intensity, blend and probe layer.
 ZONE_BYTES = 16 + 16 + zonelayers.MAX_ZONE_LAYERS * (64 + 16 + 16)
 
 def pack_zone_state(pack: ZonePack) -> bytes:
@@ -48,9 +49,12 @@ world_box = zonelayers.world_box
 
 
 class _Answer:
-    """What one draw was last worked out to get: held with the objects it was made for, so none is collected and its id given to another."""
+    """What one draw was last worked out to get: held with the objects it was made for, so none is collected and its id
+    given to another.
+    """
 
-    __slots__ = ('path', 'world', 'bounds', 'epoch', 'cell', 'version', 'slots', 'kept', 'reach', 'layers', 'pack', 'mask', 'lights',
+    __slots__ = ('path', 'world', 'bounds', 'epoch', 'cell', 'version', 'slots', 'kept', 'reach', 'layers', 'pack',
+                 'mask', 'lights',
                  'centre', 'scale', 'slack')
 
     def __init__(self, path: Any, world: Any, bounds: Any, epoch: int, cell: tuple[int, ...]) -> None:
@@ -68,7 +72,8 @@ class _Answer:
         self.pack: Optional[ZonePack] = None
         self.mask = 0
         self.lights: tuple[frozenset[Any], bool] = (frozenset(), False)
-        #: Where the object's origin was, the largest scale of its matrix and how far it may move before a zone could see it differently (0 for no bounds).
+        #: Where the object's origin was, the largest scale of its matrix and how far it may move before a zone could
+        #: see it differently (0 for no bounds).
         self.centre: Optional[tuple[float, float, float]] = None
         self.scale = 0.0
         self.slack = 0.0
@@ -79,7 +84,8 @@ class FrameZones:
 
     #: How many draws' answers are kept before the record starts afresh.
     KEPT_LIMIT = 50000
-    #: The camera's cell, in metres, in which an object that crosses more zones than the shader holds keeps the zones it chose.
+    #: The camera's cell, in metres, in which an object that crosses more zones than the shader holds keeps the zones it
+    #: chose.
     CAMERA_CELL = 32.0
 
     def __init__(self) -> None:
@@ -135,11 +141,17 @@ class FrameZones:
     def place(self, paths: Sequence[Any], stamp: Optional[changewatch.Stamp] = None) -> bool:
         """Place the zones at the end of ``paths`` for this frame; whether they differ from the last frame's.
 
-        ``stamp`` counts the signals of the nodes on the paths: a frame with the same paths and the count of the last places none and asks no path for its matrix.
+        ``stamp`` counts the signals of the nodes on the paths: a frame with the same paths and the count of the last
+        places none and asks no path for its matrix.
         """
         if stamp is not None:
             held = self._standing
-            if held is not None and held[1] == stamp.count and len(held[0]) == len(paths) and all(map(operator.is_, held[0], paths)):
+            if (
+                held is not None
+                and held[1] == stamp.count
+                and len(held[0]) == len(paths)
+                and all(map(operator.is_, held[0], paths))
+            ):
                 return False
             # The settings are nodes of their own beside the paths, and which they are is a field of the zone.
             stamp.forget()
@@ -163,14 +175,17 @@ class FrameZones:
         self._environment_table = zonelayers.ZoneTable(self.environment)
         self._light_table = zonelayers.ZoneTable(self.lit)
         self._all_table = zonelayers.ZoneTable(placed)
-        self._slack_table = zonelayers.ZoneTable([zone for zone in placed if zone.setting(ENVIRONMENT) is not None or zone.setting(LIGHTS) is not None])
+        self._slack_table = zonelayers.ZoneTable([zone for zone in placed if zone.setting(ENVIRONMENT) is not None
+                                                  or zone.setting(LIGHTS) is not None])
         self._weights = None
         self._answers.clear()
         self.epoch += 1
         return True
 
     def view(self, model_view: Any, lights: Sequence[Any]) -> None:
-        """Begin a view: the camera it looks from (worked out when it is asked for), and the light node bound to each slot."""
+        """Begin a view: the camera it looks from (worked out when it is asked for), and the light node bound to each
+        slot.
+        """
         self._model_view = model_view
         self._camera_known = False
         if not self.zones:
@@ -178,19 +193,24 @@ class FrameZones:
         if len(self._answers) > self.KEPT_LIMIT:
             self._answers.clear()
         bound = tuple(lights)
-        if len(bound) != len(self._slots) or any(one is not other for one, other in zip(bound, self._slots, strict=True)):
+        if len(bound) != len(self._slots) or any(
+            one is not other for one, other in zip(bound, self._slots, strict=True)
+        ):
             self._slots = bound
             self.slot_version += 1
 
     # -- once a draw ---------------------------------------------------------
     def answer(self, path: Any, world: Any, bounds: Any, probe_layer: Callable[[PlacedZone], float]) -> _Answer:
-        """What the zones give the object at the end of ``path``, placed by ``world``: its environment layers and its light mask."""
+        """What the zones give the object at the end of ``path``, placed by ``world``: its environment layers and its
+        light mask.
+        """
         held = self._answers.get(id(path))
         if held is None or held.path is not path or not self._current(held, world, bounds):
             held = self._classify([(path, world, bounds)])[0]
         if held.slots != self.slot_version:
             held.slots = self.slot_version
-            held.mask = zonelayers.light_mask(held.lights, self._slots, self.controlled) if self.controlled or self.lit else 0
+            held.mask = zonelayers.light_mask(held.lights, self._slots,
+                                              self.controlled) if self.controlled or self.lit else 0
         if held.reach is not None and held.reach.limited and held.cell != self._cell:
             held.cell = self._cell
             held.reach = zonelayers.chosen(held.kept, self._camera, self._warn, self._environment_table, None)
@@ -204,11 +224,13 @@ class FrameZones:
         return held
 
     def _current(self, held: _Answer, world: Any, bounds: Any) -> bool:
-        """Whether ``held`` still answers for the object placed by ``world``: nothing it was made from has changed, or the object has moved less than its slack.
+        """Whether ``held`` still answers for the object placed by ``world``: nothing it was made from has changed, or
+        the object has moved less than its slack.
 
-        The slack is the distance the object's bounding sphere had to the nearest edge of a zone's reach when it was classified, so an object that
-        has moved less than that, turned any way and not scaled up, is where it was as far as every zone can tell.  Other bounds are another
-        answer, since a node's bounds are a new object whenever they change.
+        The slack is the distance the object's bounding sphere had to the nearest edge of a zone's reach when it was
+        classified, so an object that has moved less than that, turned any way and not scaled up, is where it was as far
+        as every zone can tell.  Other bounds are another answer, since a node's bounds are a new object whenever they
+        change.
         """
         if held.epoch != self.epoch or held.bounds is not bounds:
             return False
@@ -229,9 +251,10 @@ class FrameZones:
     def refresh(self, items: Sequence[tuple[Any, Any, Any]]) -> None:
         """Classify, together, the objects among ``(path, world, bounds)`` whose answers are stale.
 
-        A still object keeps its answer and so does one that has moved less than its slack; what is left is the objects that moved near a zone's edge,
-        and they are measured and classified against every zone in one call (:meth:`~OpenGLContext.passes.zonelayers.ZoneTable.classify_many`) in place of
-        a call to the zones for each.  Called once for the frame's shapes, before each draw asks for its answer.
+        A still object keeps its answer and so does one that has moved less than its slack; what is left is the objects
+        that moved near a zone's edge, and they are measured and classified against every zone in one call
+        (:meth:`~OpenGLContext.passes.zonelayers.ZoneTable.classify_many`) in place of a call to the zones for each.
+         Called once for the frame's shapes, before each draw asks for its answer.
         """
         if not self.active:
             return
@@ -239,7 +262,13 @@ class FrameZones:
         stale = []
         for path, world, bounds in items:
             held = answers.get(id(path))
-            if held is not None and held.path is path and held.world is world and held.bounds is bounds and held.epoch == self.epoch:
+            if (
+                held is not None
+                and held.path is path
+                and held.world is world
+                and held.bounds is bounds
+                and held.epoch == self.epoch
+            ):
                 continue
             if held is None or held.path is not path or not self._current(held, world, bounds):
                 stale.append((path, world, bounds))
@@ -247,12 +276,20 @@ class FrameZones:
             self._classify(stale)
 
     def _classify(self, items: Sequence[tuple[Any, Any, Any]]) -> list[_Answer]:
-        """Classify ``(path, world, bounds)`` items against the zones all at once; the answers in the order of ``items``."""
-        lows, highs, scales, radii, centres = zonelayers.measure_objects([(world, bounds) for _path, world, bounds in items])
+        """Classify ``(path, world, bounds)`` items against the zones all at once; the answers in the order of
+        ``items``.
+        """
+        lows, highs, scales, radii, centres = zonelayers.measure_objects(
+            [(world, bounds) for _path, world, bounds in items]
+        )
         table = self._environment_table
         reached = table.classify_many(lows, highs) if table is not None and self.environment else [[] for _ in items]
         lit = bool(self.controlled or self.lit)
-        lighting = self._light_table.classify_many(lows, highs) if lit and self._light_table is not None else [[] for _ in items]
+        lighting = (
+            self._light_table.classify_many(lows, highs)
+            if lit and self._light_table is not None
+            else [[] for _ in items]
+        )
         bounded = ~np.isnan(radii)
         slack = np.zeros(len(items))
         if bounded.any() and self._slack_table is not None:
@@ -276,7 +313,8 @@ class FrameZones:
     def _warn(self, message: str) -> None:
         if not self._warned:
             self._warned = True
-            log.info('zones: %s; objects this large are given the zones nearest the camera, chosen again as it moves', message)
+            log.info('zones: %s; objects this large are given the zones nearest the camera, chosen again as it moves',
+                     message)
 
     # -- the camera ----------------------------------------------------------
     def weights_at(self, point: Any) -> dict[PlacedZone, float]:
@@ -309,10 +347,11 @@ class FrameZones:
         return any(zone.setting(MIRRORS) is not None for zone in self.zones)
 
     def mirror_allowed(self, record: Any, eye: Any) -> bool:
-        """Whether the mirror ``record`` (a draw record, its path at index 4) draws its reflection for a camera at ``eye``.
+        """Whether the mirror ``record`` (a draw record, its path at index 4) draws its reflection for a camera at
+        ``eye``.
 
-        A mirror a ``ZoneMirrors`` names draws its reflection only for a camera inside a zone naming it.  Any other mirror draws its
-        reflection except for a camera wholly inside a zone that switches mirrors off.
+        A mirror a ``ZoneMirrors`` names draws its reflection only for a camera inside a zone naming it.  Any other
+        mirror draws its reflection except for a camera wholly inside a zone that switches mirrors off.
         """
         on_path = set(record[4])
         candidates = []
@@ -334,7 +373,8 @@ class FrameZones:
         return sum(layer.share for layer in stack if layer.block is None) < 1.0
 
     def camera_point(self) -> Optional[np.ndarray]:
-        """The camera of the view begun last, in the world; None where there is no view, or its matrix has no inverse."""
+        """The camera of the view begun last, in the world; None where there is no view, or its matrix has no inverse.
+        """
         if not self._camera_known:
             self._camera_known = True
             try:
@@ -342,7 +382,8 @@ class FrameZones:
             except (np.linalg.LinAlgError, TypeError, ValueError):
                 self._camera_at = None
             cell = self.CAMERA_CELL
-            self._cell_at = () if self._camera_at is None else tuple(int(np.floor(value / cell)) for value in self._camera_at)
+            self._cell_at = () if self._camera_at is None else tuple(int(np.floor(value / cell))
+                                                                     for value in self._camera_at)
         return self._camera_at
 
     @property
@@ -356,17 +397,19 @@ class FrameZones:
 
 
 def capacity_for(layers: int) -> int:
-    """How many cubes a probe's arrays are made to hold for ``layers`` of them in use: the next power of two, so growing is rare."""
+    """How many cubes a probe's arrays are made to hold for ``layers`` of them in use: the next power of two, so growing
+    is rare.
+    """
     return 1 << max(0, int(layers) - 1).bit_length()
 
 
 class ProbeLayers:
     """Which layer of the probe each zone's environment is in, and what each layer was filled from.
 
-    The schedule is the GL pass's own (:class:`~OpenGLContext.passes.zoneprobes.CaptureSchedule`): a capturing zone is asked
-    for the first time something it lights is drawn, captured twice, and once more when the camera is first inside it.  A layer
-    is filled from a cube a capture was drawn into, or from an image-based light a zone names; the source is kept so that a probe made
-    again, or larger, is filled again.
+    The schedule is the GL pass's own (:class:`~OpenGLContext.passes.zoneprobes.CaptureSchedule`): a capturing zone is
+    asked for the first time something it lights is drawn, captured twice, and once more when the camera is first inside
+    it.  A layer is filled from a cube a capture was drawn into, or from an image-based light a zone names; the source
+    is kept so that a probe made again, or larger, is filled again.
     """
 
     def __init__(self) -> None:
@@ -382,7 +425,9 @@ class ProbeLayers:
         self.refused: dict[Any, int] = {}
 
     def due(self, light: Any) -> bool:
-        """Whether ``light`` is to be uploaded: it was given its layer now, or was edited since it was uploaded or refused."""
+        """Whether ``light`` is to be uploaded: it was given its layer now, or was edited since it was uploaded or
+        refused.
+        """
         if self.schedule.reserve(light):
             return True
         if light in self.refused:

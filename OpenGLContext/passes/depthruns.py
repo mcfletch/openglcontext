@@ -25,14 +25,18 @@ MINIMUM = 4
 
 
 def _slot_of(node: Any, owner: Any) -> Any:
-    """Where the geometry of the shape ``node`` is in a mesh pool, None for a shape the depth pass draws through ``Shape.Render``"""
+    """Where the geometry of the shape ``node`` is in a mesh pool, None for a shape the depth pass draws through
+    ``Shape.Render``
+    """
     geometry = getattr(node, 'geometry', None)
     find = getattr(geometry, 'depth_slot', None)
     return None if find is None else find(owner)
 
 
-def draw_depth_runs(owner: Any, shader: Any, depth_program: int, casters: Sequence[Any], modelviews: np.ndarray) -> list[int]:
-    """Draw the casters that are in a mesh pool with the records of their light-space modelviews; the indices of ``casters`` not drawn
+def draw_depth_runs(owner: Any, shader: Any, depth_program: int, casters: Sequence[Any],
+                    modelviews: np.ndarray) -> list[int]:
+    """Draw the casters that are in a mesh pool with the records of their light-space modelviews; the indices of
+    ``casters`` not drawn
 
     ``casters`` are render records whose shape is ``record[5]``, and ``modelviews`` the ``(n, 4, 4)`` modelview of each.
     The depth program is bound and has its projection set.
@@ -76,7 +80,8 @@ def draw_depth_runs(owner: Any, shader: Any, depth_program: int, casters: Sequen
         shader.set_wave(None, 0.0, spacing=0.0)
     if hasattr(shader, 'set_skinning'):
         shader.set_skinning(None)
-    # A group drawn before this left its own program bound; the projection is the light's and the modelview comes from the records.
+    # A group drawn before this left its own program bound; the projection is the light's and the modelview comes from
+    # the records.
     shader.use_depth()
     shader.set_matrices(np.asarray(modelviews)[order[0]], owner.projection, program=depth_program)
     # A shadow pass culls no face (PBRMesh._wants_cull), whichever way a caster is wound.

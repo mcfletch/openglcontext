@@ -75,7 +75,9 @@ def _make_room( memos: dict[Any, Any], walk_of: Callable[[Any], Any], rows_of: C
 
 
 class _Layout( NamedTuple ):
-    """What a record set is made of other than its modelviews, kept for a frame that keeps the same paths of the same walk"""
+    """What a record set is made of other than its modelviews, kept for a frame that keeps the same paths of the same
+    walk
+    """
 
     gathered: GatheredPaths
     #: The frame's layer mask, projection and viewport, which the keys were made under.
@@ -192,7 +194,9 @@ class RecordSets:
 
     def records( self, mode: Any, matrix: Any, gathered: GatheredPaths,
                  among: Optional[numpy.ndarray] = None ) -> list[Any]:
-        """:meth:`FlatPass.renderSet <OpenGLContext.passes._flat.FlatPass.renderSet>` of ``gathered`` for ``mode``, the pass drawing"""
+        """:meth:`FlatPass.renderSet <OpenGLContext.passes._flat.FlatPass.renderSet>` of ``gathered`` for ``mode``, the
+        pass drawing
+        """
         paths, volumes, matrices, own = (gathered.paths, gathered.volumes,
                                          gathered.matrices, gathered.own)
         if not paths:
@@ -214,8 +218,14 @@ class RecordSets:
         if shown is not None:
             drawing = drawing & shown
         extents = gathered.derive( 'extents', functools.partial( extents_of, gathered.points ) )
-        keep = mode._frustumSurvivors( matrices, gathered.points, gathered.bounded, drawing, extents,
-                                       gathered.derive( 'placed', lambda: frustum.place_boxes( extents[0], extents[1], matrices ) ) )
+        keep = mode._frustumSurvivors(
+            matrices,
+            gathered.points,
+            gathered.bounded,
+            drawing,
+            extents,
+            gathered.derive('placed', lambda: frustum.place_boxes(extents[0], extents[1], matrices)),
+        )
         if not len(keep):
             return []
         kept = matrices[keep]
@@ -326,7 +336,8 @@ class RecordSets:
                 self.layouts.pop( inputs[2:], None )
         return toRender
 
-    def _keep_records( self, inputs: tuple[Any, ...], gathered: GatheredPaths, records: 'RenderSet', seen: dict[int, Any] ) -> None:
+    def _keep_records( self, inputs: tuple[Any, ...], gathered: GatheredPaths, records: 'RenderSet',
+                      seen: dict[int, Any] ) -> None:
         """Keep ``records``, made for ``inputs``, for the frame that asks for the same view
 
         At most :data:`RECORD_MEMOS` sets are kept and :data:`RECORD_MEMO_ROWS` records between them, the oldest
@@ -348,27 +359,30 @@ class RecordSets:
         if layouts is None:
             layouts = self.layouts = {}
         layouts.pop( layout.inputs, None )
-        _make_room( layouts, lambda held: held.gathered, lambda held: len( held.keep ), layout.gathered, len( layout.keep ) )
+        _make_room( layouts, lambda held: held.gathered, lambda held: len( held.keep ), layout.gathered,
+                   len( layout.keep ) )
         layouts[layout.inputs] = layout
 
     def ordered( self, toRender: Any, skip: Optional[set],
                  selection: Any = None ) -> Optional[list[tuple[Optional[int], Any]]]:
-        """:func:`opaqueDrawOrder` of the opaque records of ``toRender``, from the columns of the walk, or None where they cannot say
+        """:func:`opaqueDrawOrder` of the opaque records of ``toRender``, from the columns of the walk, or None where
+        they cannot say
 
         A record set holds each record's row in the walk and its depth, and the walk's looks
-        (:class:`~OpenGLContext.passes.walklooks.WalkLooks`) hold each shape's appearance group, the parts of the
-        lit program it needs and whether its appearance sets its own blend or depth state, asked of the shapes
-        a frame draws and not of those the scene has.
-        The order is the one :func:`opaqueDrawOrder` makes: the shapes with no state of their own first,
-        with a ``selection`` the shapes of one lit program together in the order their first shape comes, a
-        group where its first shape comes, nearest first within a group, and shapes at one depth as they arrived.
+        (:class:`~OpenGLContext.passes.walklooks.WalkLooks`) hold each shape's appearance group, the parts of the lit
+        program it needs and whether its appearance sets its own blend or depth state, asked of the shapes a frame draws
+        and not of those the scene has. The order is the one :func:`opaqueDrawOrder` makes: the shapes with no state of
+        their own first, with a ``selection`` the shapes of one lit program together in the order their first shape
+        comes, a group where its first shape comes, nearest first within a group, and shapes at one depth as they
+        arrived.
         """
         walked = getattr( toRender, 'walked', None )
         if walked is None or not shapestate.all_columnar( toRender ):
             return None
         # A selection that does not say what its variants were made under is asked again.
         keyed = selection is None or hasattr( selection, 'order_key' )
-        stamp = (None if not skip else frozenset( skip ), None if selection is None else selection.order_key()) if keyed else None
+        stamp = (None if not skip else frozenset( skip ),
+                 None if selection is None else selection.order_key()) if keyed else None
         held = None
         if keyed and self.orders is not None:
             held = next( (each for each in self.orders if each[0] is walked and each[1] is toRender.rows

@@ -180,7 +180,10 @@ class QueryRing:
         try:
             query = self.free.pop() if self.free else targets.create_occlusion_queries(1)[0]
             query.begin()
-        except (current_gl().api_error, RuntimeError) as err:  # whatever a driver refuses switches the option off and the frame is drawn
+        except (
+            current_gl().api_error,
+            RuntimeError,
+        ) as err:  # whatever a driver refuses switches the option off and the frame is drawn
             self.failure = err
             return False
         self.active = (query, owner)

@@ -33,8 +33,8 @@ class DeviceSkin:
         self._renew = renew
         #: Each posed geometry's box and the ``skin_version`` of the pose it holds.
         self._posed_boxes: 'weakref.WeakKeyDictionary[Any, tuple[int, np.ndarray]]' = weakref.WeakKeyDictionary()
-        #: The palette's :attr:`~OpenGLContext.passes.device.jointpalette.SkinPalette.stamp` the stored figures' first joints
-        #: were last found under.
+        #: The palette's :attr:`~OpenGLContext.passes.device.jointpalette.SkinPalette.stamp` the stored figures' first
+        #: joints were last found under.
         self.posed_stamp = -1
         #: The joint matrices of the skinned meshes, in one buffer; made when the first is drawn.
         self.palette: Optional[jointpalette.SkinPalette] = None
@@ -51,8 +51,7 @@ class DeviceSkin:
 
     def pose_stored(self) -> None:
         """Keep the static store's skinned figures posed: the poses the CPU holds placed in the palette where they
-        changed, and each record's first joint
-        that of its figure's range where the palette's ranges changed
+        changed, and each record's first joint that of its figure's range where the palette's ranges changed
         (:attr:`~OpenGLContext.passes.device.jointpalette.SkinPalette.stamp`).
 
         A pose a compute pass writes is in its range already, and a frame in which the ranges are as they were asks
@@ -88,7 +87,8 @@ class DeviceSkin:
         """The box of each of ``statics``' posed geometries, which share their vertices, joints and weights; kept on the
         static until the pose moves.
 
-        The boxes whose pose has moved are made together (:func:`~OpenGLContext.passes.device.jointpalette.posed_corners_of`).
+        The boxes whose pose has moved are made together
+        (:func:`~OpenGLContext.passes.device.jointpalette.posed_corners_of`).
         """
         stale = [each for each in statics if each.posed is None or each.posed[0] != each.skin.skin_version]
         if stale:

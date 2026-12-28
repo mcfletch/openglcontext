@@ -26,7 +26,8 @@ import numpy as np
 from OpenGLContext.passes.lightclusters import RECORD_TEXELS
 
 __all__ = ['DIRECTIONAL', 'GROUP_SHIFT', 'MAX_GROUPS', 'MAX_SHADED_LIGHTS', 'OFF', 'POINT', 'SPOT',
-           'Groups', 'LightRows', 'LightValues', 'SlotPlan', 'group_lights', 'importance', 'kept', 'nearest', 'nearest_lamps', 'plan_slots', 'records']
+           'Groups', 'LightRows', 'LightValues', 'SlotPlan', 'group_lights', 'importance', 'kept', 'nearest',
+           'nearest_lamps', 'plan_slots', 'records']
 
 #: The shader's light types (_lights_inc.glsl).
 OFF, DIRECTIONAL, POINT, SPOT = 0, 1, 2, 3
@@ -112,12 +113,13 @@ def nearest(distances: np.ndarray, room: int) -> np.ndarray:
     return np.argsort(distances, kind='stable')[:max(0, room)]
 
 
-def nearest_lamps(locations: Sequence[Optional[Sequence[float]]], matrices: np.ndarray, view: np.ndarray, room: int) -> np.ndarray:
+def nearest_lamps(locations: Sequence[Optional[Sequence[float]]], matrices: np.ndarray, view: np.ndarray,
+                  room: int) -> np.ndarray:
     """The indices of the `room` lights nearest the camera, nearest first, as one expression over all of them
 
-    `locations` is each light's own position, None for a light with no place (a directional one), which comes before any other;
-    `matrices` the ``(n, 4, 4)`` transforms that carry the lights to the world and `view` the matrix after them, both in the
-    row-vector convention, so a light's place in eye space is ``(location, 1) @ matrix @ view``.
+    `locations` is each light's own position, None for a light with no place (a directional one), which comes before any
+    other; `matrices` the ``(n, 4, 4)`` transforms that carry the lights to the world and `view` the matrix after them,
+    both in the row-vector convention, so a light's place in eye space is ``(location, 1) @ matrix @ view``.
     """
     if room <= 0 or not len(locations):
         return np.zeros(0, dtype=np.intp)

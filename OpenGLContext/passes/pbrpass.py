@@ -33,7 +33,8 @@ from OpenGLContext.render.capabilities import RenderCapabilities
 from OpenGLContext.render.device import BufferHint, BufferUsage, TextureKind
 from OpenGLContext.render.resources import BufferObject
 from OpenGLContext.passes.shaderfeatures import (  # noqa: F401 re-exported: callers import them from here
-    CUTOUT_DEPTH, SHADER_FEATURES, VERTEX_LIT, appearance_needs, frame_needs, is_automatic, lighting_class, shader_features, shape_needs,
+    CUTOUT_DEPTH, SHADER_FEATURES, VERTEX_LIT, appearance_needs, frame_needs, is_automatic, lighting_class,
+    shader_features, shape_needs,
 )
 from OpenGLContext.passes.depthprepass import DepthPrepassMixin
 from OpenGLContext.passes.shapedraw import ShapeDrawMixin
@@ -477,7 +478,8 @@ def _material_factors(material: Any) -> dict:
 # Optional PBR lobes that can be compiled out of the uber-shader (the USE_* guards
 # in pbr.frag). Each costs register/uniform footprint on every draw even behind a
 # coherent uniform branch.
-PBR_OPTIONAL_FEATURES = ('CLEARCOAT', 'SHEEN', 'TRANSMISSION', 'ALPHA-TEST', 'EXTENSION-LOBES', 'PHONG', 'WATER', 'ZONE-LOOPS', 'ZONE-OWN-PROBES', 'VERTEX-LIT', 'LIGHTMAP')
+PBR_OPTIONAL_FEATURES = ('CLEARCOAT', 'SHEEN', 'TRANSMISSION', 'ALPHA-TEST', 'EXTENSION-LOBES', 'PHONG', 'WATER',
+                         'ZONE-LOOPS', 'ZONE-OWN-PROBES', 'VERTEX-LIT', 'LIGHTMAP')
 
 
 def pbr_feature_defines(enabled: Optional[Any] = None) -> list:
@@ -794,7 +796,9 @@ class PBRShaderProgram(ShapeDrawMixin, SceneShaderProgram):
 
     @staticmethod
     def _with_scene_parts(wanted: Optional[frozenset[str]]) -> Optional[frozenset[str]]:
-        """``wanted`` with the alpha test and the lightmap: a fixed program is made for the whole scene, which may draw a cutout or a lightmapped shape"""
+        """``wanted`` with the alpha test and the lightmap: a fixed program is made for the whole scene, which may draw
+        a cutout or a lightmapped shape
+        """
         return None if wanted is None else wanted | {'alpha-test', 'lightmap'}
 
     @staticmethod
@@ -818,7 +822,8 @@ class PBRShaderProgram(ShapeDrawMixin, SceneShaderProgram):
         return frozenset(held)
 
     def _vertex_lit_defines(self, wanted: Optional[frozenset[str]], parts: LitParts) -> list[str]:
-        """The defines the vertex stage needs to work out the diffuse light, for a program holding the ``vertex-lit`` part
+        """The defines the vertex stage needs to work out the diffuse light, for a program holding the ``vertex-lit``
+        part
 
         The stage reads the lights, the shadow maps and the environment the fragment stage does, so it is
         given what those are compiled with. None for a program without the part.
@@ -826,7 +831,8 @@ class PBRShaderProgram(ShapeDrawMixin, SceneShaderProgram):
         if wanted is None or VERTEX_LIT not in wanted:
             return []
         skin = self._defines[1] if self._defines[1] else []
-        return [define for define in shadow_defines(self.MAX_SHADOW_LIGHTS, bool(self.shadow_cube_array)) + parts.defines
+        return [define for define in shadow_defines(self.MAX_SHADOW_LIGHTS, bool(self.shadow_cube_array))
+                + parts.defines
                 if define not in skin and not define.startswith('#define USE_')] + ['#define USE_VERTEX_LIT 1']
 
     def _current_variant(self, features: frozenset[str]) -> LitVariant:
@@ -844,7 +850,8 @@ class PBRShaderProgram(ShapeDrawMixin, SceneShaderProgram):
     _motion_projections: Optional[tuple[Any, Any]] = None
 
     def set_motion_projections(self, current: Any, previous: Any) -> None:
-        """Make the programs draw this frame's motion between ``previous`` and ``current``, both unjittered projections."""
+        """Make the programs draw this frame's motion between ``previous`` and ``current``, both unjittered projections.
+        """
         self._motion_projections = (current, previous)
 
     def set_projection(self, projection: Any, program: int) -> None:
@@ -858,7 +865,8 @@ class PBRShaderProgram(ShapeDrawMixin, SceneShaderProgram):
                 self._set_uniform1i('hasPreviousPalette', 1 if self._previous_palette else 0, program)
 
     def set_previous_matrices(self, program: int, modelview: Any, row: Optional[int]) -> None:
-        """The draw's modelview a frame ago: its row of the run's previous matrices, or ``modelview`` where it has none."""
+        """The draw's modelview a frame ago: its row of the run's previous matrices, or ``modelview`` where it has none.
+        """
         if not self.gbuffer:
             return
         records = self._draw_records
@@ -875,8 +883,8 @@ class PBRShaderProgram(ShapeDrawMixin, SceneShaderProgram):
             self._set_uniform1i('recordBase', int(base), target)
 
     def set_instance_motion(self, base: Optional[int], program: Optional[int] = None) -> None:
-        """Draw the next instanced group with the modelviews its instances had a frame ago, from instance ``base`` of the
-        instance motion buffer; with ``None`` the group is drawn without motion of its own."""
+        """Draw the next instanced group with the modelviews its instances had a frame ago, from instance ``base`` of
+        the instance motion buffer; with ``None`` the group is drawn without motion of its own."""
         if not self.gbuffer:
             return
         target = program if program is not None else (getattr(self, '_active_program', 0) or self.program)
@@ -898,12 +906,13 @@ class PBRShaderProgram(ShapeDrawMixin, SceneShaderProgram):
         self.variants_version += 1
         return True
 
-    #: When the lit programs read a light's shadow map: ``lazy`` where the light reaches the fragment, ``eager`` for every slot before
-    #: the light walk. A program is compiled one way or the other; the frame is the same.
+    #: When the lit programs read a light's shadow map: ``lazy`` where the light reaches the fragment, ``eager`` for
+    #: every slot before the light walk. A program is compiled one way or the other; the frame is the same.
     shadow_reads: str = 'lazy'
 
     def set_shadow_reads(self, order: str) -> bool:
-        """Have the lit programs read shadow maps in ``order`` (``lazy`` or ``eager``) from the next draw; True where that changed them.
+        """Have the lit programs read shadow maps in ``order`` (``lazy`` or ``eager``) from the next draw; True where
+        that changed them.
 
         The programs are deleted and compile again on first use.
         """
@@ -917,12 +926,13 @@ class PBRShaderProgram(ShapeDrawMixin, SceneShaderProgram):
         self.variants_version += 1
         return True
 
-    #: Whether the lit programs hold the code of soft shadows: the blocker search and the filter that widens with the penumbra. A program
-    #: is compiled one way or the other; a hard shadow is the same frame either way.
+    #: Whether the lit programs hold the code of soft shadows: the blocker search and the filter that widens with the
+    #: penumbra. A program is compiled one way or the other; a hard shadow is the same frame either way.
     soft_shadows: bool = False
 
     def set_soft_shadows(self, wanted: bool) -> bool:
-        """Have the lit programs hold the code of soft shadows, or not, from the next draw; True where that changed them.
+        """Have the lit programs hold the code of soft shadows, or not, from the next draw; True where that changed
+        them.
 
         The programs are deleted and compile again on first use.
         """
@@ -935,12 +945,13 @@ class PBRShaderProgram(ShapeDrawMixin, SceneShaderProgram):
         self.variants_version += 1
         return True
 
-    #: The tone curve the lit programs are compiled for (:func:`~OpenGLContext.passes.tonemapping.operator_code`), -1 for a program that
-    #: reads it from the display block and holds every curve and its inverse.
+    #: The tone curve the lit programs are compiled for (:func:`~OpenGLContext.passes.tonemapping.operator_code`), -1
+    #: for a program that reads it from the display block and holds every curve and its inverse.
     tone_curve: int = -1
 
     def set_tone_curve(self, code: int) -> bool:
-        """Have the lit programs hold the one tone curve ``code`` names, or every curve for -1, from the next draw; True where that changed them.
+        """Have the lit programs hold the one tone curve ``code`` names, or every curve for -1, from the next draw; True
+        where that changed them.
 
         The programs are deleted and compile again on first use.
         """
@@ -958,7 +969,8 @@ class PBRShaderProgram(ShapeDrawMixin, SceneShaderProgram):
     debug_views: bool = False
 
     def set_debug_views(self, wanted: bool) -> bool:
-        """Have the lit programs hold the code of the debug views, or not, from the next draw; True where that changed them.
+        """Have the lit programs hold the code of the debug views, or not, from the next draw; True where that changed
+        them.
 
         The programs are deleted and compile again on first use.
         """
@@ -1408,7 +1420,9 @@ class PBRShaderProgram(ShapeDrawMixin, SceneShaderProgram):
                 and (parts.zone_probes_supported or not alone.zone_probes_supported))
 
     def _use_capabilities(self, parts: Any) -> None:
-        """Put the capability flags of ``parts``, a :class:`LitParts` or :class:`LitVariant`, in this object's attributes"""
+        """Put the capability flags of ``parts``, a :class:`LitParts` or :class:`LitVariant`, in this object's
+        attributes
+        """
         self.ext_channels = parts.ext_channels
         self.planar_reflection_supported = parts.planar_reflection_supported
         self.zone_probes_supported = parts.zone_probes_supported
@@ -1417,7 +1431,8 @@ class PBRShaderProgram(ShapeDrawMixin, SceneShaderProgram):
         self.probe_grid_supported = parts.probe_grid_supported
 
     def select_program_set(self, views: int, strategy: str = 'geometry') -> bool:
-        """:meth:`~OpenGLContext.passes.shaderpass.SceneShaderProgram.select_program_set`, with the capabilities of the programs in place.
+        """:meth:`~OpenGLContext.passes.shaderpass.SceneShaderProgram.select_program_set`, with the capabilities of the
+        programs in place.
 
         A set for shared views has the flags of :meth:`_shared_parts`; 0 views puts back those of the variant selected.
         """
@@ -1623,7 +1638,9 @@ class PBRShaderProgram(ShapeDrawMixin, SceneShaderProgram):
     _pool_page: Optional[materialpool.Page] = None
 
     def use_material_slot(self, slot: materialpool.Slot) -> None:
-        """Have the draws that follow read ``slot``'s record: bind its page where it is not bound, and set ``materialIndex`` to its index"""
+        """Have the draws that follow read ``slot``'s record: bind its page where it is not bound, and set
+        ``materialIndex`` to its index
+        """
         page = slot.page
         if page is not self._pool_page:
             page.bind(self.MATERIAL_UBO_BINDING)
@@ -1909,7 +1926,9 @@ class PBRShaderProgram(ShapeDrawMixin, SceneShaderProgram):
 
     # -- skinning ----------------------------------------------------------
     def _init_draw_records(self, program: Any) -> None:
-        """Point a program's draw records sampler at its unit and have it read its matrices from uniforms, once at compile time"""
+        """Point a program's draw records sampler at its unit and have it read its matrices from uniforms, once at
+        compile time
+        """
         self._set_uniform1i('drawRecords', DRAW_RECORD_UNIT, program)
         self._set_uniform1i('recordsEnabled', 0, program)
         self._set_uniform1i('recordBase', 0, program)
@@ -1925,7 +1944,9 @@ class PBRShaderProgram(ShapeDrawMixin, SceneShaderProgram):
         self._set_uniform1i('skinningInstanced', 0, program)
 
     def set_previous_palette(self, present: bool) -> None:
-        """Say whether the palette of the frame before is readable; each program is told as the frame sets its projection."""
+        """Say whether the palette of the frame before is readable; each program is told as the frame sets its
+        projection.
+        """
         if not self.skinning_supported or not self.gbuffer:
             return
         self._previous_palette = present
@@ -2219,7 +2240,9 @@ class PBRShaderProgram(ShapeDrawMixin, SceneShaderProgram):
         self._set_uniform1i('gouraudShading', int(shading != 'phong'), self.program)
 
     def set_debug_view(self, view: str) -> None:
-        """Draw ``view``, one of :data:`OpenGLContext.renderoptions.DEBUG_VIEWS`, in place of the lit colour; ``off`` draws the scene"""
+        """Draw ``view``, one of :data:`OpenGLContext.renderoptions.DEBUG_VIEWS`, in place of the lit colour; ``off``
+        draws the scene
+        """
         self._set_uniform1i('debugView', renderoptions.DEBUG_VIEWS.index(view), self.program)
 
     def set_transmission(self, transmission_factor: float, material: Any = None) -> None:
@@ -2232,10 +2255,12 @@ class PBRShaderProgram(ShapeDrawMixin, SceneShaderProgram):
         self._set_uniform1i('hdrOutput', 1 if enabled else 0, self.program)
 
     def set_glow_cutoff(self, cutoff: float) -> None:
-        """Leave out the glow of a material whose emissive colour times its strength reaches `cutoff` in a channel; 0 draws every glow.
+        """Leave out the glow of a material whose emissive colour times its strength reaches `cutoff` in a channel; 0
+        draws every glow.
 
-        A probe grid's capture with ``lights.emissive`` on is drawn with the option's threshold: the lights of those shapes
-        (:mod:`~OpenGLContext.passes.glowlights`) light their surroundings directly, and the grid would light them a second time.
+        A probe grid's capture with ``lights.emissive`` on is drawn with the option's threshold: the lights of those
+        shapes (:mod:`~OpenGLContext.passes.glowlights`) light their surroundings directly, and the grid would light
+        them a second time.
         """
         value = float(cutoff)
         self._set_uniform1f('glowCutoff', value if math.isfinite(value) and value > 0.0 else 0.0, self.program)
@@ -2267,12 +2292,15 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
     _instance_material_ubo: Optional[BufferObject] = None
     #: What :attr:`_instance_material_ubo` was last filled with.
     _instance_material_data: Optional[np.ndarray] = None
-    #: The modelviews the instanced groups' instances had a frame ago, made when a group first moves in a resolved frame.
+    #: The modelviews the instanced groups' instances had a frame ago, made when a group first moves in a resolved
+    #: frame.
     _instance_motion: Optional[InstanceMotionBuffer] = None
-    #: The records of the runs of draws a frame makes, made when the first run is drawn; and the number of the last frame's write.
+    #: The records of the runs of draws a frame makes, made when the first run is drawn; and the number of the last
+    #: frame's write.
     _draw_record_buffer: Optional[drawruns.DrawRecordBuffer] = None
     _draw_run_frame = 0
-    #: The groups of the frame and where each one's members stood a frame ago, worked out together (:meth:`prepareGroupMotion`).
+    #: The groups of the frame and where each one's members stood a frame ago, worked out together
+    #: (:meth:`prepareGroupMotion`).
     _group_before: Optional[tuple[Sequence[Any], dict[Any, np.ndarray]]] = None
     #: The keys of the rows the last frame formed runs from and the runs they made.
     _run_memo: Optional[tuple[list[Any], dict[int, int]]] = None
@@ -2302,23 +2330,29 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
         super().disposeResources()
 
     def drawRunsOn(self, shader: Any, id_map: Optional[dict]) -> bool:
-        """Whether the opaque loop draws neighbouring meshes of a pool with one call each: ``drawing.drawRuns`` and ``drawing.meshPool``, a driver that can, and a lit program that has the records' part"""
+        """Whether the opaque loop draws neighbouring meshes of a pool with one call each: ``drawing.drawRuns`` and
+        ``drawing.meshPool``, a driver that can, and a lit program that has the records' part
+        """
         if id_map is not None or not renderoptions.option_flag(self, 'drawing.drawRuns'):
             return False
         if not renderoptions.option_flag(self, 'drawing.meshPool'):
             return False
-        return bool(drawruns.draw_runs_supported() and shader.program and shader._get_location('drawRecords', shader.program) != -1)
+        return bool(drawruns.draw_runs_supported() and shader.program
+                    and shader._get_location('drawRecords', shader.program) != -1)
 
     def formDrawRuns(self, planned: list, singles: list, records: Any) -> dict[int, int]:
-        """The place in ``singles`` where each run of draws begins, mapped to where it ends; the frame's records are written for them
+        """The place in ``singles`` where each run of draws begins, mapped to where it ends; the frame's records are
+        written for them
 
         Draws that the zones reach alike are neighbours of one run.
         """
         apart = None
         if self.zonePlanner.zones:
-            apart = [self.zoneKey(record[4], record[2], record[3]) if row is not None and row.piece is not None and row.piece.slot is not None
+            apart = [self.zoneKey(record[4], record[2], record[3]) if row is not None and row.piece is not None
+                     and row.piece.slot is not None
                      else None for row, (_obj_index, record) in zip(planned, singles, strict=True)]
-        # Which neighbours run together is a function of their keys, which a frame that plans what it planned before has again.
+        # Which neighbours run together is a function of their keys, which a frame that plans what it planned before has
+        # again.
         keys = drawruns.run_keys(planned, apart=apart)
         held = self._run_memo
         if held is not None and held[0] == keys:
@@ -2328,7 +2362,8 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
             self._run_memo = (keys, runs)
         if not runs:
             return {}
-        packed = drawruns.pack_draw_records(records.modelview, records.previous, [row.material_index if row is not None else 0 for row in planned])
+        packed = drawruns.pack_draw_records(records.modelview, records.previous,
+                                            [row.material_index if row is not None else 0 for row in planned])
         base = self.appendDrawRecords(packed)
         if base is None:
             return {}
@@ -2336,7 +2371,9 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
         return dict(runs)
 
     def appendDrawRecords(self, packed: np.ndarray) -> Optional[int]:
-        """Put the records ``packed`` in the pass's record buffer, as the records of one call: the place of the first, None where they do not fit"""
+        """Put the records ``packed`` in the pass's record buffer, as the records of one call: the place of the first,
+        None where they do not fit
+        """
         buffer = self._draw_record_buffer
         if buffer is None:
             buffer = self._draw_record_buffer = drawruns.DrawRecordBuffer()
@@ -2344,7 +2381,9 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
         return buffer.append(self._draw_run_frame, packed)
 
     def depthRunsOn(self, shader: Any, depth_program: Optional[int]) -> bool:
-        """Whether a shadow depth pass draws the casters in a pool with one call each: ``drawing.drawRuns``, a driver that can, a depth program that has the records' part, and nothing that is told of each caster"""
+        """Whether a shadow depth pass draws the casters in a pool with one call each: ``drawing.drawRuns``, a driver
+        that can, a depth program that has the records' part, and nothing that is told of each caster
+        """
         if (not depth_program or not renderoptions.option_flag(self, 'drawing.drawRuns')
                 or self.clipPlanes or self.viewCopies or self.viewerEyes is not None):
             return False
@@ -2512,7 +2551,8 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
         if not groups or self._motion is None or not instance_motion_supported():
             return
         members = [record for group in groups for record in group.members]
-        stack = [group.stack if group.stack is not None else np.array([record[1] for record in group.members], dtype=np.float32)
+        stack = [group.stack if group.stack is not None
+                 else np.array([record[1] for record in group.members], dtype=np.float32)
                  for group in groups]
         before = self.previousMatrices(members, np.concatenate(stack) if len(stack) > 1 else stack[0])
         if before is None:
@@ -2541,7 +2581,9 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
         return instance_matrices(members, visible=self.visiblePlacements, placed=before, within=within)
 
     def _writeInstanceMotion(self, previous: np.ndarray) -> Optional[int]:
-        """Put ``previous``, the modelviews of instances a frame ago, in the instance motion buffer; where it put them, None where it is full"""
+        """Put ``previous``, the modelviews of instances a frame ago, in the instance motion buffer; where it put them,
+        None where it is full
+        """
         history = self._motion
         assert history is not None, 'previous modelviews come from the motion history'
         buffer = self._instance_motion
@@ -2630,7 +2672,8 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
                 # of them, since they are one node.
                 stack = group.stack if members is group.members else None
                 modelviews = instance_matrices(members, visible=self.visiblePlacements, stack=stack)
-                shader.set_instance_motion(self._instanceMotionBase(members, modelviews, stack, self._groupBefore(group, members)), program=prog)
+                shader.set_instance_motion(self._instanceMotionBase(members, modelviews, stack,
+                                                                    self._groupBefore(group, members)), program=prog)
                 counts = instance_counts(members, visible=self.visiblePlacements)
                 if id_map is not None:
                     oids = [self._objectIdFor(rec[4]) if self._shapePickable(rec[5])
@@ -2673,14 +2716,19 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
         shader.set_matrices(self.matrix, self.projection, program=program)
         shader.set_instancing(True, program=program)
         try:
-            draw_instanced_mesh(gpu, modelviews, per_instance(oids, instance_counts(members, visible=self.visiblePlacements)),
-                                copies=self.viewCopies)
+            draw_instanced_mesh(
+                gpu,
+                modelviews,
+                per_instance(oids, instance_counts(members, visible=self.visiblePlacements)),
+                copies=self.viewCopies,
+            )
         finally:
             shader.set_instancing(False, program=program)
             shader.use(lit=True)
 
     def instanceRunsOn(self, shader: Any, id_map: Optional[dict]) -> bool:
-        """Whether neighbouring instanced groups are drawn with one call: draw runs are on, the driver has multi-draw indirect, and nothing is told of each group but its zones
+        """Whether neighbouring instanced groups are drawn with one call: draw runs are on, the driver has multi-draw
+        indirect, and nothing is told of each group but its zones
 
         A local fog or a clip plane is applied to a group as it is drawn, and a pass drawing views by copies
         draws each instance several times; the groups are drawn singly then.
@@ -2709,7 +2757,9 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
                 self.groupZoneKey(group.members, group.key) if self.zonePlanner.zones or self.lightScopes else None)
 
     def instanceRuns(self, groups: list, selection: Any, shader: Any, id_map: Optional[dict]) -> list[list]:
-        """``groups`` in order, cut into the runs that are each drawn with one call; a group that has no neighbour to share state with is a run of itself"""
+        """``groups`` in order, cut into the runs that are each drawn with one call; a group that has no neighbour to
+        share state with is a run of itself
+        """
         if len(groups) < 2 or not self.instanceRunsOn(shader, id_map):
             return [[group] for group in groups]
         from OpenGLContext.passes.instancing import group_material_table
@@ -2719,7 +2769,8 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
         return [groups[start:stop] for start, stop in instanceruns.run_bounds(keys, wants, self.MAX_INSTANCE_MATERIALS)]
 
     def _drawInstanceRun(self, groups: list, shader: Any, prog: Any) -> bool:
-        """Draw ``groups``, neighbours of one run (:meth:`instanceRuns`), with one multi-draw; False, with nothing drawn, where a group has no place in the run's mesh pool
+        """Draw ``groups``, neighbours of one run (:meth:`instanceRuns`), with one multi-draw; False, with nothing
+        drawn, where a group has no place in the run's mesh pool
 
         The state of the first group is set once for all. Each group's meshes are drawn for its own instances,
         which are consecutive in one buffer, with its materials after those of the group before in one array.
@@ -2740,7 +2791,8 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
         shader.set_matrices(self.matrix, self.projection, program=prog)
         geom._apply_draw_state(self)
         if hasattr(shader, 'set_vertex_color'):
-            shader.set_vertex_color(any(location == vertexsemantics.location('COLOR_0') for _name, location, _size in pool.layout))
+            shader.set_vertex_color(any(location == vertexsemantics.location('COLOR_0')
+                                        for _name, location, _size in pool.layout))
         if hasattr(shader, 'set_texgen'):
             shader.set_texgen(None)
         self.applyZonesToGroup(shader, first.members, prog, key=first.key)
@@ -2753,10 +2805,12 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
             modelviews = [instance_matrices(group.members, visible=visible, stack=group.stack) for group in groups]
             counts = [instance_counts(group.members, visible=visible) for group in groups]
             every = np.concatenate(modelviews)
-            previous = [self._instancePrevious(group.members, group.stack, self._groupBefore(group, group.members)) for group in groups]
+            previous = [self._instancePrevious(group.members, group.stack, self._groupBefore(group, group.members))
+                        for group in groups]
             motion = None
             if any(each is not None for each in previous):
-                before = np.concatenate([now if each is None else each for each, now in zip(previous, modelviews, strict=True)])
+                before = np.concatenate([now if each is None else each
+                                         for each, now in zip(previous, modelviews, strict=True)])
                 if not np.array_equal(before, every):
                     motion = self._writeInstanceMotion(before)
             shader.set_instance_motion(motion, program=prog)
@@ -2779,10 +2833,16 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
         return True
 
     def _run_material_array(self, tables: list, groups: list) -> np.ndarray:
-        """The material array of a run: the groups' own arrays one after another; the array of the frame before where each is still the same"""
+        """The material array of a run: the groups' own arrays one after another; the array of the frame before where
+        each is still the same
+        """
         parts = tuple(self._packed_materials(table[0], group) for table, group in zip(tables, groups, strict=True))
         held = self._run_materials
-        if held is not None and len(held[0]) == len(parts) and all(each is part for each, part in zip(held[0], parts, strict=True)):
+        if (
+            held is not None
+            and len(held[0]) == len(parts)
+            and all(each is part for each, part in zip(held[0], parts, strict=True))
+        ):
             return held[1]
         data = np.ascontiguousarray(np.concatenate(parts), dtype=np.float32)
         self._run_materials = (parts, data)

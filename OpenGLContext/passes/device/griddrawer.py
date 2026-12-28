@@ -1,9 +1,11 @@
-"""The grid of a view on a render device: :class:`~OpenGLContext.multiview.grid.Grid`, ruled to each view of a window of several.
+"""The grid of a view on a render device: :class:`~OpenGLContext.multiview.grid.Grid`, ruled to each view of a window of
+several.
 
-The lines are the node's own (:meth:`~OpenGLContext.multiview.grid.Grid.linesFor` and ``vertices``: world-space segments with a colour at each end,
-the heavy lines in their own), worked out for the view of the part being drawn, and drawn as one list of lines under the part's camera, depth tested
-and written, in the order of the opaque shapes.  ``shaders/slang/grid.slang`` fogs and displays their colours as the GL line program does.  A frame with no
-view, or a view whose style asks for no grid, draws nothing.
+The lines are the node's own (:meth:`~OpenGLContext.multiview.grid.Grid.linesFor` and ``vertices``: world-space segments
+with a colour at each end, the heavy lines in their own), worked out for the view of the part being drawn, and drawn as
+one list of lines under the part's camera, depth tested and written, in the order of the opaque shapes.
+ ``shaders/slang/grid.slang`` fogs and displays their colours as the GL line program does.  A frame with no view, or a
+view whose style asks for no grid, draws nothing.
 """
 from __future__ import annotations
 
@@ -27,7 +29,8 @@ __all__ = ['GridDrawer']
 GRID_BYTES = 2 * 64 + nodedrawers.DISPLAY_BYTES
 _GROUP = (BindingLayout(0, BindingKind.UNIFORM, ShaderStages.GRAPHICS, dynamic=True),)
 #: A vertex: a position and a colour.
-_LAYOUT = VertexLayout(24, (VertexAttribute(VertexFormat.FLOAT32X3, 0, 0), VertexAttribute(VertexFormat.FLOAT32X3, 12, 1)))
+_LAYOUT = VertexLayout(24, (VertexAttribute(VertexFormat.FLOAT32X3, 0, 0),
+                            VertexAttribute(VertexFormat.FLOAT32X3, 12, 1)))
 
 
 class GridDrawer(NodeDrawer):
@@ -46,7 +49,8 @@ class GridDrawer(NodeDrawer):
         if found is None:
             state = PipelineState(topology=PrimitiveTopology.LINE_LIST, depth=DepthState(True, CompareFunction.LESS))
             found = self._pipelines[key] = self.device.create_pipeline(pipelines.description(
-                state, program=slang.module_program(self.device, 'grid', vertex='grid_vertex', fragment='grid_fragment'), vertex_layouts=(_LAYOUT,),
+                state, program=slang.module_program(self.device, 'grid', vertex='grid_vertex',
+                                                    fragment='grid_fragment'), vertex_layouts=(_LAYOUT,),
                 bind_groups=(_GROUP,), color_format=target.color_format, depth_format=target.depth_format))
         return found
 
@@ -54,7 +58,9 @@ class GridDrawer(NodeDrawer):
         key = (pipeline, buffer)
         found = self._groups.get(key)
         if found is None:
-            found = self._groups[key] = self.device.create_bind_group(pipeline, 0, [BufferBinding(0, buffer, size=GRID_BYTES)])
+            found = self._groups[key] = self.device.create_bind_group(
+                pipeline, 0, [BufferBinding(0, buffer, size=GRID_BYTES)]
+            )
         return found
 
     def draws(self, frame: NodeFrame, path: Any) -> list[NodeDraw]:
@@ -64,7 +70,8 @@ class GridDrawer(NodeDrawer):
         rows = self.node.vertices(found)
         buffer, first = self.vertices.add(frame.serial, rows)
         self.ring.begin(frame.serial)
-        block, offset = self.ring.add(framescene.matrix_bytes(frame.model_view) + framescene.matrix_bytes(frame.clip) + nodedrawers.display_block(frame, scene_fog_only=True))
+        block, offset = self.ring.add(framescene.matrix_bytes(frame.model_view) + framescene.matrix_bytes(frame.clip)
+                                      + nodedrawers.display_block(frame, scene_fog_only=True))
         count = len(rows)
 
         def record(encoder: RenderPassEncoder, target: NodeTarget) -> None:

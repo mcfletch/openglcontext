@@ -1,8 +1,9 @@
 """A pass over every texel of a target on OpenGL and OpenGL ES: the building block of the screen-space passes.
 
 A :class:`ScreenPass` is one fragment shader that reads a list of textures and a uniform block and writes the colour
-attachments of a render target. It has the shape of :class:`~OpenGLContext.passes.device.fullscreenpass.ScreenPass`, which draws
-the same effects on a device: a program, inputs in a fixed order, a block and a run that draws one triangle over the targets.
+attachments of a render target. It has the shape of :class:`~OpenGLContext.passes.device.fullscreenpass.ScreenPass`,
+which draws the same effects on a device: a program, inputs in a fixed order, a block and a run that draws one triangle
+over the targets.
 """
 from __future__ import annotations
 
@@ -26,9 +27,9 @@ __all__ = ['ScreenPass']
 class ScreenPass:
     """One full-screen draw: the fragment shader ``fragment`` over the textures ``inputs`` names.
 
-    ``inputs`` are the shader's sampler uniforms; :meth:`run` binds its textures to units 0 on in that order. ``block`` is
-    the uniform block the shader declares, which passes of one effect may share and which the owner releases. ``label``
-    names the program in errors. The program is built here, with the context current.
+    ``inputs`` are the shader's sampler uniforms; :meth:`run` binds its textures to units 0 on in that order. ``block``
+    is the uniform block the shader declares, which passes of one effect may share and which the owner releases.
+    ``label`` names the program in errors. The program is built here, with the context current.
     """
 
     def __init__(self, fragment: str, inputs: Sequence[str], block: uniforms.BlockState, label: str,
@@ -43,8 +44,8 @@ class ScreenPass:
             clear: Sequence[float] = (0.0, 0.0, 0.0, 1.0)) -> None:
         """Draw into ``target``, each of its attachments cleared to ``clear`` first.
 
-        ``values`` are the block's members by name, and ``inputs`` the textures in the order the samplers were named. The
-        pipeline state is left as it was found, with depth testing on where there was none.
+        ``values`` are the block's members by name, and ``inputs`` the textures in the order the samplers were named.
+        The pipeline state is left as it was found, with depth testing on where there was none.
         """
         assert self._program is not None and self._vao is not None
         for name, value in values.items():
