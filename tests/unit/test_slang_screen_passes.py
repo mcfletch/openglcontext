@@ -28,14 +28,14 @@ from OpenGLContext.render.device import TextureFormat, TextureUsage  # noqa: E40
 from OpenGLContext.testing.glcontext import api_unavailable, software_unavailable  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import draw_scene, scene_context  # noqa: E402 after the skip
 from OpenGLContext.windowsystem import webgpupresent  # noqa: E402 after the skip
-from tests.unit import test_ambient_occlusion as ao_buffers  # noqa: E402 after the skip
-from tests.unit import test_ambient_occlusion_frame as occlusion  # noqa: E402 after the skip
-from tests.unit import test_screen_space_gi_frame as bounce  # noqa: E402 after the skip
-from tests.unit import test_screen_space_reflections as ssr_buffers  # noqa: E402 after the skip
-from tests.unit import test_screen_space_reflections_frame as reflections  # noqa: E402 after the skip
+from tests.helpers import ambient_occlusion as ao_buffers  # noqa: E402 after the skip
+from tests.helpers import ambient_occlusion_frame as occlusion  # noqa: E402 after the skip
+from tests.helpers import screen_space_gi_frame as bounce  # noqa: E402 after the skip
+from tests.helpers import screen_space_reflections as ssr_buffers  # noqa: E402 after the skip
+from tests.helpers import screen_space_reflections_frame as reflections  # noqa: E402 after the skip
 from tests.unit import webgpu_screen_space as on_device  # noqa: E402 after the skip
-from tests.unit.test_slang_modules import device_of  # noqa: E402 after the skip
-from tests.unit.test_webgpu_present import FakeSurface  # noqa: E402 after the skip
+from tests.helpers.slang_modules import device_of  # noqa: E402 after the skip
+from tests.helpers.webgpu_present import FakeSurface  # noqa: E402 after the skip
 
 APIS = ('webgpu', 'vulkan')
 

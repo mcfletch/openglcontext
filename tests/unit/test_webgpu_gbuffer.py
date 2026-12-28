@@ -15,26 +15,12 @@ from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.unit import webgpu_mirror_scenes as mirrors
 from tests.helpers import scenes
-from tests.unit.test_gbuffer import sphere
+from tests.helpers.gbuffer import sphere
+from tests.helpers.webgpu_gbuffer import Frame
 
 pytestmark = pytest.mark.needs_api('webgpu')
 
 SIZE = 96
-
-
-class Frame:
-    """A drawn frame of a context and the G-buffer's textures read from its device, top row first."""
-
-    def __init__(self, context):
-        self.context = context
-        self.device = context.windowsystem.liveDevice()
-        self.textures = webgpu_pass(context).gbuffer_textures
-        assert self.textures is not None
-
-    def read(self, name):
-        """The attachment as floats, an 8-bit one as the 0 to 1 a shader wrote."""
-        texels = self.device.read_texture(getattr(self.textures, name))
-        return texels.astype('d') / 255.0 if texels.dtype == np.uint8 else texels.astype('d')
 
 
 @pytest.fixture

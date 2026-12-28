@@ -16,7 +16,7 @@ import pytest
 from tests.unit.viewcapture import view_frame
 from OpenGLContext.loaders.resolver import fetch_to_cache
 from OpenGLContext.testing.network import unreachable
-from tests.unit.test_ibl_cubemap_render import _mirror_glb
+from tests.helpers.ibl_cubemap_render import mirror_glb
 
 HDRI_URL = ('https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/'
             'studio_small_03_1k.hdr')
@@ -32,7 +32,7 @@ def cached_hdri():
 
 
 def _mirror_glb_bytes():
-    return _mirror_glb()
+    return mirror_glb()
 
 
 def _frame(glb, out, environment, background):

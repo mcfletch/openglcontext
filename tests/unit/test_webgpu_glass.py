@@ -9,7 +9,6 @@ import pytest
 
 from OpenGLContext.passes import webgpuglass as glass
 from OpenGLContext.render.device import TextureFormat, TextureUsage
-from tests.unit.test_rhi_webgpu import webgpu_unavailable
 
 
 class TestRouting:

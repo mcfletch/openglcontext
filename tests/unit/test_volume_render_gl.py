@@ -9,29 +9,15 @@ import numpy as np
 import pytest
 from vrml.x3d import nodes as x3d
 
-from OpenGLContext.scenegraph import basenodes, texture3d, volumestyles
+from OpenGLContext.scenegraph import basenodes, volumestyles
 from OpenGLContext.scenegraph.volumedata import IsoSurfaceVolumeData, SegmentedVolumeData, VolumeData
 from OpenGLContext.testing.glcontext import profile_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from OpenGLContext.testing.stillframe import check_still_frame
+from tests.helpers.volume_render_gl import opaque_box, uniform, voxels
 
 SIZE = 64
 PBR = {'OPENGLCONTEXT_RENDERER': 'pbr'}
-
-
-def voxels(values):
-    """A PixelTexture3D of ``values``, a ``(depth, height, width[, channels])`` uint8 array"""
-    values = np.asarray(values, np.uint8)
-    if values.ndim == 3:
-        values = values[..., None]
-    depth, height, width, channels = values.shape
-    shifts = np.arange(channels - 1, -1, -1) * 8
-    packed = (values.reshape(-1, channels).astype(np.int64) << shifts).sum(-1)
-    return texture3d.PixelTexture3D(image=[channels, width, height, depth] + packed.tolist())
-
-
-def uniform(value, size=8):
-    return voxels(np.full((size, size, size), value, np.uint8))
 
 
 def ball(size=24, inside=255, outside=0, radius=0.35):
@@ -55,17 +41,6 @@ def drawn(children, environment=PBR, background=(0, 0, 0), frames=3, **definitio
 
 def centre(image):
     return image[SIZE // 2 - 2:SIZE // 2 + 2, SIZE // 2 - 2:SIZE // 2 + 2].reshape(-1, 3).mean(0)
-
-
-def at_box(node, z):
-    return basenodes.Transform(translation=(0, 0, z), children=[node])
-
-
-def opaque_box(colour, z, size=(2, 2, 0.2)):
-    return at_box(basenodes.Shape(
-        appearance=basenodes.Appearance(material=basenodes.Material(
-            diffuseColor=colour, emissiveColor=colour)),
-        geometry=basenodes.Box(size=size)), z)
 
 
 @pytest.mark.needs_api('gl')

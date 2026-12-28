@@ -19,7 +19,7 @@ from OpenGLContext.contentpacks.store import ContentStore
 from OpenGLContext.loaders import cc0, resolver
 from OpenGLContext.viewer import source
 
-from tests.unit.test_contentpacks_fetch import make_tarball, pack
+from tests.helpers.contentpacks_fetch import make_tarball, pack
 
 OFFLINE_URL = 'https://content.invalid/releases/ashdown.tar.gz'
 

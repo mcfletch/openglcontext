@@ -8,7 +8,7 @@ from OpenGLContext.scenegraph.lightmap import lightmap_of
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.scenes import scene_context
 from tests.unit.lightmap_scenes import DARK, brick_wall, irradiance_lightmap
-from tests.unit.test_lightmap_capture import lamp_at
+from tests.helpers.lightmap_capture import lamp_at
 
 
 def _quad(corners, *, color=(0.8, 0.8, 0.8), emissive=(0.0, 0.0, 0.0), blend=False):

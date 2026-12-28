@@ -6,6 +6,7 @@ import pytest
 
 from OpenGLContext.loaders.loader import Loader
 from OpenGLContext.scenegraph.softnodes import Cloth, Ragdoll, rotation_quaternion
+from tests.helpers.softnodes import Context
 
 WORLD = b'''#X3D V4.0 utf8
 PROFILE Immersive
@@ -62,33 +63,13 @@ def test_an_sfrotation_is_a_quaternion():
     assert rotation_quaternion((0, 0, 0, 1.0)) == (0.0, 0.0, 0.0, 1.0)
 
 
-class _Queue:
-    def __init__(self):
-        self.calls = []
-
-    def call(self, function, *arguments):
-        self.calls.append((function, arguments))
-
-
-class _Context:
-    """What the nodes ask of a context: its physics and its render queue."""
-
-    def __init__(self, physics):
-        self.physics = physics
-        self.renderQueue = _Queue()
-        self.redraws = 0
-
-    def triggerRedraw(self, force=0):
-        self.redraws += 1
-
-
 def test_a_bound_cloth_hangs_from_its_pins_and_is_let_go_when_unbound():
     from OpenGLContext.physics import Physics, PhysicsDefinition
     physics = Physics(PhysicsDefinition(mode='inline', engine='jolt', tickHz=60.0))
     try:
         scene = Loader.loads(WORLD, 'cloth.x3dv')
         flag = scene.getDEF('flag')
-        context = _Context(physics)
+        context = Context(physics)
         assert flag.bind(context) and flag.bind(context)
         assert len(context.renderQueue.calls) == 1
         soft = flag.soft_mesh(context)
@@ -114,7 +95,7 @@ def test_a_cloth_with_no_shape_says_so(caplog):
     from OpenGLContext.physics import Physics, PhysicsDefinition
     physics = Physics(PhysicsDefinition(mode='inline', engine='jolt'))
     try:
-        context = _Context(physics)
+        context = Context(physics)
         Cloth().bind(context)
         assert 'not simulated' in caplog.text
         Cloth(enabled=False).bind(context)
@@ -142,7 +123,7 @@ def test_a_bound_ragdoll_draws_its_character_and_changes_mode(monkeypatch):
     physics = Physics(PhysicsDefinition(mode='inline', engine='jolt', tickHz=120.0))
     try:
         doll = Ragdoll(url=['figure.glb'], mode='KINEMATIC', translation=(1.0, 0.0, 0.0))
-        context = _Context(physics)
+        context = Context(physics)
         doll.bind(context)
         assert doll.renderedChildren()[0] is doll.__dict__['_model'].group
         figure_ = doll.figure(context)
@@ -209,7 +190,7 @@ def test_a_cloth_bound_again_starts_where_it_was_authored():
     for _ in range(2):
         physics = Physics(PhysicsDefinition(mode='inline', engine='jolt', tickHz=60.0))
         try:
-            context = _Context(physics)
+            context = Context(physics)
             flag.bind(context)
             mesh = flag.children[0].geometry
             world = mesh.positions.astype('d') + mesh.origin
@@ -256,7 +237,7 @@ def test_a_gltf_cloth_under_a_moved_parent_is_simulated_where_it_is_drawn():
     assert tuple(cloth.translation) == pytest.approx((3.0, 0.0, 0.0), abs=1e-5)
     physics = Physics(PhysicsDefinition(mode='inline', engine='jolt', tickHz=60.0))
     try:
-        context = _Context(physics)
+        context = Context(physics)
         cloth.bind(context)
         for _ in range(30):
             cloth.tick(context)

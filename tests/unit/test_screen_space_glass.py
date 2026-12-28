@@ -9,7 +9,7 @@ import pytest
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.scenes import drawn_image, scene_context
-from tests.unit.test_screen_space_reflections_frame import SIZE, room
+from tests.helpers.screen_space_reflections_frame import SIZE, room
 
 #: The rows and columns of the picture the pane covers, clear of its edges.
 COVERED = (slice(74, 92), slice(12, 84))

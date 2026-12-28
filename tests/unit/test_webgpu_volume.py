@@ -4,7 +4,6 @@
 ``webgpu_volume_scenes.py`` is compared with its desktop picture; the tolerance is the one of ``test_webgpu_layers_parity.py``
 unless a scene is listed here with what its two rasterisers need.
 """
-from typing import NamedTuple
 
 import numpy as np
 import pytest
@@ -12,24 +11,11 @@ import pytest
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.unit import webgpu_volume_scenes as scenes
-from tests.unit.test_webgpu_parity import render
+from tests.helpers.webgpu_parity import render
 from tests.unit.webgpu_picks import POINTS, picked
+from tests.helpers.webgpu_volume import TOLERANCE, Tolerance
 
 pytestmark = pytest.mark.needs_api('gl', 'webgpu', software=True)
-
-
-class Tolerance(NamedTuple):
-    """What a scene's two pictures may differ by: the largest channel difference, the mean, the share of pixels over 1."""
-
-    largest: int = 2
-    mean: float = 0.5
-    share: float = 0.001
-
-
-#: Measured on the CPU rasterisers every scene is within 2 of 255 with a mean under 0.45 (the 8-bit rounding of each blend, on most of
-#: the covered pixels), except the bloom of a tone-mapped volume: the bloom composite inverts the tone curve, which is steep for a colour
-#: near 1, so a difference of one part in 2^16 in a colour of the march lights the halo up to 4 levels apart on 2% of the picture.
-TOLERANCE: dict[str, Tolerance] = {'volume with tone mapping in bloom': Tolerance(4, 0.3, 0.025)}
 
 
 @pytest.mark.parametrize('name', sorted(scenes.SCENES))

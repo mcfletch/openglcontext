@@ -5,14 +5,12 @@ is: the pixels are stored, the mipmaps made and the sampler set. The frame is
 the one the texture draws with no preparation.
 """
 import gc
-import io
 import threading
 import types
 
 import numpy as np
 import pytest
 from OpenGL.GL import glIsTexture
-from PIL import Image
 
 from OpenGLContext import contextresources, texture
 from OpenGLContext.gpuupload import UploadThread
@@ -22,29 +20,21 @@ from OpenGLContext.scenegraph.imagetexture import ImageTexture, prepare_textures
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.testing.scenes import drawn_image, scene_context
-from tests.unit.test_depth_prepass import _quad
+from tests.helpers.depth_prepass import quad
+from tests.helpers.prepared_textures import image_texture
 
 pytestmark = pytest.mark.needs_api('gl')
 
 ENVIRONMENT = {'OPENGLCONTEXT_RENDERER': 'pbr', 'OPENGLCONTEXT_DEPTH_PREPASS': '0', 'OPENGLCONTEXT_INSTANCING': '0'}
 
 
-def _image_texture(seed):
-    pixels = (np.random.RandomState(seed).rand(32, 32, 3) * 255).astype(np.uint8)
-    data = io.BytesIO()
-    Image.fromarray(pixels, 'RGB').save(data, 'PNG')
-    node = ImageTexture()
-    node.loadFromData(data.getvalue(), url='texture%d.png' % seed)
-    return node
-
-
 def _scene():
     """Four quads, each with a texture of its own"""
-    textures = [_image_texture(seed) for seed in range(4)]
+    textures = [image_texture(seed) for seed in range(4)]
     children = []
     for index, node in enumerate(textures):
         look = Appearance(material=PhysicalMaterial(baseTexture=node))
-        children.append(basenodes.Shape(geometry=_quad(x=-1.2 + 0.8 * index, half=0.35), appearance=look))
+        children.append(basenodes.Shape(geometry=quad(x=-1.2 + 0.8 * index, half=0.35), appearance=look))
     return children, textures
 
 
@@ -208,7 +198,7 @@ def test_a_texture_prepared_from_an_image_is_not_taken_once_the_node_has_another
         finally:
             uploads.close()
         prepared = [node._prepared.texture for node in textures]
-        replaced = _image_texture(99).image
+        replaced = image_texture(99).image
         textures[0].image = replaced
         taken = textures[0]._taken(types.SimpleNamespace(context=context))
         untouched = textures[1]._taken(types.SimpleNamespace(context=context))

@@ -145,7 +145,7 @@ class TestPipelinesCompiledThroughIt:
             pytest.skip('this software rasteriser puts nothing in the pipeline cache')
         if not (shutil.which('glslangValidator') or shutil.which('glslang')):
             pytest.skip('no GLSL to SPIR-V compiler')
-        from tests.unit.test_vulkan_device import pipeline_of
+        from tests.helpers.vulkan_device import pipeline_of
 
         pipeline_of(device)
         assert device.save_pipeline_cache()
@@ -181,7 +181,7 @@ class TestSavedBeforeTheProcessEnds:
 
         if not (shutil.which('glslangValidator') or shutil.which('glslang')):
             pytest.skip('no GLSL to SPIR-V compiler')
-        from tests.unit.test_vulkan_device import pipeline_of
+        from tests.helpers.vulkan_device import pipeline_of
 
         pipeline_of(device)
         blob = self.grown(device, monkeypatch)
@@ -197,7 +197,7 @@ class TestSavedBeforeTheProcessEnds:
 
         if not (shutil.which('glslangValidator') or shutil.which('glslang')):
             pytest.skip('no GLSL to SPIR-V compiler')
-        from tests.unit.test_vulkan_device import pipeline_of
+        from tests.helpers.vulkan_device import pipeline_of
 
         pipeline_of(device)
         asked = []

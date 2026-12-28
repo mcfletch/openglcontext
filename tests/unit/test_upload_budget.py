@@ -10,7 +10,7 @@ from OpenGLContext.scenegraph.appearance import Appearance
 from OpenGLContext.scenegraph.imagedata import ImageDataTexture
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.scenes import drawn_image, scene_context
-from tests.unit.test_depth_prepass import _quad
+from tests.helpers.depth_prepass import quad
 
 
 def test_a_frame_that_has_spent_nothing_is_not_over():
@@ -49,7 +49,7 @@ def _textured(index):
     texture = ImageDataTexture(image=Image.fromarray(pixels, 'RGB'))
     material = PhysicalMaterial()
     material.baseTexture = texture
-    mesh = _quad(x=-2.4 + 0.6 * (index % 8), y=-0.7 + 1.4 * (index // 8), z=0.0, half=0.27)
+    mesh = quad(x=-2.4 + 0.6 * (index % 8), y=-0.7 + 1.4 * (index // 8), z=0.0, half=0.27)
     return basenodes.Shape(geometry=mesh, appearance=Appearance(material=material))
 
 

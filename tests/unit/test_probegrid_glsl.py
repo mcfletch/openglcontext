@@ -15,7 +15,7 @@ from OpenGL import GL
 from OpenGLContext.passes import probegrid
 from OpenGLContext.testing.glcontext import gl_available, hidden_window
 from tests.helpers.glsl_eval import evaluate
-from tests.unit.test_probegrid import sphere, wall_grid
+from tests.helpers.probegrid import sphere, wall_grid
 
 COUNT = 128
 

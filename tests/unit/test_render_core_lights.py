@@ -4,7 +4,7 @@ import pytest
 
 from OpenGLContext.passes import webgpulights as lights
 from OpenGLContext.passes import webgpuscene as scene
-from tests.unit.test_webgpu_lights import AREA, lamp, perspective
+from tests.helpers.webgpu_lights import AREA, lamp, perspective
 from tests.unit.requirednative import native_core, use_core
 
 core = native_core()
@@ -52,4 +52,3 @@ def test_a_rectangle_outside_the_grid_is_refused():
 def test_a_rectangle_that_runs_past_the_width_of_a_row_is_refused_and_does_not_wrap_into_the_next():
     with pytest.raises(ValueError):
         core.tile_lists(np.array([[0, 5, 0, 0]], np.int64), np.array([0], np.uint32), 4, 16)
-

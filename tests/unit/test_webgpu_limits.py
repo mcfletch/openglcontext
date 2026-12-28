@@ -202,7 +202,7 @@ class TestADeviceThatLacksWhatTheScenesAskFor:
         return make
 
     def draw(self, name, caplog):
-        from tests.unit import test_webgpu_parity as parity
+        from tests.helpers import webgpu_parity as parity
         from tests.helpers import scenes
 
         caplog.set_level('WARNING')
@@ -223,7 +223,7 @@ class TestADeviceThatLacksWhatTheScenesAskFor:
         assert any('cannot read a depth texture' in each for each in warnings)
 
     def test_a_volume_without_depth_reads_is_drawn_over_what_is_in_front_of_it(self, limited, caplog):
-        from tests.unit import test_webgpu_parity as parity
+        from tests.helpers import webgpu_parity as parity
         from tests.unit import webgpu_volume_scenes as volumes
 
         limited(depth_texel_reads=False)

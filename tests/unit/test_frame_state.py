@@ -95,9 +95,9 @@ def test_a_frame_with_a_legacy_pick_still_draws_its_reflections(render_scene, mo
     # glrender, and the mirror test module built on it, skip their importer
     # where glfw is missing; the tests above need no window.
     from tests.unit.glrender import base_env, frames_of  # noqa: PLC0415 skips without glfw
-    from tests.unit.test_planar_mirror_gl import SIZE, _red, _room  # noqa: PLC0415 skips without glfw
+    from tests.helpers.planar_mirror_gl import SIZE, _red, room  # noqa: PLC0415 skips without glfw
     base_env(monkeypatch, OPENGLCONTEXT_SHADOWS='0', OPENGLCONTEXT_INSTANCE_MIN='999')
-    frames = frames_of(render_scene, _room(), frames=4, size=SIZE, mrt=False,
+    frames = frames_of(render_scene, room(), frames=4, size=SIZE, mrt=False,
                        picks=lambda w, h: [(w // 2, h // 2)])
     # Frames 1 and 2 carry the pick.
     assert [_red(frame) > 300 for frame in frames[1:]] == [True, True, True]
@@ -106,9 +106,9 @@ def test_a_frame_with_a_legacy_pick_still_draws_its_reflections(render_scene, mo
 def test_a_views_combined_matrix_is_of_the_projection_it_draws_with(render_scene, monkeypatch):
     """Trimming a view's projection to its depth trims the product with it."""
     from tests.unit.glrender import base_env  # noqa: PLC0415 skips without glfw
-    from tests.unit.test_planar_mirror_gl import SIZE, _room  # noqa: PLC0415 skips without glfw
+    from tests.helpers.planar_mirror_gl import SIZE, room  # noqa: PLC0415 skips without glfw
     base_env(monkeypatch, OPENGLCONTEXT_SHADOWS='0')
-    render_scene(_room(), frames=2, size=SIZE)
+    render_scene(room(), frames=2, size=SIZE)
     for frame in renderpass.current_pass().viewFrames:
         assert frame.maxDepth                     # the projection was trimmed
         assert np.allclose(frame.modelproj,

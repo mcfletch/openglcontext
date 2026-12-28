@@ -22,7 +22,7 @@ from pygltflib import (
 from OpenGLContext.loaders import gltf
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.passes.pbrpass import pack_material_block, MATERIAL_BLOCK_WORDS
-from tests.unit.test_gltf_loader import _triangle_glb
+from tests.helpers.gltf_loader import triangle_glb
 from tests.helpers.scenegraphs import first_with_geometry
 
 
@@ -103,7 +103,7 @@ class TestSecondUVSet:
 
     def test_no_second_uv_when_absent(self):
         # a plain single-UV model must not sprout a texcoords1 array
-        scene = gltf.load_gltf(_triangle_glb())
+        scene = gltf.load_gltf(triangle_glb())
         mesh = first_with_geometry(scene.group).geometry
         assert getattr(mesh, 'texcoords1', None) is None
 

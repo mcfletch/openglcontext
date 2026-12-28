@@ -7,7 +7,7 @@ from OpenGLContext.scenegraph.basenodes import Shape, Sphere
 from OpenGLContext.scenegraph.lightprobegrid import LightProbeGrid
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
-from tests.unit.test_probegrid_frame import SIZE, centre, copper, grid, terracotta
+from tests.helpers.probegrid_frame import SIZE, centre, copper, grid, terracotta
 
 
 @pytest.fixture(params=['webgpu', 'vulkan'])

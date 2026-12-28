@@ -15,7 +15,7 @@ from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.appearance import Appearance
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.scenes import drawn_image, scene_context
-from tests.unit.test_depth_prepass import _quad
+from tests.helpers.depth_prepass import quad
 
 pytestmark = pytest.mark.needs_api('gl')
 
@@ -26,7 +26,7 @@ PER_SHAPE_STATE = ('applyZones', 'applyLightGrid', 'applyPlanarReflection', '_wr
 
 def _scene(count=12, extra=(), looks=3):
     appearances = [Appearance(material=PhysicalMaterial(baseColor=(0.2 + 0.3 * i, 0.6, 0.3))) for i in range(looks)]
-    shapes = [basenodes.Shape(geometry=_quad(x=-2.4 + 4.8 * i / count, half=2.4 / count), appearance=appearances[i % looks])
+    shapes = [basenodes.Shape(geometry=quad(x=-2.4 + 4.8 * i / count, half=2.4 / count), appearance=appearances[i % looks])
               for i in range(count)]
     return [*extra, *shapes]
 

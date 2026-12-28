@@ -5,18 +5,12 @@ the window's own camera left driving the perspective one. Headless -- a
 stand-in context with no window at all, as the overlay's own cases use.
 """
 import numpy as np
-from OpenGLContext.events.inputstate import InputState
 from OpenGLContext.move.viewplatform import ViewPlatform
 from OpenGLContext.multiview.mixin import MultiViewMixin
-from OpenGLContext.multiview.views import ViewLayout
-from OpenGLContext.ui.metrics import FontMetrics
-from OpenGLContext.ui.overlay import OverlayStackMixin
 from OpenGLContext.passes import viewpointbinding
 from OpenGLContext.passes.flatcore import FlatPass
 from OpenGLContext.scenegraph.basenodes import sceneGraph, Viewpoint
-
-VIEWPORT = (800, 600)
-LOW, HIGH = (-10.0, 0.0, -10.0), (10.0, 6.0, 10.0)
+from tests.helpers.multiview_mixin import HIGH, LOW, Window
 
 
 class _Event:
@@ -33,63 +27,8 @@ class _Event:
         return (0, 0, 0)
 
 
-class _World:
-    """The rest of a context: what the mix-ins reach for, and nothing else."""
-
-    def __init__(self):
-        self.redraws = 0
-        self.dispatched = []
-        self.viewport = VIEWPORT
-        self.cursors = []
-        self.captureSuspended = None
-        self.inputState = InputState()
-        self.platform = object()
-
-    def getViewPort(self):
-        return self.viewport
-
-    def getViewLayout(self):
-        return ViewLayout.single()
-
-    def getViewPlatform(self):
-        return self.platform
-
-    def triggerRedraw(self, force=0):  # noqa: ARG002 the signature of Context.triggerRedraw
-        self.redraws += 1
-
-    def hasMouseMoveHandlers(self):
-        return False
-
-    def setPointerShape(self, name):
-        self.cursors.append(name)
-        return True
-
-    def suspendPointerCapture(self, suspend):
-        self.captureSuspended = suspend
-
-    def getInputState(self):
-        return self.inputState
-
-    def screenTrees(self, _metrics, now=None):  # noqa: ARG002 the signature of OverlayStackMixin.screenTrees
-        return []
-
-    def overlayMetrics(self):
-        return FontMetrics(8, 16, 2)
-
-    def ViewPort(self, width, height):
-        self.viewport = (width, height)
-
-    def ProcessEvent(self, event):
-        self.dispatched.append(event)
-        return event
-
-
-class _Window(OverlayStackMixin, MultiViewMixin, _World):
-    """The two mix-ins over a stand-in world, in the order they are used in."""
-
-
 def _window(**named):
-    window = _Window()
+    window = Window()
     window.startViews(bounds=(LOW, HIGH), **named)
     return window
 
@@ -110,7 +49,7 @@ class TestWhatItGivesAWindow:
         assert window.getViewLayout() is window.views.layout
 
     def test_a_window_that_never_started_them_draws_its_own(self):
-        window = _Window()
+        window = Window()
         assert window.getViewLayout().arrangement == 'single'
 
     def test_the_perspective_view_draws_through_the_windows_own_camera(self):
@@ -175,13 +114,13 @@ class TestWhatTheViewsAreFittedTo:
             asked.append(1)
             return (LOW, HIGH)
 
-        window = _Window()
+        window = Window()
         window.startViews(bounds=bounds, arrangement='quad')
         assert asked
 
     def test_a_long_low_scene_fills_its_elevations(self):
         """A car's box, not the cube round its sphere, is what the views are fitted to."""
-        window = _Window()
+        window = Window()
         window.sceneBox = lambda: ((-1.1, 0.0, -2.4), (1.1, 1.1, 2.6))
         window.startViews(arrangement='quad')
         corners = np.array([(x, y, z, 1.0) for x in (-1.1, 1.1) for y in (0.0, 1.1)
@@ -193,13 +132,13 @@ class TestWhatTheViewsAreFittedTo:
             assert reach.max() <= 1.0 + 1e-5, (name, reach)
 
     def test_the_windows_own_box_is_what_is_fitted(self):
-        window = _Window()
+        window = Window()
         window.sceneBox = lambda: (LOW, HIGH)
         window.startViews(arrangement='quad')
         assert window.frameViews()
 
     def test_a_window_that_says_nothing_frames_nothing(self):
-        window = _Window()
+        window = Window()
         window.startViews()
         assert not window.frameViews()
 

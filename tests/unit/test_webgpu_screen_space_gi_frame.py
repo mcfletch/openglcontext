@@ -7,7 +7,7 @@ import pytest
 
 from OpenGLContext.passes.renderpass import webgpu_pass
 from OpenGLContext.testing.scenes import drawn_image, scene_context
-from tests.unit.test_screen_space_gi_frame import SIZE, floor_pixels, floor_redness, room
+from tests.helpers.screen_space_gi_frame import SIZE, floor_pixels, floor_redness, room
 
 pytestmark = [pytest.mark.needs_api('webgpu'), pytest.mark.usefixtures('built_at_once')]
 

@@ -27,7 +27,7 @@ from OpenGLContext import nativecore
 from OpenGLContext.backends.vulkan import device as vulkan_device
 from OpenGLContext.render.device import (
     BindingKind, BindingLayout, BufferBinding, BufferUsage, ShaderStages, TextureFormat, TextureUsage)
-import test_vulkan_device as cases
+from tests.unit import test_vulkan_device as cases
 
 native = nativecore.load()
 assert native is not None

@@ -8,7 +8,7 @@ from OpenGLContext.passes import webgpurayshadows, webgpuscene  # noqa: E402 aft
 from OpenGLContext.passes.webgpuscreenpass import COLOUR, ScreenPass  # noqa: E402 after the skip
 from OpenGLContext.render.device import TextureFormat, TextureUsage  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
-from tests.unit.test_guide_lighting import load  # noqa: E402 after the skip
+from tests.unit.guide_examples import load  # noqa: E402 after the skip
 
 #: Row-vector projections with an off-centre view, as a jittered frame has: a perspective one and an orthographic one, near 0.5 and far 50.
 PERSPECTIVE = np.array([[1.4, 0.0, 0.0, 0.0], [0.0, 1.8, 0.0, 0.0], [0.03, -0.02, -1.0202, -1.0], [0.0, 0.0, -1.0101, 0.0]])

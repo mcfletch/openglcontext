@@ -9,7 +9,7 @@ import pytest
 
 from OpenGLContext.passes import gbuffer, renderpass
 from OpenGLContext.testing.scenes import drawn_image, scene_context
-from tests.unit.test_gbuffer import _read
+from tests.helpers.gbuffer import _read
 
 SIZE = 64
 

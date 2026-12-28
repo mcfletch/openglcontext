@@ -9,10 +9,6 @@ import os
 import pytest
 
 import numpy as np
-from pygltflib import (
-    GLTF2, Scene, Node, Mesh, Primitive, Attributes, Accessor, BufferView,
-    Buffer, Material, PbrMetallicRoughness,
-)
 from PIL import Image
 
 from OpenGLContext.testing.paths import tests_root
@@ -20,54 +16,7 @@ TESTS_DIR = str(tests_root(__file__))
 ENV_PREFIX = os.path.join(TESTS_DIR, 'pimbackground_')
 
 from tests.unit.viewcapture import view_frame
-
-
-def _uv_sphere(rings=24, sectors=48):
-    verts, idx = [], []
-    for i in range(rings + 1):
-        phi = np.pi * i / rings
-        for j in range(sectors + 1):
-            th = 2 * np.pi * j / sectors
-            verts.append((np.sin(phi) * np.cos(th), np.cos(phi), np.sin(phi) * np.sin(th)))
-    for i in range(rings):
-        for j in range(sectors):
-            a = i * (sectors + 1) + j
-            b = a + sectors + 1
-            # CCW/outward winding (front faces face out); a reversed winding here
-            # hid an env-reflection Y-flip because the mesh rendered inside-out.
-            idx += [a, a + 1, b, a + 1, b + 1, b]
-    p = np.array(verts, '<f4')
-    return p, p.copy(), np.array(idx, '<u4')
-
-
-def _mirror_glb():
-    pos, nrm, idx = _uv_sphere()
-    blob, spans = b"", []
-    for arr in (pos, nrm, idx):
-        raw = np.ascontiguousarray(arr).tobytes()
-        blob += b"\x00" * ((-len(blob)) % 4)
-        spans.append((len(blob), len(raw)))
-        blob += raw
-    views = [BufferView(buffer=0, byteOffset=o, byteLength=l) for o, l in spans]
-    acc = [
-        Accessor(bufferView=0, componentType=5126, count=len(pos), type='VEC3',
-                 min=pos.min(0).tolist(), max=pos.max(0).tolist()),
-        Accessor(bufferView=1, componentType=5126, count=len(nrm), type='VEC3'),
-        Accessor(bufferView=2, componentType=5125, count=len(idx), type='SCALAR'),
-    ]
-    g = GLTF2()
-    g.scene = 0
-    g.scenes = [Scene(nodes=[0])]
-    g.nodes = [Node(mesh=0)]
-    g.meshes = [Mesh(primitives=[Primitive(
-        attributes=Attributes(POSITION=0, NORMAL=1), indices=2, material=0)])]
-    g.materials = [Material(pbrMetallicRoughness=PbrMetallicRoughness(
-        baseColorFactor=[1, 1, 1, 1], metallicFactor=1.0, roughnessFactor=0.05))]
-    g.accessors = acc
-    g.bufferViews = views
-    g.buffers = [Buffer(byteLength=len(blob))]
-    g.set_binary_blob(blob)
-    return b"".join(g.save_to_bytes())
+from tests.helpers.ibl_cubemap_render import mirror_glb
 
 
 def _frame(glb, out, env_cubemap, background='none'):
@@ -88,7 +37,7 @@ def _obj(arr):
 
 def test_env_cubemap_is_reflected(tmp_path):
     glb = tmp_path / "mirror.glb"
-    glb.write_bytes(_mirror_glb())
+    glb.write_bytes(mirror_glb())
     frames = {}
     for tag, use_env in (('proc', False), ('env', True)):
         frames[tag] = _frame(str(glb), str(tmp_path / (tag + ".png")), use_env)
@@ -108,7 +57,7 @@ def test_env_cubemap_renders_as_skybox(tmp_path):
     """With the env cubemap set and no explicit background, the cube renders as the
     skybox (the frame corners show the environment, not black)."""
     glb = tmp_path / "mirror.glb"
-    glb.write_bytes(_mirror_glb())
+    glb.write_bytes(mirror_glb())
     arr = _frame(str(glb), str(tmp_path / "sky.png"), env_cubemap=True,
                  background='cube')  # show the cubemap skybox
     # sample the four corners (background, away from the centred sphere)
@@ -149,7 +98,7 @@ def test_mirror_sphere_reflects_env_right_way_up(tmp_path):
     prefix = str(tmp_path / 'synenv_')
     _write_synth_env(prefix)
     glb = tmp_path / "mirror.glb"
-    glb.write_bytes(_mirror_glb())
+    glb.write_bytes(mirror_glb())
     arr = _frame_env(str(glb), str(tmp_path / "syn.png"), prefix, background='cube')
     H, W, _ = arr.shape
     # background is the cyan FR face; the sphere is everything else, centred.
@@ -187,7 +136,7 @@ def test_env_reflection_is_not_upside_down(tmp_path):
     the TOP of a mirror sphere and the dark/green ground on the bottom (a Y-flip
     bug had them swapped)."""
     glb = tmp_path / "mirror.glb"
-    glb.write_bytes(_mirror_glb())
+    glb.write_bytes(mirror_glb())
     arr = _frame(str(glb), str(tmp_path / "m.png"), env_cubemap=True,
                  background='none').astype(float)
     lit = arr.sum(2) > 40

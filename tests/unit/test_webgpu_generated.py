@@ -328,7 +328,7 @@ class TestBillboardsInADrawingInALayerSet:
 
     @pytest.mark.parametrize('name', NAMES)
     def test_the_frame_that_moves_the_camera_draws_the_billboards_turned_toward_it(self, name):
-        from tests.unit.test_webgpu_parity import assert_the_pictures_match
+        from tests.helpers.webgpu_parity import assert_the_pictures_match
 
         reason = api_unavailable('gl')
         if reason:

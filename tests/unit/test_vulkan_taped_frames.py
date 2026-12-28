@@ -27,9 +27,7 @@ from OpenGLContext.scenegraph.basenodes import (  # noqa: E402 the import skips 
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial  # noqa: E402 the import skips above
 from OpenGLContext.testing.glcontext import glsl_compiler_unavailable, vulkan_unavailable  # noqa: E402 the import skips above
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 the import skips above
-from tests.unit.test_vulkan_device import (  # noqa: E402 the import skips above
-    DOUBLE, FLAT, GROUPS, INDICES, LAYOUT, pipeline_of, program, quad, tint, vertices,
-)
+from tests.helpers.vulkan_device import DOUBLE, FLAT, GROUPS, INDICES, LAYOUT, pipeline_of, program, quad, tint, vertices
 from tests.unit.requirednative import use_core
 
 SIZE = 8

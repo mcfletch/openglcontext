@@ -11,7 +11,7 @@ from OpenGLContext.bin.mirrorhall import HEIGHT, LENGTH, WIDTH, Hall
 from OpenGLContext.passes import reflection
 from OpenGLContext.scenegraph import surfaces
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
-from tests.unit.test_mirrors_demo import _placed
+from tests.helpers.mirrors_demo import placed
 
 INSIDE = np.array([0.0, HEIGHT / 2.0, 0.0])
 
@@ -24,7 +24,7 @@ def hall():
 def _records(nodes):
     found = []
     for node in nodes:
-        _placed(node, out=found)
+        placed(node, out=found)
     return found
 
 

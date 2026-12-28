@@ -8,14 +8,13 @@ the frame before asks no shape for anything.
 import numpy as np
 import pytest
 
-from OpenGLContext.character.crowd import Crowd
 from OpenGLContext.passes import webgpucrowd
 from OpenGLContext.passes.webgpupass import WebGPUPass
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.testing.scaling import python_calls
 from OpenGLContext.testing.scenes import drawn_image, scene_context
-from tests.helpers import _crowd_api_perf_harness as harness
 from tests.helpers import scenes
+from tests.helpers.webgpu_crowd_rows import a_crowd
 
 pytestmark = pytest.mark.needs_api('webgpu')
 
@@ -183,14 +182,6 @@ class TestAFrameThatChangedNothingAsksNoShape:
         figure_paths = [path for path in asked if path[-1] is movers[4].children[0]]
         assert len(figure_paths) == 1
         assert len([path for path in asked if any(node in movers for node in path)]) <= 3
-
-
-def a_crowd(figures, compute, joints=9, vertices=64):
-    models, roots = harness._children(figures, {'skeleton': 'gpu' if compute else 'cpu', 'joints': joints, 'vertices': vertices})
-    crowd = Crowd(compute=compute)
-    for model in models:
-        crowd.add(model)
-    return crowd, roots
 
 
 def two_crowds(count=6):

@@ -6,33 +6,12 @@ and the plaster and the roof tile, so no two neighbouring shapes in a frame draw
 """
 import threading
 
-import numpy as np
 import pytest
 
 from OpenGLContext.loaders import gltf
 from OpenGLContext.loaders.gltf.pool import MaterialPool
-from OpenGLContext.loaders.gltf.writer import SceneNode, write_glb
-from OpenGLContext.scenegraph.appearance import Appearance
-from OpenGLContext.scenegraph.imagedata import ImageDataTexture
-from OpenGLContext.scenegraph.pbrmesh import PBRMesh
-from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from tests.helpers.scenegraphs import shapes_in
-
-
-def _image(colour=(200, 30, 30, 255)):
-    from PIL import Image
-    return Image.new('RGBA', (4, 4), colour)
-
-
-def _glb(colour=(200, 30, 30, 255), roughness=0.8, hook=None, plain=False):
-    material = PhysicalMaterial(baseColor=(1.0, 1.0, 1.0), roughness=roughness)
-    if not plain:
-        material.baseTexture = ImageDataTexture(image=_image(colour))
-    if hook is not None:
-        material.hook = hook
-    mesh = PBRMesh(positions=np.array([(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)], 'f'), normals=np.array([(0, 0, 1)] * 4, 'f'),
-                   indices=np.array([0, 1, 2, 0, 2, 3], np.uint32), appearance=Appearance(material=material))
-    return write_glb(SceneNode(mesh=mesh))
+from tests.helpers.gltf_material_pool import glb
 
 
 def _shape(scene):
@@ -41,13 +20,13 @@ def _shape(scene):
 
 
 def test_without_a_pool_each_document_has_its_own_material():
-    first, second = (_shape(gltf.load_gltf(_glb())) for _ in range(2))
+    first, second = (_shape(gltf.load_gltf(glb())) for _ in range(2))
     assert first.appearance is not second.appearance
 
 
 def test_documents_naming_one_material_share_it():
     pool = MaterialPool()
-    first, second = (_shape(gltf.load_gltf(_glb(), pool=pool)) for _ in range(2))
+    first, second = (_shape(gltf.load_gltf(glb(), pool=pool)) for _ in range(2))
     assert first.appearance is second.appearance
     assert first.appearance.material.textures['baseColor'] is second.appearance.material.textures['baseColor']
     assert len(pool) == 1
@@ -56,8 +35,8 @@ def test_documents_naming_one_material_share_it():
 @pytest.mark.parametrize('other', [{'colour': (10, 200, 30, 255)}, {'roughness': 0.3}, {'plain': True}])
 def test_materials_that_differ_are_not_shared(other):
     pool = MaterialPool()
-    first = _shape(gltf.load_gltf(_glb(), pool=pool))
-    second = _shape(gltf.load_gltf(_glb(**other), pool=pool))
+    first = _shape(gltf.load_gltf(glb(), pool=pool))
+    second = _shape(gltf.load_gltf(glb(**other), pool=pool))
     assert first.appearance is not second.appearance
     assert len(pool) == 2
 
@@ -65,19 +44,19 @@ def test_materials_that_differ_are_not_shared(other):
 def test_a_material_with_a_tag_for_a_hook_is_not_shared():
     """A hook makes the material something of that document's own (water, a mirror) and may change it."""
     pool = MaterialPool()
-    first, second = (_shape(gltf.load_gltf(_glb(hook={'kind': 'mirror'}), pool=pool)) for _ in range(2))
+    first, second = (_shape(gltf.load_gltf(glb(hook={'kind': 'mirror'}), pool=pool)) for _ in range(2))
     assert first.appearance is not second.appearance
 
 
 def test_two_pools_share_nothing():
-    first = _shape(gltf.load_gltf(_glb(), pool=MaterialPool()))
-    second = _shape(gltf.load_gltf(_glb(), pool=MaterialPool()))
+    first = _shape(gltf.load_gltf(glb(), pool=MaterialPool()))
+    second = _shape(gltf.load_gltf(glb(), pool=MaterialPool()))
     assert first.appearance is not second.appearance
 
 
 def test_loads_on_several_threads_end_with_one_material():
     pool = MaterialPool()
-    documents = [_glb() for _ in range(8)]
+    documents = [glb() for _ in range(8)]
     found: list = []
 
     def load(data):
@@ -98,7 +77,7 @@ def test_a_tile_loader_shares_materials_between_the_tiles_of_a_dataset(tmp_path)
         def __init__(self, uri):
             self.content_uris = [uri]
     for name in ('a.glb', 'b.glb'):
-        (tmp_path / name).write_bytes(_glb())
+        (tmp_path / name).write_bytes(glb())
     load = make_tile_loader()
     first, _n = load(Tile(str(tmp_path / 'a.glb')))
     second, _m = load(Tile(str(tmp_path / 'b.glb')))
@@ -117,8 +96,8 @@ def test_a_pooled_materials_textures_are_not_deleted_with_the_tile_that_released
     monkeypatch.setattr(context_module, 'getCurrentContext', lambda: types.SimpleNamespace(
         cache=types.SimpleNamespace(getData=lambda *a, **k: None, getHolder=lambda *a, **k: None)))
     pool = MaterialPool()
-    pooled = _shape(gltf.load_gltf(_glb(), pool=pool))
-    alone = _shape(gltf.load_gltf(_glb(colour=(10, 200, 10, 255))))
+    pooled = _shape(gltf.load_gltf(glb(), pool=pool))
+    alone = _shape(gltf.load_gltf(glb(colour=(10, 200, 10, 255))))
     drawable = types.SimpleNamespace(children=[pooled, alone])
     gltf_uploader._make_dispose(drawable, True)()
     assert deleted == [alone.appearance.material]

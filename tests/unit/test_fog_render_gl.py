@@ -18,6 +18,7 @@ glfw = pytest.importorskip("glfw")
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.fog import Fog
 from tests.unit.glrender import base_env, frames_of
+from tests.helpers.fog_render_gl import middle
 
 
 #: How far down -Z the box sits, and the fog ranges either side of that: one
@@ -55,14 +56,6 @@ def box_scene(*extra):
 def rendered(render_scene, *extra):
     """The middle of the frame this scene draws."""
     return middle(frames_of(render_scene, box_scene(*extra))[-1])
-
-
-def middle(image, span=8):
-    """The mean colour of the middle of the image, where the box is."""
-    height, width = image.shape[:2]
-    patch = image[height // 2 - span:height // 2 + span,
-                  width // 2 - span:width // 2 + span]
-    return patch.reshape(-1, 3).mean(axis=0)
 
 
 def test_no_fog_node_leaves_the_scene_alone(render_scene):

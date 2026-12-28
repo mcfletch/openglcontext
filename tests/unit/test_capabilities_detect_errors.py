@@ -14,7 +14,7 @@ from OpenGLContext.render import backend as render_backend
 from OpenGLContext.render import capabilities
 from OpenGLContext.render.capabilities import RenderCapabilities
 from OpenGLContext.render.device import DeviceUnavailable
-from tests.unit.test_render_backend import FakeBackend
+from tests.helpers.render_backend import FakeBackend
 
 
 @pytest.fixture(autouse=True)

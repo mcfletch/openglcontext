@@ -13,7 +13,7 @@ from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.layers import check_failing_layer
 from OpenGLContext.testing.scenes import drawn_image, scene_context
-from tests.unit.test_depth_prepass import _quad
+from tests.helpers.depth_prepass import quad
 from OpenGLContext.rendersettings import merged
 
 ENVIRONMENT = {'OPENGLCONTEXT_RENDERER': 'pbr', 'OPENGLCONTEXT_DEPTH_PREPASS': '0',
@@ -254,10 +254,10 @@ def _shape(mesh, colour, static=True):
 
 def _scene(static=True):
     """A wall six metres across and, behind it, four quads it covers and one it does not"""
-    wall = _shape(_quad(half=3.0), (0.8, 0.2, 0.2), static)
-    behind = [_shape(_quad(x=x, y=y, z=-5.0, half=0.25), (0.2, 0.8, 0.2), static)
+    wall = _shape(quad(half=3.0), (0.8, 0.2, 0.2), static)
+    behind = [_shape(quad(x=x, y=y, z=-5.0, half=0.25), (0.2, 0.8, 0.2), static)
               for x, y in ((-0.8, -0.8), (0.8, -0.8), (-0.8, 0.8), (0.8, 0.8))]
-    beside = _shape(_quad(x=6.0, z=-5.0, half=0.6), (0.2, 0.2, 0.8), static)
+    beside = _shape(quad(x=6.0, z=-5.0, half=0.6), (0.2, 0.2, 0.8), static)
     return [basenodes.Viewpoint(position=(0, 0, 8)), wall, *behind, beside]
 
 
@@ -305,12 +305,12 @@ def test_the_same_wall_is_left_undrawn_where_every_shape_is_a_record_and_where_n
 
 @pytest.mark.needs_api('gl')
 def test_shapes_drawn_in_an_instanced_group_are_drawn_and_not_counted_as_left_out():
-    shared = _quad(z=-5.0, half=0.25)
+    shared = quad(z=-5.0, half=0.25)
     shared.static = True
     look = Appearance(material=PhysicalMaterial(baseColor=(0.2, 0.8, 0.2)))
     group = [basenodes.Transform(translation=(x * 0.6 - 2.0, 0, 0), children=[
         basenodes.Shape(geometry=shared, appearance=look)]) for x in range(8)]
-    wall = _shape(_quad(half=3.0), (0.8, 0.2, 0.2))
+    wall = _shape(quad(half=3.0), (0.8, 0.2, 0.2))
     environment = {**ENVIRONMENT, 'OPENGLCONTEXT_INSTANCING': '1'}
     with scene_context([basenodes.Viewpoint(position=(0, 0, 8)), wall, *group], size=(128, 96), environment=environment,
                        drawing={'temporalVisibility': True}) as context:
@@ -341,7 +341,7 @@ def test_a_shape_whose_cover_is_taken_away_is_drawn_again_within_the_period():
             if len(skipped) >= 16 and min(skipped[-period:]) >= 3:
                 break
         assert min(skipped[-period:]) >= 3
-        away = _quad(x=60.0, half=3.0)
+        away = quad(x=60.0, half=3.0)
         away.static = True
         wall.geometry = away
         taken = 0
@@ -353,7 +353,7 @@ def test_a_shape_whose_cover_is_taken_away_is_drawn_again_within_the_period():
         assert renderpass.FLAT.stats.skipped == 0
         assert taken <= period + 3
     moved = _scene()
-    moved[1].geometry = _quad(x=60.0, half=3.0)
+    moved[1].geometry = quad(x=60.0, half=3.0)
     moved[1].geometry.static = True
     plain, _, _ = _frames(False, scene=moved)
     assert np.array_equal(image, plain)

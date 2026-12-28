@@ -13,7 +13,7 @@ from OpenGLContext.passes import ibl
 import OpenGLContext.loaders.resolver as resolver
 import OpenGLContext.scenegraph.hdrbackground as H
 from OpenGLContext.loaders import background
-from tests.unit.test_hdr_loader import encode_new_rle, encode_flat
+from tests.helpers.hdr_loader import encode_new_rle, encode_flat
 from vrml.vrml97 import nodetypes
 from vrml.x3d import binding
 

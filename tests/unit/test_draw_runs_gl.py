@@ -11,8 +11,9 @@ from OpenGLContext.scenegraph.appearance import Appearance
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.glcontext import profile_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
-from tests.unit.test_depth_prepass import _quad
+from tests.helpers.depth_prepass import quad
 from OpenGLContext.rendersettings import merged
+from tests.helpers.draw_runs_gl import drawruns_available, same_picture
 
 #: What every frame of the scene is drawn with: the lit pass alone, and no pre-pass or batching of repeats.
 ENVIRONMENT = {'OPENGLCONTEXT_RENDERER': 'pbr', 'OPENGLCONTEXT_DEPTH_PREPASS': '0', 'OPENGLCONTEXT_INSTANCING': '0',
@@ -28,22 +29,13 @@ def core():
         pytest.skip('the driver has no gl_DrawID')
 
 
-def drawruns_available() -> bool:
-    from OpenGLContext.testing.glcontext import hidden_window
-    try:
-        with hidden_window('draw-runs-caps', size=(32, 32)):
-            return drawruns.draw_runs_supported()
-    except Exception:  # noqa: BLE001 a machine with no context cannot draw runs; the fixture skips on it
-        return False
-
-
 def _scene(count=24, mirrored=(7,), zoned=False):
     """Static meshes, each its own, placed by transforms that differ, of three materials; the ``mirrored`` ones are turned inside out"""
     looks = [Appearance(material=PhysicalMaterial(baseColor=colour, roughness=rough))
              for colour, rough in (((0.8, 0.3, 0.2), 0.4), ((0.2, 0.7, 0.3), 0.7), ((0.3, 0.4, 0.9), 0.2))]
     children = []
     for index in range(count):
-        mesh = _quad(half=0.4)
+        mesh = quad(half=0.4)
         mesh.static = True
         shape = basenodes.Shape(geometry=mesh, appearance=looks[index // 4 % 3])
         flip = -1.0 if index in mirrored else 1.0
@@ -78,11 +70,6 @@ def _frame(monkeypatch, runs, count=24, definition=None, zoned=False):
             sizes = list(formed)
             context.OnDraw(force=1)
     return image, sizes
-
-
-def same_picture(runs, singly):
-    """Whether two frames differ by no more than the rounding of a normal matrix made in the vertex shader rather than in NumPy"""
-    return bool(np.abs(runs.astype(int) - singly.astype(int)).max() <= 1)
 
 
 def test_neighbouring_meshes_of_a_pool_are_drawn_in_one_call_a_run(core, monkeypatch):
@@ -158,7 +145,7 @@ def test_a_frame_with_the_keys_of_the_frame_before_forms_the_runs_it_formed_then
         monkeypatch.setattr(drawruns, 'runs_of', lambda *args, **named: formed.append(args) or real(*args, **named))
         context.OnDraw(force=1)
         assert formed == []
-        scene[1].children[0].geometry = _quad(half=0.4)     # not in a pool: it is drawn alone, between two that were run with it
+        scene[1].children[0].geometry = quad(half=0.4)     # not in a pool: it is drawn alone, between two that were run with it
         context.OnDraw(force=1)
         assert len(formed) == 1
 

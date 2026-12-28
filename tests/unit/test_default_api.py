@@ -17,7 +17,7 @@ from OpenGLContext.renderapi import contexts
 from OpenGLContext.testing.glcontext import gl_available
 from OpenGLContext.testing.scenes import scene_context
 from OpenGLContext.video import commandline, recorder
-from tests.unit.test_render_backend import no_open_activation
+from tests.helpers.render_backend import no_open_activation
 
 
 @pytest.fixture

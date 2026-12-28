@@ -12,7 +12,7 @@ from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.unit._character_assets import skinned_bar_glb
-from tests.unit.test_webgpu_temporal_frame import drawn
+from tests.helpers.webgpu_temporal_frame import drawn
 from OpenGLContext.rendersettings import merged
 
 pytestmark = pytest.mark.needs_api('webgpu')
@@ -359,7 +359,7 @@ def test_a_group_whose_figures_keep_their_poses_and_places_draws_no_motion():
 
 
 def test_a_crowd_a_compute_pass_poses_has_the_motion_of_the_same_crowd_the_processor_poses():
-    from tests.unit.test_webgpu_crowd_rows import a_crowd  # noqa: PLC0415 kept with its use
+    from tests.helpers.webgpu_crowd_rows import a_crowd  # noqa: PLC0415 kept with its use
 
     found = []
     for compute in (True, False):

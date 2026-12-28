@@ -26,25 +26,7 @@ from OpenGLContext.scenegraph.vegetation.cover import (
     GroundCover,
     control_weight,
 )
-
-EXTENT = 1024.0
-
-
-def _field(res=65):
-    grid = np.zeros((res, res))
-    return HeightField(grid, EXTENT, 10.0)
-
-
-def _species(**named):
-    named.setdefault('name', 'grass')
-    named.setdefault('card', 'grass.png')
-    return CoverSpecies(**named)
-
-
-def _cover(**named):
-    named.setdefault('field', _field())
-    named.setdefault('species', _species())
-    return GroundCover(**named)
+from tests.helpers.ground_cover import EXTENT, _cover, _field, _species
 
 
 class TestWhatItHolds:

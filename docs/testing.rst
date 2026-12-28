@@ -863,7 +863,7 @@ rather than calling ``time.sleep()`` for the interval, as
 ``tests/selectrendermode_threads.py`` does. State updated from ``OnIdle`` does not
 follow the clock either, because the main loop calls ``OnIdle`` as often as
 it can. Scripts that update their scene there are listed in
-``RANDOMIZED_SCRIPTS`` in ``tests/test_all_scripts.py`` and are checked only
+``RANDOMIZED_SCRIPTS`` in ``tests/helpers/script_suite.py`` and are checked only
 for their exit status.
 
 .. _reference-images:

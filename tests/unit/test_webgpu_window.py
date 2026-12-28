@@ -16,7 +16,8 @@ import pytest
 from OpenGLContext import windowsystem
 from OpenGLContext.render.device import BufferUsage, DeviceClosed, DeviceUnavailable, TextureFormat
 from OpenGLContext.testing.glcontext import webgpu_unavailable
-from tests.unit.test_webgpu_present import FakeSurface
+from tests.helpers.webgpu_present import FakeSurface
+from tests.helpers.webgpu_window import StubContext
 
 
 class FakeGLFW:
@@ -111,28 +112,6 @@ class FakeGLFW:
                 self.callbacks[name] = function
             return record
         raise AttributeError(name)
-
-
-class StubContext:
-    def __init__(self):
-        self.resized = []
-        self.system = None
-
-    loopTrace = None
-    deferRedraw = False
-
-    def getApplicationName(self):
-        return 'a test'
-
-    def closeJournals(self, reason):
-        pass
-
-    def OnResize(self, width, height):
-        self.resized.append((width, height))
-        self.system.resize(width, height)
-
-    def OnQuit(self):
-        self.system.quit()
 
 
 class LoopContext(StubContext):
@@ -510,7 +489,7 @@ def test_a_surface_that_cannot_be_made_gives_the_window_and_the_device_back(monk
 
 
 def test_a_lost_device_is_replaced_with_a_surface_and_a_presenter_for_the_new_one(opened):
-    from tests.unit.test_webgpu_device_loss import lose
+    from tests.helpers.webgpu_device_loss import lose
 
     system, _fake, surface, _context = opened
     lost = system.device
@@ -531,7 +510,7 @@ def test_a_lost_device_is_replaced_with_a_surface_and_a_presenter_for_the_new_on
 
 
 def test_a_swap_after_the_loss_presents_nothing_until_the_device_is_replaced(opened):
-    from tests.unit.test_webgpu_device_loss import lose
+    from tests.helpers.webgpu_device_loss import lose
 
     system, _fake, surface, _context = opened
     lose(system.device)
@@ -541,7 +520,7 @@ def test_a_swap_after_the_loss_presents_nothing_until_the_device_is_replaced(ope
 
 def test_where_no_device_can_be_made_after_the_loss_the_window_is_given_back(opened, monkeypatch):
     from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
-    from tests.unit.test_webgpu_device_loss import lose
+    from tests.helpers.webgpu_device_loss import lose
 
     system, fake, surface, _context = opened
 
@@ -632,7 +611,7 @@ def test_an_adapter_that_can_present_to_the_window_opens_it_and_is_asked_about_t
 def test_a_replacement_device_is_refused_the_same_way_and_leaves_the_window_system_closed(monkeypatch):
     from OpenGLContext.contextdefinition import ContextDefinition
     from OpenGLContext.renderapi.webgpu import presentable
-    from tests.unit.test_webgpu_device_loss import lose
+    from tests.helpers.webgpu_device_loss import lose
 
     reason = webgpu_unavailable('software')
     if reason:

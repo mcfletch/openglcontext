@@ -11,28 +11,12 @@ import pytest
 from OpenGLContext.bin.mirrors_demo import BOUNCES, BUDGETS, INTERVALS, MirrorHall
 from OpenGLContext.contextdefinition import ContextDefinition
 from OpenGLContext.passes import reflection, renderpass
-from OpenGLContext.scenegraph.shape import Shape
 from OpenGLContext.bin import mirrors_demo
 from tests.helpers.tomlreader import tomllib
+from tests.helpers.mirrors_demo import placed
 
 # desktop GL is what this module reads and counts
 pytestmark = pytest.mark.usefixtures('desktop_gl')
-
-
-def _placed(node, matrix=None, out=None):
-    """Every shape under ``node`` with its world matrix, as draw records."""
-    out = [] if out is None else out
-    matrix = np.identity(4) if matrix is None else matrix
-    local = getattr(node, 'localMatrices', None)
-    if local is not None:
-        forward = local().data[0]
-        if forward is not None:
-            matrix = np.asarray(forward, 'd') @ matrix
-    if isinstance(node, Shape):
-        out.append(((False,), None, matrix, None, (), node))
-    for child in getattr(node, 'children', None) or []:
-        _placed(child, matrix, out)
-    return out
 
 
 @pytest.fixture(scope='module')
@@ -44,7 +28,7 @@ def hall():
 def records(hall):
     found = []
     for child in hall.children:
-        _placed(child, out=found)
+        placed(child, out=found)
     return found
 
 
@@ -157,7 +141,7 @@ def _movies(hall):
     from OpenGLContext.scenegraph.movietexture import MovieTexture  # noqa: PLC0415 kept with its use
     found = []
     for child in hall.children:
-        for record in _placed(child):
+        for record in placed(child):
             texture = getattr(record[-1].appearance, 'texture', None)
             if isinstance(texture, MovieTexture):
                 found.append((texture, record))
@@ -186,7 +170,7 @@ def test_a_named_movie_plays_looped_on_a_screen_facing_the_far_mirror():
 def test_the_screen_adds_no_mirror():
     found = []
     for child in MirrorHall(movie=COLOURS_MOVIE).children:
-        _placed(child, out=found)
+        placed(child, out=found)
     assert len([record for record in found if reflection.is_reflector(record)]) == 15
 
 

@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from OpenGLContext.passes import pbrpass
-from tests.unit.test_many_lights_gl import LAMPS, camera, drawn, floor, lamp, physical, surroundings
+from tests.helpers.many_lights_gl import LAMPS, camera, drawn, floor, lamp, physical, surroundings
 
 NEW = """    vec3 away = place.xyz - walk.gridPosition;
     if (place.w > 0.0 && dot(away, away) > place.w * place.w) return false;

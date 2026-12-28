@@ -28,41 +28,12 @@ from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext import userpaths
 from OpenGLContext.loaders.gltf import look_orientation
 from tests.helpers.scenegraphs import first_with_geometry
-
-
-def _triangle_glb(indices=True):
-    pos = np.array([[0, 0, 0], [2, 0, 0], [0, 2, 0]], dtype=np.float32)
-    blob = pos.tobytes()
-    accessors = [Accessor(bufferView=0, componentType=5126, count=3, type='VEC3',
-                          max=pos.max(0).tolist(), min=pos.min(0).tolist())]
-    views = [BufferView(buffer=0, byteOffset=0, byteLength=pos.nbytes)]
-    attrs = Attributes(POSITION=0)
-    prim_idx = None
-    if indices:
-        idx = np.array([0, 1, 2], dtype=np.uint32)
-        views.append(BufferView(buffer=0, byteOffset=len(blob), byteLength=idx.nbytes))
-        accessors.append(Accessor(bufferView=1, componentType=5125, count=3, type='SCALAR'))
-        blob += idx.tobytes()
-        prim_idx = 1
-
-    g = GLTF2()
-    g.scene = 0
-    g.scenes = [Scene(nodes=[0])]
-    g.nodes = [Node(mesh=0)]
-    g.materials = [Material(pbrMetallicRoughness=PbrMetallicRoughness(
-        baseColorFactor=[0.2, 0.8, 0.3, 0.5], metallicFactor=0.25, roughnessFactor=0.6),
-        emissiveFactor=[0.1, 0.0, 0.0], alphaMode='BLEND', doubleSided=True)]
-    g.meshes = [Mesh(primitives=[Primitive(attributes=attrs, indices=prim_idx, material=0)])]
-    g.accessors = accessors
-    g.bufferViews = views
-    g.buffers = [Buffer(byteLength=len(blob))]
-    g.set_binary_blob(blob)
-    return b"".join(g.save_to_bytes())
+from tests.helpers.gltf_loader import triangle_glb
 
 
 class TestSyntheticGLB:
     def test_loads_mesh_geometry(self):
-        scene = gltf.load_gltf(_triangle_glb())
+        scene = gltf.load_gltf(triangle_glb())
         shape = first_with_geometry(scene.group)
         assert shape is not None
         mesh = shape.geometry
@@ -71,7 +42,7 @@ class TestSyntheticGLB:
         assert mesh.indices.tolist() == [0, 1, 2]
 
     def test_maps_material_fields(self):
-        scene = gltf.load_gltf(_triangle_glb())
+        scene = gltf.load_gltf(triangle_glb())
         mat = first_with_geometry(scene.group).appearance.material
         assert isinstance(mat, PhysicalMaterial)
         assert tuple(round(float(x), 2) for x in mat.baseColor) == (0.2, 0.8, 0.3)
@@ -83,13 +54,13 @@ class TestSyntheticGLB:
         assert tuple(round(float(x), 2) for x in mat.emissiveColor) == (0.1, 0.0, 0.0)
 
     def test_estimates_normals_when_absent(self):
-        mesh = first_with_geometry(gltf.load_gltf(_triangle_glb()).group).geometry
+        mesh = first_with_geometry(gltf.load_gltf(triangle_glb()).group).geometry
         assert mesh.normals is not None and mesh.normals.shape == (3, 3)
         # triangle in the z=0 plane -> normal along +/- Z
         assert abs(abs(mesh.normals[0][2]) - 1.0) < 1e-4
 
     def test_non_indexed_primitive(self):
-        mesh = first_with_geometry(gltf.load_gltf(_triangle_glb(indices=False)).group).geometry
+        mesh = first_with_geometry(gltf.load_gltf(triangle_glb(indices=False)).group).geometry
         assert mesh.indices is None
         assert mesh.positions.shape == (3, 3)
 
@@ -120,7 +91,7 @@ class TestSyntheticGLB:
         assert np.allclose(mesh.colors[0], [1, 0, 0, 1])
 
     def test_bounds_for_framing(self):
-        scene = gltf.load_gltf(_triangle_glb())
+        scene = gltf.load_gltf(triangle_glb())
         assert scene.radius > 0
         assert len(scene.center) == 3
 
@@ -209,7 +180,7 @@ class TestTangentEstimation:
 
     def test_not_generated_without_normal_map(self):
         # _triangle_glb has UVs-free geometry and no normal map -> gate stays shut.
-        mesh = first_with_geometry(gltf.load_gltf(_triangle_glb()).group).geometry
+        mesh = first_with_geometry(gltf.load_gltf(triangle_glb()).group).geometry
         assert mesh.tangents is None
 
 
@@ -253,7 +224,7 @@ class TestCameraExtraction:
         assert scene.camera['forward'][2] < 0   # looks toward -Z
 
     def test_no_camera_when_absent(self):
-        scene = gltf.load_gltf(_triangle_glb())
+        scene = gltf.load_gltf(triangle_glb())
         assert scene.camera is None
 
 
@@ -280,7 +251,7 @@ class TestViewpointNodes:
         assert any(vp is node for node in defs.values() for vp in scene.viewpoints)
 
     def test_no_viewpoints_when_absent(self):
-        scene = gltf.load_gltf(_triangle_glb())
+        scene = gltf.load_gltf(triangle_glb())
         assert scene.viewpoints == []
 
 

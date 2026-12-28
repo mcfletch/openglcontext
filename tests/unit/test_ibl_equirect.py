@@ -12,7 +12,7 @@ import pytest
 from OpenGLContext import renderoptions
 from OpenGLContext.passes import ibl
 from OpenGLContext.passes.shadersource import preprocess_shader
-from tests.unit.test_hdr_loader import encode_flat
+from tests.helpers.hdr_loader import encode_flat
 
 
 @pytest.fixture(autouse=True)

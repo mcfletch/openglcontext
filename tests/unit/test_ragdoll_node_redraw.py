@@ -2,7 +2,7 @@
 
 from OpenGLContext.scenegraph.softnodes import Ragdoll
 from ._ragdoll_assets import BONES, figure
-from .test_softnodes import _Context
+from tests.helpers.softnodes import Context
 
 
 class _Model:
@@ -26,7 +26,7 @@ def test_a_ragdoll_that_has_come_to_rest_asks_for_no_redraw(monkeypatch):
     try:
         physics.add_static(None, proxy=Proxy.box((40.0, 1.0, 40.0)), translation=(0.0, -0.5, 0.0))
         doll = Ragdoll(url=['figure.glb'], mode='LIMP', translation=(0.0, 0.2, 0.0))
-        context = _Context(physics)
+        context = Context(physics)
         doll.bind(context)
         physics.frame(1 / 60)
         assert doll.step(context)

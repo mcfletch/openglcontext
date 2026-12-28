@@ -12,7 +12,7 @@ from OpenGLContext.scenegraph.lightgrid import LightGrid  # noqa: E402 after the
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
 from tests.helpers import scenes  # noqa: E402 after the skip
-from tests.unit.test_webgpu_mesh_pool import triangle  # noqa: E402 after the skip
+from tests.helpers.webgpu_mesh_pool import triangle  # noqa: E402 after the skip
 
 SIZE = (128, 96)
 
@@ -157,22 +157,22 @@ def test_shapes_that_leave_and_come_are_lit_where_they_are(monkeypatch):
 @pytest.mark.needs_api('vulkan', prefer='software')
 @pytest.mark.usefixtures('built_at_once')
 def test_posed_figures_under_a_grid(monkeypatch):
-    from tests.unit import test_vulkan_stored_figures as figures
+    from tests.helpers import vulkan_stored_figures as figures
 
-    original = figures._two_figures
+    original = figures.two_figures
 
     def lit():
         children, nodes, models = original()
         return [*children, grid()], nodes, models
 
     monkeypatch.setenv('OPENGLCONTEXT_STORED_FIGURES', '1')
-    dark, _planned, _passed = figures._drawn(True)
-    monkeypatch.setattr(figures, '_two_figures', lit)
+    dark, _planned, _passed = figures.drawn(True)
+    monkeypatch.setattr(figures, 'two_figures', lit)
     steps = (0.0, 0.0, 0.0, 0.1, 0.1, 0.1)
-    held, _planned, passed = figures._drawn(True, steps=steps)
+    held, _planned, passed = figures.drawn(True, steps=steps)
     assert passed._store.posed_entries()
     singly(monkeypatch)
-    alone, _planned, passed = figures._drawn(True, steps=steps)
+    alone, _planned, passed = figures.drawn(True, steps=steps)
     assert not passed.last_view.stored
     for each, other in zip(held[3:], alone[3:], strict=True):
         assert np.abs(each - other).max() <= 2

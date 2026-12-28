@@ -22,7 +22,7 @@ pytest.importorskip('OpenGL.vk')
 
 from OpenGLContext.backends.vulkan.shaders import translator_found  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import api_unavailable  # noqa: E402 after the skip
-from tests.unit import test_webgpu_parity as parity  # noqa: E402 after the skip
+from tests.helpers import webgpu_parity as parity  # noqa: E402 after the skip
 from tests.helpers import scenes  # noqa: E402 after the skip
 
 #: Glass in front of a striped wall, which it refracts and blurs: each pixel of the sphere is a trilinear read of the backdrop's mip
@@ -59,7 +59,7 @@ def both_apis_are_available(monkeypatch):
 
 def render_vulkan(children, **named):
     """:func:`~tests.unit.test_webgpu_parity.render` on Vulkan, with the validation layer's errors among those logged."""
-    layer = parity._Errors()
+    layer = parity.Errors()
     logging.getLogger('OpenGL.vk.debug').addHandler(layer)
     try:
         image, errors = parity.render('vulkan', children, software=True, **named)

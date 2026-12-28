@@ -8,9 +8,8 @@ import pytest
 
 from OpenGLContext.contextdefinition import ContextDefinition
 from OpenGLContext.passes import pbrpass, renderpass, shadowmixin
-from OpenGLContext.scenegraph import basenodes
-from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.scenes import draw_scene, scene_context
+from tests.helpers.lazy_shadows import scene
 
 LAZY = """        float shade = 1.0;
 #if SHADOW_READS_EAGER
@@ -21,25 +20,6 @@ LAZY = """        float shade = 1.0;
 """
 
 
-def _scene(lights=None):
-    floor = basenodes.Transform(translation=(0, -1, 0), children=[basenodes.Shape(
-        geometry=basenodes.Box(size=(12, 0.1, 12)),
-        appearance=basenodes.Appearance(material=PhysicalMaterial(baseColor=(0.8, 0.8, 0.8))))])
-    caster = basenodes.Transform(translation=(0, 0.5, 0), children=[basenodes.Shape(
-        geometry=basenodes.Sphere(radius=0.8),
-        appearance=basenodes.Appearance(material=PhysicalMaterial(baseColor=(0.9, 0.3, 0.2), metallic=0.3, roughness=0.4)))])
-    leaf = basenodes.Transform(translation=(2.2, 0.0, 0.5), children=[basenodes.Shape(
-        geometry=basenodes.Box(size=(1.0, 1.0, 0.1)),
-        appearance=basenodes.Appearance(material=PhysicalMaterial(baseColor=(0.2, 0.7, 0.2), diffuseTransmission=0.6)))])
-    sun = basenodes.DirectionalLight(direction=(1, -1, -0.3), intensity=1.5, shadows=True)
-    lamp = basenodes.SpotLight(location=(-3, 3, 2), direction=(0.6, -0.8, -0.5), intensity=40.0, shadows=True,
-                               beamWidth=0.6, cutOffAngle=0.9)
-    bulb = basenodes.PointLight(location=(1.5, 2.5, 2.0), intensity=60.0, shadows=True)
-    eye = basenodes.Viewpoint(position=(0, 6, 7), orientation=(1, 0, 0, -0.7))
-    chosen = {'sun and spot': [sun, lamp], 'point': [bulb], 'all': [sun, lamp, bulb]}[lights or 'sun and spot']
-    return [eye, basenodes.NavigationInfo(headlight=False), *chosen, floor, caster, leaf]
-
-
 def _frame(monkeypatch, edit, lights=None, **settings):
     real = pbrpass.load_fragment_source
 
@@ -47,7 +27,7 @@ def _frame(monkeypatch, edit, lights=None, **settings):
         text = real(filename, *args, **kwargs)
         return edit(text) if filename == 'pbr.frag' else text
     monkeypatch.setattr(pbrpass, 'load_fragment_source', edited)
-    return draw_scene(_scene(lights), size=(160, 120), shaderFeatures='all', frames=4, **settings).astype(int)
+    return draw_scene(scene(lights), size=(160, 120), shaderFeatures='all', frames=4, **settings).astype(int)
 
 
 def _unshadowed(text):
@@ -104,7 +84,7 @@ class TestTheReadOrderChoice:
 
     @pytest.mark.parametrize(('choice', 'order'), [('lazy', 'lazy'), ('eager', 'eager')])
     def test_a_drawn_context_compiles_the_order_its_definition_names(self, monkeypatch, choice, order):
-        with scene_context(_scene('point'), size=(64, 48), shaderFeatures='all', shadowing={'mapReads': choice}) as context:
+        with scene_context(scene('point'), size=(64, 48), shaderFeatures='all', shadowing={'mapReads': choice}) as context:
             context.OnDraw(force=1)
             assert renderpass.current_pass().getShaderProgram().shadow_reads == order
 

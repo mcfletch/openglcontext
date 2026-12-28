@@ -1,18 +1,16 @@
 """The motion the lit pass writes to the G-buffer, and a resolve that follows it (GL)."""
 import numpy as np
 import pytest
-from OpenGL import GL
 
 from OpenGLContext.loaders import gltf
 from OpenGLContext.passes import gbuffer, renderpass
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.scenes import drawn_image, scene_context
-from tests.unit.test_gbuffer import _read
+from tests.helpers.gbuffer import _read
 from tests.unit._character_assets import skinned_bar_glb
 from OpenGLContext.rendersettings import merged
-
-SIZE = 96
+from tests.helpers.motion_frame import CROWD_RADIUS, CROWD_STEP, ROWS, SIZE, crowd, differing, motion_image, place
 
 
 def ball():
@@ -22,13 +20,6 @@ def ball():
     shape = basenodes.Shape(geometry=basenodes.Sphere(radius=1.0), appearance=white)
     mover = basenodes.Transform(translation=(0.0, 0.0, -8.0), children=[shape])
     return mover, [mover]
-
-
-def motion_image(texture):
-    GL.glBindTexture(GL.GL_TEXTURE_2D, texture.id)
-    raw = GL.glGetTexImage(GL.GL_TEXTURE_2D, 0, GL.GL_RG, GL.GL_FLOAT)
-    GL.glBindTexture(GL.GL_TEXTURE_2D, 0)
-    return np.frombuffer(raw, dtype='f4').reshape(SIZE, SIZE, 2).astype('d')[::-1]
 
 
 def test_a_shape_that_stands_still_has_no_motion_and_one_that_moves_right_has_motion_to_the_right():
@@ -141,7 +132,7 @@ def test_the_g_buffer_is_written_the_frame_after_a_shape_moves_on_its_own():
 
 
 def test_a_moving_sphere_is_resolved_closer_to_its_reference_with_its_own_motion():
-    from tests.unit.test_taau_quality import drawn  # noqa: PLC0415 kept with its use
+    from tests.helpers.taau_quality import drawn  # noqa: PLC0415 kept with its use
 
     def spheres():
         white = basenodes.Appearance(material=PhysicalMaterial(baseColor=(0, 0, 0), emissiveColor=(1, 1, 1),
@@ -161,25 +152,6 @@ def test_a_moving_sphere_is_resolved_closer_to_its_reference_with_its_own_motion
     resolved = frame(SIZE, quality={'temporalAA': 'taa'})
     native = frame(SIZE)
     assert np.abs(resolved - truth).mean() < 2.5 * np.abs(native - truth).mean()
-
-
-ROWS = (-3.0, -2.1, -1.2, -0.3, 0.6, 1.5, 2.4, 3.3)
-CROWD_RADIUS = 0.4
-CROWD_STEP = 0.12
-
-
-def crowd():
-    """Eight identical spheres in a column, which the pass draws as one instanced group, and the transforms that move them."""
-    white = basenodes.Appearance(material=PhysicalMaterial(baseColor=(0, 0, 0), emissiveColor=(1, 1, 1),
-                                                           roughness=1.0, metallic=0.0))
-    movers = [basenodes.Transform(translation=(-2.0, y, 0), children=[
-        basenodes.Shape(geometry=basenodes.Sphere(radius=CROWD_RADIUS), appearance=white)]) for y in ROWS]
-    return [basenodes.Viewpoint(position=(0, 0, 8))] + movers, movers
-
-
-def place(movers, step):
-    for mover, y in zip(movers, ROWS, strict=True):
-        mover.translation = (-2.0 + CROWD_STEP * step, y, 0)
 
 
 def test_a_group_that_stands_still_has_no_motion():
@@ -240,7 +212,7 @@ def test_a_group_of_moving_spheres_has_the_projected_shift_of_each():
 
 
 def test_a_grouped_moving_crowd_is_resolved_as_well_as_one_drawn_singly():
-    from tests.unit.test_taau_quality import drawn  # noqa: PLC0415 kept with its use
+    from tests.helpers.taau_quality import drawn  # noqa: PLC0415 kept with its use
 
     def frame(size, **options):
         children, movers = crowd()
@@ -250,11 +222,6 @@ def test_a_grouped_moving_crowd_is_resolved_as_well_as_one_drawn_singly():
     grouped = np.abs(frame(SIZE, quality={'temporalAA': 'taa'}) - truth).mean()
     single = np.abs(frame(SIZE, quality={'temporalAA': 'taa'}, instancing=False) - truth).mean()
     assert grouped < 1.5 * single
-
-
-def differing(first, second):
-    """The share of the pixels whose motion differs; the few on a silhouette that the two paths cover differently count."""
-    return float((np.abs(first - second).max(axis=2) > 1e-3).mean())
 
 
 def grouped_and_single_motion(children_of, camera_step):

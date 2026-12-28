@@ -6,12 +6,7 @@ from OpenGLContext.passes import lightmapbake, lightmapcapture
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.testing.scenes import scene_context
 from tests.unit.lightmap_scenes import DARK
-
-
-def lamp_at(position, radius=0.4):
-    material = basenodes.Material(emissiveColor=(1.0, 1.0, 1.0), diffuseColor=(0.0, 0.0, 0.0))
-    return basenodes.Transform(translation=position, children=[basenodes.Shape(
-        appearance=basenodes.Appearance(material=material), geometry=basenodes.Sphere(radius=radius))])
+from tests.helpers.lightmap_capture import lamp_at
 
 
 @pytest.mark.parametrize('direction', [(1.0, 0.0, 0.0), (0.0, -1.0, 0.0), (-0.6, 0.5, 0.62), (0.3, 0.2, -0.9)])

@@ -10,7 +10,7 @@ from OpenGLContext.render import backend as render_backend
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import scene_context
 
-from tests.unit.test_render_backend import FakeBackend, clean_activation  # noqa: F401 the fixture the cases here share
+from tests.helpers.render_backend import FakeBackend, clean_activation  # noqa: F401 the fixture the cases here share
 
 
 @pytest.fixture(autouse=True)

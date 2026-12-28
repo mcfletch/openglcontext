@@ -24,7 +24,7 @@ from pathlib import Path
 import pytest
 
 from OpenGLContext.testing.glcontext import webgpu_unavailable
-from tests.unit.test_webgpu_window import StubContext
+from tests.helpers.webgpu_window import StubContext
 
 GATE = 'OPENGLCONTEXT_REAL_WINDOW'
 

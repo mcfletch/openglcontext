@@ -11,8 +11,8 @@ from OpenGLContext.scenegraph.basenodes import PointLight, Zone, ZoneLights
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.glcontext import profile_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
-from tests.unit.test_depth_prepass import _quad
-from tests.unit.test_draw_runs_gl import drawruns_available
+from tests.helpers.depth_prepass import quad
+from tests.helpers.draw_runs_gl import drawruns_available
 
 #: The lit pass alone, instancing on, and no pre-pass.
 ENVIRONMENT = {'OPENGLCONTEXT_RENDERER': 'pbr', 'OPENGLCONTEXT_DEPTH_PREPASS': '0', 'OPENGLCONTEXT_INSTANCING': '1',
@@ -46,7 +46,7 @@ def _scene(groups=4, apart=False, zoned=False):
     from OpenGLContext.scenegraph.imagedata import ImageDataTexture
     children = []
     for group in range(groups):
-        mesh = _quad(half=0.25 + 0.05 * group)
+        mesh = quad(half=0.25 + 0.05 * group)
         mesh.static = True
         for member in range(MEMBERS):
             shade = (member + 1) / (MEMBERS + 1)
@@ -134,7 +134,7 @@ def test_a_frame_that_changes_nothing_uploads_nothing_to_the_runs(core, monkeypa
 
 def test_the_instances_of_a_run_have_the_motion_they_have_drawn_a_group_at_a_time(core, monkeypatch):
     from OpenGLContext.passes import renderpass
-    from tests.unit.test_motion_frame import SIZE, differing, motion_image
+    from tests.helpers.motion_frame import SIZE, differing, motion_image
 
     found = []
     calls = []

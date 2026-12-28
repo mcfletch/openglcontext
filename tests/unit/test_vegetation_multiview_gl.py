@@ -18,7 +18,7 @@ from OpenGLContext.scenegraph.terrain.heightfield import HeightField
 from OpenGLContext.scenegraph.vegetation.billboards import InstancedBillboards
 from OpenGLContext.scenegraph.vegetation.field import _drawn
 from tests.unit.glrender import base_env, frames_of
-from tests.unit.test_planar_mirror_gl import _mirror
+from tests.helpers.planar_mirror_gl import _mirror
 from OpenGLContext.move.viewplatform import ViewPlatform
 from OpenGLContext.multiview.views import View, ViewLayout
 from OpenGLContext.passes import renderpass

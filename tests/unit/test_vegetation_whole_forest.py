@@ -8,7 +8,7 @@ from OpenGLContext.scenegraph.vegetation.billboards import InstancedBillboards
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import draw_scene, drawn_image, scene_context
 from tests.unit import webgpu_layer_scenes as scenes
-from tests.unit.test_vegetation_field import _field, _forest
+from tests.helpers.vegetation_field import _field, _forest
 
 HERE, THERE = (0.0, 2.0, 0.0), (300.0, 2.0, -200.0)
 

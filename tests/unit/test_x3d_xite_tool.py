@@ -339,7 +339,7 @@ def test_a_document_rendered_by_x_ite(tmp_path, tool):
             pytest.skip(reason)
     import numpy as np  # noqa: PLC0415 kept with its use
     from PIL import Image  # noqa: PLC0415 kept with its use
-    from tests.unit.test_x3d_regression import stepped_clock_document  # noqa: PLC0415 kept with its use
+    from tests.helpers.x3d_regression import stepped_clock_document  # noqa: PLC0415 kept with its use
     corpus, out = str(tmp_path / 'corpus'), tmp_path / 'out'
     clocked = stepped_clock_document(tool.capture_time(), 1.0 / tool.CAPTURE_FPS)
     write_corpus(corpus, 'Tiny', {'red.x3d': (

@@ -18,7 +18,7 @@ import numpy as np
 
 from OpenGLContext.backends.vulkan.device import VulkanDevice
 from OpenGLContext.render.device import BufferUsage, TextureFormat, TextureUsage
-import test_vulkan_device as cases
+from tests.unit import test_vulkan_device as cases
 
 device = VulkanDevice.create(prefer='software', validation=True)
 pipeline = cases.pipeline_of(device)

@@ -7,7 +7,7 @@ import pytest
 
 from OpenGLContext.passes import gbuffer
 from OpenGLContext.passes.webgpurayfilter import guide_of
-from tests.unit.test_ambient_occlusion import CAMERA_HEIGHT, PROJECTION, ROTATION, SIZE, scene_buffers
+from tests.helpers.ambient_occlusion import CAMERA_HEIGHT, PROJECTION, ROTATION, SIZE, scene_buffers
 from tests.unit.webgpu_screen_space import depth_texture, gbuffer_textures, read
 
 ROUGHNESS = 0.5

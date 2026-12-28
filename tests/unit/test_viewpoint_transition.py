@@ -14,6 +14,7 @@ from OpenGLContext.move.viewplatform import ViewPlatform
 from OpenGLContext.passes import viewpointbinding
 from OpenGLContext.passes.viewpointbinding import ViewpointTransition
 from OpenGLContext.scenegraph.basenodes import NavigationInfo, Viewpoint, sceneGraph
+from tests.helpers.viewpoint_transition import Path
 
 
 def test_a_linear_transition_is_halfway_at_half_its_time():
@@ -55,21 +56,13 @@ class Viewing:
         return self.platform
 
 
-class _Path(tuple):
-    def transformMatrix(self):
-        return np.identity(4)
-
-    def quaternion(self):
-        return quaternion.fromXYZR(0, 1, 0, 0)
-
-
 def test_rebinding_moves_over_the_transition_and_says_when_it_arrives(monkeypatch):
     now = [100.0]
     monkeypatch.setattr(systemtime, 'systemTime', lambda: now[0])
     first, second = Viewpoint(position=(0, 0, 0)), Viewpoint(position=(10, 0, 0))
     info = NavigationInfo(transitionTime=2.0)
     scene = sceneGraph(children=[info, first, second])
-    scene.viewpointPaths = (_Path((scene, first)), _Path((scene, second)))
+    scene.viewpointPaths = (Path((scene, first)), Path((scene, second)))
     info.set_bind = True
     context = Viewing(scene)
     viewpointbinding.bind_scene_viewpoint(context)
@@ -92,7 +85,7 @@ def test_with_no_navigation_info_a_rebinding_is_linear_over_a_second(monkeypatch
     monkeypatch.setattr(systemtime, 'systemTime', lambda: now[0])
     first, second = Viewpoint(position=(0, 0, 0)), Viewpoint(position=(4, 0, 0))
     scene = sceneGraph(children=[first, second])
-    scene.viewpointPaths = (_Path((scene, first)), _Path((scene, second)))
+    scene.viewpointPaths = (Path((scene, first)), Path((scene, second)))
     context = Viewing(scene)
     viewpointbinding.bind_scene_viewpoint(context)
     second.set_bind = True

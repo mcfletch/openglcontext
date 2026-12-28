@@ -17,7 +17,7 @@ from OpenGLContext.scenegraph.vegetation.billboards import InstancedBillboards
 from OpenGLContext.scenegraph.vegetation.clumps import InstancedClumps
 from OpenGLContext.scenegraph.vegetation.nearmesh import InstancedMeshLOD
 from tests.unit.glrender import base_env, frames_of
-from tests.unit.test_fog_render_gl import middle
+from tests.helpers.fog_render_gl import middle
 
 DISTANCE = 20.0
 NEAR_RANGE = 25.0

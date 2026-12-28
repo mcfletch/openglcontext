@@ -5,13 +5,10 @@ reflections, bloom (starting and compositing) and zone probe captures. A
 layer is entered once, its failure is logged once with its traceback, the
 frames go on being drawn, and it asks for no frame once it has failed.
 """
-import numpy as np
 import pytest
 
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
-from OpenGLContext.scenegraph.pbrmesh import PBRMesh
-from OpenGLContext.scenegraph.reflector import PlanarReflector
 from OpenGLContext.passes.reflectionplanner import SETTLE_FRAMES
 from OpenGLContext.testing.glcontext import api_unavailable, profile_unavailable
 from OpenGLContext.testing.layers import check_failing_layer
@@ -19,23 +16,10 @@ from OpenGLContext.testing.scenes import drawn_image, scene_context
 from OpenGLContext.passes import renderpass
 from OpenGLContext.passes.bloom import BloomPass
 from OpenGLContext.passes.renderpass import webgpu_pass
-from tests.unit.test_pbr_zones import CaptureProbe, CapturingPass
+from tests.helpers.pbr_zones import CaptureProbe, CapturingPass
+from tests.helpers.failing_layers import _mirror_room
 
 SETTLING = SETTLE_FRAMES + 2
-
-FLOOR = np.array([(-5, 0, -5), (5, 0, -5), (5, 0, 5), (-5, 0, 5)], 'f')
-
-
-def _mirror_room():
-    floor = basenodes.Shape(
-        geometry=PBRMesh(positions=FLOOR, normals=np.array([(0, 1, 0)] * 4, 'f'),
-                         indices=np.array([0, 2, 1, 0, 3, 2], np.uint32)),
-        appearance=basenodes.Appearance(material=PhysicalMaterial(
-            metallic=1.0, roughness=0.0, reflector=PlanarReflector())))
-    box = basenodes.Transform(translation=(0, 1, 0), children=[basenodes.Shape(
-        geometry=basenodes.Box(),
-        appearance=basenodes.Appearance(material=PhysicalMaterial(baseColor=(1, 0, 0))))])
-    return [basenodes.Transform(translation=(0, -1, -6), children=[floor, box])]
 
 
 @pytest.fixture

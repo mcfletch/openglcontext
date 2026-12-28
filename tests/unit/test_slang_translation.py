@@ -13,7 +13,7 @@ import pytest
 
 from OpenGLContext.render import slang
 from OpenGLContext.render.device import BindingKind, BindingLayout, BufferBinding, BufferUsage, ComputePipelineDescription, ShaderStages
-from tests.unit.test_slang_modules import device_of
+from tests.helpers.slang_modules import device_of
 
 # Negations of a vector whose operand is a sum or a difference, written out or held in a name.
 NEGATIONS = """

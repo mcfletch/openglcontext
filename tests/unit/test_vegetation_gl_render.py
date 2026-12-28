@@ -24,6 +24,7 @@ from OpenGLContext.scenegraph.vegetation import LOD_NEAR, LOD_FAR
 from OpenGLContext.scenegraph.terrain.heightfield import HeightField
 from OpenGLContext.scenegraph.terrain.splat import SplatTerrain
 from OpenGLContext.scenegraph.vegetation.cover import CoverSpecies, GroundCover
+from tests.helpers.vegetation_gl_render import species_npz
 
 
 def _member(node, name):
@@ -38,22 +39,6 @@ def _uniformf(prog, name):
     out = np.zeros(1, 'f4')
     glGetUniformfv(prog, loc, out)
     return float(out[0])
-
-
-def _species_npz(tmp_path):
-    """Minimal one-triangle species (opaque + foliage parts) for InstancedMeshLOD."""
-    P = np.array([[0, 0, 0], [1, 0, 0], [0, 2, 0]], 'f4')
-    N = np.tile(np.array([0, 0, 1], 'f4'), (3, 1))
-    U = np.array([[0, 0], [1, 0], [0, 1]], 'f4')
-    I = np.array([0, 1, 2], np.uint32)
-    npz = tmp_path / "tree.npz"
-    np.savez(str(npz), oP=P, oN=N, oU=U, oI=I, bP=P, bN=N, bU=U, bI=I)
-    otex = tmp_path / "bark.png"
-    Image.new("RGBA", (4, 4), (90, 60, 40, 255)).save(otex)
-    btex = tmp_path / "leaf.png"
-    Image.new("RGBA", (4, 4), (40, 120, 40, 255)).save(btex)
-    return dict(npz=str(npz), o_keys=("oP", "oN", "oU", "oI"), o_tex=str(otex),
-                b_keys=("bP", "bN", "bU", "bI"), b_tex=str(btex))
 
 
 @pytest.fixture
@@ -175,7 +160,7 @@ def test_far_clump_renders_with_inner_cut_window():
 def test_meshlod_skips_species_with_no_near_instances(tmp_path):
     """A species whose near-set is empty is skipped in the draw loop while another
     species still draws -- the per-species empty-buffer guard."""
-    two = [_species_npz(tmp_path), _species_npz(tmp_path)]
+    two = [species_npz(tmp_path), species_npz(tmp_path)]
     pos = np.array([[0, 0, 0], [0, 0, 500]], 'f4')   # species 1 tree is far away
     node = InstancedMeshLOD(pos, np.zeros(2, 'f4'), np.ones(2, 'f4'), two,
                             species_id=np.array([0, 1]))
@@ -198,7 +183,7 @@ def test_lod_window_shared_by_impostor_and_near_mesh(tmp_path):
     assert _member(imp, "uLodEnd") == pytest.approx(LOD_FAR)
 
     mesh = InstancedMeshLOD(np.array([[0, 0, 0]], 'f4'), np.zeros(1, 'f4'),
-                            np.ones(1, 'f4'), [_species_npz(tmp_path)])
+                            np.ones(1, 'f4'), [species_npz(tmp_path)])
     mesh.update(0.0, 0.0, radius=100.0)
     mesh.render(_mode())
     assert glGetError() == GL_NO_ERROR
@@ -241,7 +226,7 @@ def test_instance_buffer_survives_shrink_then_grow(tmp_path):
 @pytest.mark.usefixtures('gl')
 def test_meshlod_render_and_dispose_frees_everything(tmp_path):
     node = InstancedMeshLOD(np.array([[0, 0, 0]], 'f4'), np.zeros(1, 'f4'),
-                            np.ones(1, 'f4'), [_species_npz(tmp_path)])
+                            np.ones(1, 'f4'), [species_npz(tmp_path)])
     node.update(0.0, 0.0, radius=100.0)
     node.render(_mode())
     assert glGetError() == GL_NO_ERROR

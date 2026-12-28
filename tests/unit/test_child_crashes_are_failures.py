@@ -11,12 +11,10 @@ import pytest
 
 from tests.helpers.interactive_clicks import assert_injected_click_reaches_handler, assert_picked_click_reaches_application
 from tests.helpers.tiles_demos import assert_terrain_demo_renders, assert_vegetation_renders
-from tests.unit import (
-    test_gltf_environment_sky_render,
-    test_octahedral_impostor_gl,
-    test_shadow_rendering,
-    viewcapture,
-)
+from tests.helpers import gltf_environment_sky_render as test_gltf_environment_sky_render
+from tests.helpers import octahedral_impostor_gl as test_octahedral_impostor_gl
+from tests.helpers import shadow_rendering as test_shadow_rendering
+from tests.unit import viewcapture
 
 
 def _crashed(command, *args, **named):
@@ -52,7 +50,7 @@ def test_a_crashed_impostor_driver_fails(tmp_path_factory, crashing_child):
 @pytest.mark.parametrize('test', [
     assert_injected_click_reaches_handler,
     assert_picked_click_reaches_application,
-])
+], ids=['test_injected_click_reaches_handler', 'test_picked_click_reaches_an_on_demand_application'])
 def test_an_application_that_does_not_start_fails(test, monkeypatch):
     """The runner's report of a child that died before it opened its event socket."""
     monkeypatch.setattr('OpenGLContext.testing.glcontext.profile_unavailable', lambda profile: None)

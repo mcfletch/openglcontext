@@ -15,7 +15,7 @@ from OpenGLContext.backends.vulkan import quirks  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan.quirks import COLOUR_ONLY_AFTER_DEPTH, QUIRKS_VARIABLE  # noqa: E402 after the skip
 from OpenGLContext.render.device import BufferUsage, PipelineDescription, TextureFormat, TextureUsage  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import software_unavailable  # noqa: E402 after the skip
-from tests.unit.test_vulkan_device import FLAT, GROUPS, INDICES, LAYOUT, program, quad, tint  # noqa: E402 after the skip
+from tests.helpers.vulkan_device import FLAT, GROUPS, INDICES, LAYOUT, program, quad, tint  # noqa: E402 after the skip
 
 SIZE = 8
 

@@ -4,7 +4,7 @@ import pytest
 from OpenGLContext.passes import instancing, renderpass
 from OpenGLContext.passes.instancing import GroupingBackoff
 from OpenGLContext.testing.scenes import scene_context
-from tests.unit.test_depth_prepass import _quad, _shape
+from tests.helpers.depth_prepass import quad, _shape
 
 
 def _looks(backoff, frames, grouped=False):
@@ -55,7 +55,7 @@ def _grouping_calls(monkeypatch, scene, frames):
 
 @pytest.mark.needs_api('gl')
 def test_a_scene_of_unique_shapes_stops_being_searched_every_frame(monkeypatch):
-    scene = [_shape(_quad(x=0.3 * index, half=0.1), (0.8, 0.2, 0.2)) for index in range(12)]
+    scene = [_shape(quad(x=0.3 * index, half=0.1), (0.8, 0.2, 0.2)) for index in range(12)]
     calls, groups = _grouping_calls(monkeypatch, scene, 80)
     assert groups == 0
     assert calls < 80 // 2

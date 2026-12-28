@@ -17,7 +17,7 @@ from OpenGL.platform import ctypesloader
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 
-from tests.unit import test_es_parity as parity
+from tests.helpers import es_parity as parity
 from tests.unit import webgpu_layer_scenes as layers
 
 SIZE = (96, 96)

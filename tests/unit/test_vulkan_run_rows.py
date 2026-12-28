@@ -9,7 +9,7 @@ pytest.importorskip('OpenGL.vk')
 
 from OpenGLContext.backends.vulkan import encoders as vulkan_encoders  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
-from tests.unit import test_vulkan_mesh_plans as meshes  # noqa: E402 after the skip
+from tests.helpers import vulkan_mesh_plans as meshes  # noqa: E402 after the skip
 from tests.unit.requirednative import native_core, use_core
 from OpenGLContext import nativecore
 

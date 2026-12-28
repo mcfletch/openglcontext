@@ -12,7 +12,7 @@ from OpenGLContext.passes import renderpass
 from OpenGLContext.render import resources
 from OpenGLContext.scenegraph import basenodes
 from tests.unit.glrender import base_env, frames_of
-from tests.unit.test_planar_mirror_gl import SIZE, _mirror, _room
+from tests.helpers.planar_mirror_gl import SIZE, room
 
 
 @pytest.fixture
@@ -55,7 +55,7 @@ def _events(render_scene, monkeypatch, children, frames=4):
 
 
 def test_the_mirror_views_are_sent_to_the_gpu_before_the_viewer_is_drawn(render_scene, env, monkeypatch):
-    log = _events(render_scene, monkeypatch, _room())
+    log = _events(render_scene, monkeypatch, room())
     drawn = [index for index, name in enumerate(log) if name == 'mirrors done']
     assert drawn, 'the room has a mirror and draws its view'
     for index in drawn:

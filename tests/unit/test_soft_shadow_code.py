@@ -6,7 +6,7 @@ from OpenGLContext.contextdefinition import ContextDefinition
 from OpenGLContext.passes import pbrpass, shadowmixin
 from OpenGLContext.testing.scenes import draw_scene
 
-from tests.unit.test_lazy_shadows import _scene
+from tests.helpers.lazy_shadows import scene
 
 # desktop GL is what this module reads and counts
 pytestmark = pytest.mark.usefixtures('desktop_gl')
@@ -45,7 +45,7 @@ def _frame(monkeypatch, edit=lambda text: text, **settings):
         text = real(filename, *args, **kwargs)
         return edit(text) if filename == 'pbr.frag' else text
     monkeypatch.setattr(pbrpass, 'load_fragment_source', edited)
-    return draw_scene(_scene('all'), size=(160, 120), shaderFeatures='all', frames=4, **settings).astype(int)
+    return draw_scene(scene('all'), size=(160, 120), shaderFeatures='all', frames=4, **settings).astype(int)
 
 
 class TestTheFrameIsTheSameWithoutTheCode:

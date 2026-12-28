@@ -8,7 +8,7 @@ reflection it reads, once per change.
 import types
 import numpy as np
 import pytest
-from tests.unit.test_reflection_planner import _frame, _mirror
+from tests.helpers.reflection_planner import _frame, _mirror
 
 from OpenGLContext.contextdefinition import ContextDefinition
 from OpenGLContext.passes import glmirrors, reflection

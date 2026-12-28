@@ -25,14 +25,7 @@ from OpenGLContext.passes.flatcore import FlatPass
 from OpenGLContext.scenegraph.water.surface import WaterStyle
 from OpenGLContext.scenegraph.zone import Zone, ZoneSetting
 from OpenGLContext.scenegraph.appearance import Appearance
-
-
-def _mesh(offset=0.0):
-    return PBRMesh(
-        positions=np.array([(0, 0, 0), (1, 0, 0), (1, 1, 0)], 'f') + offset,
-        normals=np.array([(0, 0, 1)] * 3, 'f'),
-        texcoords=np.array([(0, 0), (1, 0), (1, 1)], 'f'),
-        indices=np.array([0, 1, 2], np.uint32))
+from tests.helpers.memo_inputs import _mesh
 
 
 def _texture():

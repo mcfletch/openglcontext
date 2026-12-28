@@ -7,31 +7,15 @@ pytest.importorskip('OpenGL.vk')
 
 from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
 from OpenGLContext.passes.webgpustore import StaticStore  # noqa: E402 after the skip
-from OpenGLContext.scenegraph import basenodes  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.nodepath import NodePath  # noqa: E402 after the skip
-from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial  # noqa: E402 after the skip
 from OpenGLContext.testing.scaling import check_scaling  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
 from tests.helpers import scenes  # noqa: E402 after the skip
-from tests.unit.test_webgpu_mesh_pool import triangle  # noqa: E402 after the skip
+from tests.helpers.vulkan_settled_with_crowds import crowd, statics  # noqa: E402 after the skip
 
 pytestmark = pytest.mark.needs_api('vulkan', prefer='software')
 
 SIZE = (64, 64)
-
-
-def statics(count, columns=8):
-    """``count`` static triangles in two materials, each under a transform of its own."""
-    shared = [basenodes.Appearance(material=PhysicalMaterial(baseColor=(0.8, 0.3 + 0.4 * n, 0.2), roughness=0.9, metallic=0.0)) for n in range(2)]
-    return [basenodes.Transform(translation=(-3.0 + 0.4 * (n % columns), -2.5 + 0.4 * (n // columns), 0.0),
-                                children=[basenodes.Shape(geometry=triangle(0.0, 0.0, 0.3), appearance=shared[n % 2])])
-            for n in range(count)]
-
-
-def crowd(count=12):
-    """``count`` spheres of one radius, each in a place and a colour of its own: drawn as one instanced group."""
-    shapes = [scenes.lit(basenodes.Sphere(radius=0.2), scenes.tint(index, count)) for index in range(count)]
-    return [basenodes.Transform(translation=(index * 0.5 - 3.0, 2.0, 0.0), children=[shape]) for index, shape in enumerate(shapes)]
 
 
 def settle(context, frames=6):

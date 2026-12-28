@@ -44,7 +44,7 @@ def test_a_state_of_the_frame_says_what_the_frame_is_and_what_the_caller_says_of
 def test_a_run_of_stored_shapes_is_drawn_wet_where_the_weather_is_switched_on_after_it_was_first_drawn(monkeypatch):
     """The plan a run was given in dry frames is not the one the frames with weather draw it with."""
     from OpenGLContext.scenegraph import basenodes
-    from tests.unit.test_webgpu_mesh_pool import field
+    from tests.helpers.webgpu_mesh_pool import field
 
     reason = vulkan_unavailable(prefer='software')
     if reason:

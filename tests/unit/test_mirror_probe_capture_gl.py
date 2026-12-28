@@ -14,7 +14,6 @@ from OpenGLContext.passes.mirrorprobecapture import bake_mirror_probes
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.hdrbackground import HDRBackground
 from tests.unit.glrender import base_env
-from tests.unit.test_planar_mirror_gl import _box
 
 COLOURS = {'+x': (1.0, 0.0, 0.0), '-x': (0.0, 1.0, 0.0), '+y': (0.0, 0.0, 1.0),
            '-y': (1.0, 1.0, 0.0), '+z': (0.0, 1.0, 1.0), '-z': (1.0, 0.0, 1.0)}
@@ -73,7 +72,7 @@ def test_a_probe_is_taken_from_the_point_asked_for(render_scene, monkeypatch):
 def test_a_mirror_shows_the_scene_its_probe_was_captured_from(render_scene, monkeypatch):
     """The capture, through the file, read by a mirror: a ray leaving towards +Z meets the +Z face's box."""
     from OpenGLContext.scenegraph.reflector import PlanarReflector
-    from tests.unit.test_planar_mirror_gl import SIZE, _mirror, _room
+    from tests.helpers.planar_mirror_gl import SIZE, _mirror, room
     from tests.unit.glrender import frames_of
     base_env(monkeypatch, OPENGLCONTEXT_SHADOWS='0', OPENGLCONTEXT_INSTANCE_MIN='999',
              OPENGLCONTEXT_SHADER_FEATURES='planar-reflection')
@@ -81,7 +80,7 @@ def test_a_mirror_shows_the_scene_its_probe_was_captured_from(render_scene, monk
     faces = bake_mirror_probes(context, [(0.0, 0.0, 0.0)], size=16, frames_before=1)[0]
     key = mirrorprobe.register(mirrorprobe.decode(mirrorprobe.encode(faces)))
     mirror = _mirror(reflector=PlanarReflector(probe=key))
-    frame = frames_of(render_scene, _room(mirror), frames=3, size=SIZE)[-1]
+    frame = frames_of(render_scene, room(mirror), frames=3, size=SIZE)[-1]
     height, width = frame.shape[:2]
     red, green, blue = frame[height // 2, width // 2, :3].astype(int)
     assert green > 150 and blue > 150 and red < 80          # the +Z box is cyan

@@ -22,9 +22,9 @@ import numpy as np
 import pytest
 
 from OpenGLContext.testing.glcontext import api_unavailable
-from tests.unit import test_webgpu_layers_parity as layer_parity
-from tests.unit import test_webgpu_parity as parity
-from tests.unit import test_webgpu_volume as volume_parity
+from tests.helpers import webgpu_layers_parity as layer_parity
+from tests.helpers import webgpu_parity as parity
+from tests.helpers import webgpu_volume as volume_parity
 from tests.unit import webgpu_layer_scenes as layer_scenes
 from tests.helpers import scenes
 from tests.unit import webgpu_volume_scenes as volume_scenes

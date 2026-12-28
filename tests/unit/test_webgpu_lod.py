@@ -6,8 +6,7 @@ from OpenGLContext.passes import webgpuscene
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.testing.scenes import drawn_image, scene_context, settled_image
 from tests.unit import webgpu_lod_scenes as scenes
-
-SIZE = (48, 48)
+from tests.helpers.webgpu_lod import SIZE, centre, is_green, is_red
 
 
 def test_the_walk_finds_the_paths_of_the_lod_nodes():
@@ -15,10 +14,6 @@ def test_the_walk_finds_the_paths_of_the_lod_nodes():
     coverage = basenodes.ScreenCoverageLOD(level=scenes.levels(), screenCoverage=[0.3], radius=1.0)
     found = webgpuscene.walk([basenodes.Group(children=[near]), coverage])
     assert [path[-1] for path in found.levelled] == [near, coverage]
-
-
-def centre(image):
-    return image[SIZE[1] // 2, SIZE[0] // 2].astype(int)
 
 
 def frames(children, edits, count=3, **definition):
@@ -33,14 +28,6 @@ def frames(children, edits, count=3, **definition):
             image = settled_image(context)
             found.append(centre(image))
     return found
-
-
-def is_red(pixel):
-    return pixel[0] > pixel[1] + 60 and pixel[0] > pixel[2] + 60
-
-
-def is_green(pixel):
-    return pixel[1] > pixel[0] + 40 and pixel[1] > pixel[2] + 40
 
 
 def is_blue(pixel):

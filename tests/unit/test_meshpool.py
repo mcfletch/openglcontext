@@ -10,7 +10,7 @@ from OpenGLContext.scenegraph.meshpool import (
     DrawQueue, MeshPool, PoolSlot, RangeAllocator, multi_draw_arguments,
 )
 from OpenGLContext.testing.scenes import drawn_image, scene_context
-from tests.unit.test_repeat_draw import _scene
+from tests.helpers.repeat_draw import _scene
 
 
 # --- the allocator -------------------------------------------------------------

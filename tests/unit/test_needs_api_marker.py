@@ -2,7 +2,7 @@
 
 import textwrap
 
-from tests.unit.test_plugin_unavailable_skip import run_pytest
+from tests.helpers.plugin_unavailable_skip import run_pytest
 
 #: An inner conftest under which WebGPU cannot be had, so the answer does not depend on the machine.
 NO_WEBGPU = '''

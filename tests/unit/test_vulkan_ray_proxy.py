@@ -13,7 +13,7 @@ from OpenGLContext.scenegraph.rayproxy import RayProxy  # noqa: E402 after the s
 from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context, settled_image  # noqa: E402 after the skip
 from tests.helpers.pooled_shapes import static_shape  # noqa: E402 after the skip
-from tests.unit.test_vulkan_ray_shadows import SHADED, SIZE, scene, sun  # noqa: E402 after the skip
+from tests.helpers.vulkan_ray_shadows import SHADED, SIZE, scene, sun  # noqa: E402 after the skip
 from OpenGLContext.rendersettings import merged
 
 

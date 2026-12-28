@@ -8,7 +8,7 @@ import pytest
 
 from OpenGLContext import entropy
 
-from .test_physics_tutorials import running
+from tests.helpers.physics_tutorials import running
 
 
 def loaded(run, attribute='model', seconds=30.0):

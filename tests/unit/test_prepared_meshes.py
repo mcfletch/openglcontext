@@ -14,7 +14,7 @@ from OpenGLContext.render import backend as render_backend
 from OpenGLContext.scenegraph import pbrmesh
 from OpenGLContext.scenegraph.pbrmesh import PBRMesh
 from OpenGLContext.testing.scenes import drawn_image, scene_context
-from tests.unit.test_repeat_draw import _scene
+from tests.helpers.repeat_draw import _scene
 
 pytestmark = pytest.mark.needs_api('gl')
 

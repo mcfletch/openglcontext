@@ -27,9 +27,9 @@ from OpenGLContext.loaders.tiles3d.gltf_uploader import GLTileUploader, make_til
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.appearance import Appearance
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
-from tests.unit.test_depth_prepass import _quad
-from tests.unit.test_gltf_material_pool import _glb
-from tests.unit.test_prepared_textures import _image_texture
+from tests.helpers.depth_prepass import quad
+from tests.helpers.gltf_material_pool import glb
+from tests.helpers.prepared_textures import image_texture
 
 
 class _Tile:
@@ -53,7 +53,7 @@ def context():
 def mounted(tmp_path):
     """A tile loaded from a glTF file and mounted by an uploader: (uploader, tile, drawable, scene)"""
     path = tmp_path / 'a.glb'
-    path.write_bytes(_glb())
+    path.write_bytes(glb())
     tile = _Tile(str(path))
     scene, size = make_tile_loader()(tile)
     uploader = GLTileUploader()
@@ -87,8 +87,8 @@ def test_a_tiles_static_meshes_are_prepared_on_the_upload_thread(mounted, contex
 
 def test_a_tiles_textures_are_left_to_the_render_thread(context):
     """Textures stored and mipmapped through the shared context stall the render thread's draws for a second or more"""
-    node = _image_texture(1)
-    shape = basenodes.Shape(geometry=_quad(), appearance=Appearance(material=PhysicalMaterial(baseTexture=node)))
+    node = image_texture(1)
+    shape = basenodes.Shape(geometry=quad(), appearance=Appearance(material=PhysicalMaterial(baseTexture=node)))
     shape.geometry.static = True
     scene = types.SimpleNamespace(group=basenodes.Group(children=[shape]))
     uploader = GLTileUploader()
@@ -105,9 +105,9 @@ def test_a_tile_whose_drawable_holds_no_scene_has_nothing_to_prepare(context):
 
 
 def test_the_texture_nodes_of_a_tile_are_each_found_once():
-    node = _image_texture(2)
+    node = image_texture(2)
     look = Appearance(material=PhysicalMaterial(baseTexture=node))
-    shapes = [basenodes.Shape(geometry=_quad(), appearance=look), basenodes.Shape(geometry=_quad(), appearance=look)]
+    shapes = [basenodes.Shape(geometry=quad(), appearance=look), basenodes.Shape(geometry=quad(), appearance=look)]
     scene = types.SimpleNamespace(group=basenodes.Group(children=shapes))
     assert list(gltf_uploader._texture_nodes(scene)) == [node]
 

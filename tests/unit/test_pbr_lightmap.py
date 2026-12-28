@@ -92,7 +92,7 @@ class TestShaderSource:
 
 @pytest.fixture(scope="module")
 def lightmap_image(tmp_path_factory):
-    from tests.unit import test_pbr_rendering as rendering
+    from tests.helpers import pbr_rendering as rendering
     import numpy as np
     from PIL import Image as image_mod
     out = str(tmp_path_factory.mktemp("lm") / "lightmap.png")

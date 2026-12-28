@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from OpenGLContext.passes.webgpuambientocclusion import WebGPUAmbientOcclusion
-from tests.unit.test_ambient_occlusion import GRAZING, PROJECTION, ROTATION, SIZE, floor_rows, scene_buffers
+from tests.helpers.ambient_occlusion import GRAZING, PROJECTION, ROTATION, SIZE, floor_rows, scene_buffers
 from tests.unit.webgpu_screen_space import colour_texture, depth_texture, gbuffer_textures, read
 
 
@@ -116,4 +116,3 @@ def test_specular_light_is_occluded_where_the_lobe_faces_the_wall(device):
     _search, corrected, world, _hit = run(device, roughness=0.8, specular=1.0)
     near, far = floor_rows(world, 0.1), floor_rows(world, 1.2)
     assert corrected[near, SIZE // 2, 0] < corrected[far, SIZE // 2, 0] - 0.1
-

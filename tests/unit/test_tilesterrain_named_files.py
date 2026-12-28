@@ -25,7 +25,7 @@ from OpenGLContext.loaders.tiles3d.sample import build_sample_tileset
 from OpenGLContext.scenegraph.terrain import control_map, HeightField, LayerRule
 
 sys.path.insert(0, os.path.dirname(__file__))
-from test_clump_glb import _glb_bytes, _ribbon
+from tests.helpers.clump_glb import glb_bytes, ribbon
 from PIL import Image
 
 ZONES = os.path.join(os.path.dirname(__file__), '..', '..', 'docs', 'extensions',
@@ -113,7 +113,7 @@ def _landscape(world, extras):
 
 def _plants(world):
     """A clump and a card in ``world``; the cover record naming them."""
-    (world / 'grass.glb').write_bytes(_glb_bytes(*_ribbon()))
+    (world / 'grass.glb').write_bytes(glb_bytes(*ribbon()))
     Image.new('RGBA', (4, 4), (40, 120, 40, 255)).save(str(world / 'blade.png'))
     np.savez(str(world / 'trees.npz'),
              positions=np.zeros((1, 3), 'f4'), yaws=np.zeros(1, 'f4'),

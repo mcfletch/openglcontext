@@ -12,7 +12,7 @@ import json
 import numpy as np
 from PIL import Image
 
-from tests.unit.viewcapture import view_frame
+from tests.helpers.gltf_environment_sky_render import capture
 
 
 def png_uri(array):
@@ -35,16 +35,6 @@ def document(sky, images=()):
         body['images'] = [{'uri': png_uri(a)} for a in images]
         body['textures'] = [{'source': i} for i in range(len(images))]
     return json.dumps(body).encode('utf-8')
-
-
-def capture(tmp_path, body, name):
-    """The frame the viewer draws for the document, as floats from 0 to 1."""
-    source = tmp_path / (name + '.gltf')
-    source.write_bytes(body)
-    return view_frame([source, '--no-physics', '--no-shadows', '--no-rotate',
-                       '--frames', '6', '--capture-delay', '0.2',
-                       '--size', '160x160'],
-                      str(tmp_path / (name + '.png'))) / 255.0
 
 
 def test_a_plain_sky_fills_the_frame_with_its_colour(tmp_path):

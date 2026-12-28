@@ -21,28 +21,7 @@ from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E40
 from tests.unit import webgpu_layer_scenes as layers  # noqa: E402 after the skip
 from tests.helpers import scenes  # noqa: E402 after the skip
 from OpenGLContext.rendersettings import merged
-
-SIZE = (64, 64)
-#: The columns of the middle row that see the floor in the occluder's shadow, and out of it.
-SHADED, LIT = 9, 55
-
-
-def white():
-    return Appearance(material=PhysicalMaterial(baseColor=(0.8, 0.8, 0.8), metallic=0.0, roughness=0.9))
-
-
-def scene(light):
-    return [
-        Viewpoint(position=(0.0, 8.0, 0.0), orientation=(1.0, 0.0, 0.0, -math.pi / 2)),
-        NavigationInfo(headlight=False),
-        light,
-        Transform(translation=(0.0, -0.1, 0.0), children=[Shape(geometry=Box(size=(12.0, 0.2, 12.0)), appearance=white())]),
-        Transform(translation=(0.0, 2.0, 0.0), children=[Shape(geometry=Box(size=(2.0, 0.2, 2.0)), appearance=white())]),
-    ]
-
-
-def sun():
-    return DirectionalLight(direction=(-1.0, -1.0, 0.0), intensity=2.0)
+from tests.helpers.vulkan_ray_shadows import LIT, SHADED, SIZE, scene, sun, white  # noqa: E402 after the skip
 
 
 def lamp():
@@ -473,7 +452,7 @@ def test_a_surface_that_discards_shows_what_is_behind_it_when_shadows_are_traced
 @pytest.mark.parametrize('ahead', [True, False], ids=['shadow pass', 'traced by the surface'])
 def test_a_surface_seen_from_behind_traces_from_the_side_it_is_seen_from(ahead, monkeypatch):
     from OpenGLContext.passes.webgpupass import WebGPUPass
-    from tests.unit.test_shadow_back_faces import seen_from_behind
+    from tests.helpers.shadow_back_faces import seen_from_behind
 
     if not ahead:
         monkeypatch.setattr(WebGPUPass, 'prepasses', lambda *given: False)

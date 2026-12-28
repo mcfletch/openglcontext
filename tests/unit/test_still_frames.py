@@ -14,7 +14,7 @@ from OpenGLContext.passes.reflectionplanner import SETTLE_FRAMES
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.testing.scenes import scene_context
 from OpenGLContext.testing.stillframe import check_still_frame
-from tests.unit.test_failing_layers import _mirror_room
+from tests.helpers.failing_layers import _mirror_room
 
 pytestmark = pytest.mark.needs_api('gl')
 
@@ -109,7 +109,7 @@ def _textured():
 
 def _shaded():
     """A box drawn by an X3D shader with a field, a light, a texture and an attribute"""
-    from tests.unit.test_x3d_shaders import GEOMETRIES, GREEN_HEAT, composed, document, load
+    from tests.helpers.x3d_shaders import GEOMETRIES, GREEN_HEAT, composed, document, load
     fragment = """<![CDATA[#version 330 core
 uniform vec3 colour;
 uniform x3d_LightSourceParameters x3d_LightSource[x3d_MaxLights];
@@ -127,12 +127,12 @@ void main() { c = vec4(colour * x3d_LightSource[0].color, 1.0) * texture(x3d_Tex
 
 def _nurbs():
     """X3D NURBS surfaces, a sweep and a curve, through the mesh and line paths"""
-    from tests.unit.test_mirrored_geometry import _x3d_patch, _x3d_sweep, _x3d_trimmed  # noqa: PLC0415 kept with its use
+    from tests.helpers.mirrored_geometry import x3d_patch, x3d_sweep, x3d_trimmed  # noqa: PLC0415 kept with its use
     from OpenGLContext.scenegraph.nurbsx3d import NurbsCurve  # noqa: PLC0415 kept with its use
     curve = NurbsCurve(controlPoint=basenodes.Coordinate(
         point=[(-1, -1, 0), (0, 1, 0), (1, -1, 0)]))
-    geometries = [_x3d_patch(), _x3d_trimmed(),
-                  _x3d_sweep(basenodes.NurbsSweptSurface, 'crossSectionCurve', 'trajectoryCurve'),
+    geometries = [x3d_patch(), x3d_trimmed(),
+                  x3d_sweep(basenodes.NurbsSweptSurface, 'crossSectionCurve', 'trajectoryCurve'),
                   curve]
     return [basenodes.Transform(translation=(2.5 * index - 4, 0, -8), children=[
         basenodes.Shape(geometry=geometry, appearance=_look((1, index / 4, 0)))])

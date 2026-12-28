@@ -12,7 +12,7 @@ from OpenGLContext import renderoptions  # noqa: E402 after the skip
 from OpenGLContext.passes import webgpudebug  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
-from tests.unit import test_vulkan_ray_reflections as reflections  # noqa: E402 after the skip
+from tests.helpers import vulkan_ray_reflections as reflections  # noqa: E402 after the skip
 
 #: An odd half width (39), so that the last column of the compact target has a pixel to trace on one row and none on the next.
 SIZE = (78, 64)

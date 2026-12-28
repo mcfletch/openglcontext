@@ -16,7 +16,7 @@ pytest.importorskip('OpenGL.vk')
 
 from OpenGLContext.backends.vulkan.device import VulkanDevice  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import api_unavailable  # noqa: E402 after the skip
-from tests.unit import test_webgpu_parity as parity  # noqa: E402 after the skip
+from tests.helpers import webgpu_parity as parity  # noqa: E402 after the skip
 from tests.unit import webgpu_layer_scenes as scenes  # noqa: E402 after the skip
 
 #: Scenes by the module they draw with.
@@ -41,7 +41,7 @@ def both_apis_are_available(monkeypatch):
 
 def render(api, name):
     made = scenes.CONTEXTS.get(name)
-    layer = parity._Errors()
+    layer = parity.Errors()
     logging.getLogger('OpenGL.vk.debug').addHandler(layer)
     try:
         image, errors = parity.render(

@@ -5,7 +5,7 @@ import pytest
 
 from OpenGLContext.passes import flateffects, pbrpass, tonemapping
 from OpenGLContext.testing.scenes import draw_scene
-from tests.unit.test_lazy_shadows import _scene
+from tests.helpers.lazy_shadows import scene
 
 
 class TestTheProgramIsCompiledForACurve:
@@ -46,7 +46,7 @@ def _frame(monkeypatch, edit=lambda text: text, **settings):
         text = real(filename, *args, **kwargs)
         return edit(text) if filename == 'pbr.frag' else text
     monkeypatch.setattr(pbrpass, 'load_fragment_source', edited)
-    return draw_scene(_scene('sun and spot'), size=(128, 96), shaderFeatures='all', frames=4, **settings).astype(int)
+    return draw_scene(scene('sun and spot'), size=(128, 96), shaderFeatures='all', frames=4, **settings).astype(int)
 
 
 @pytest.mark.parametrize('operator', [name for name in tonemapping.OPERATORS if name != 'none'])
