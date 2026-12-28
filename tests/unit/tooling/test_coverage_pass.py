@@ -59,6 +59,22 @@ def test_a_function_only_a_child_process_runs_is_covered(example):
     assert (directory / 'html' / 'index.html').is_file() and (directory / 'coverage.xml').is_file()
 
 
+def test_two_runs_are_reported_as_one(example):
+    runs = []
+    for name in ('in_the_parent', 'in_the_child'):
+        runs.append(coverage_pass.new_directory(name, datetime.datetime(2026, 1, 2, 3, 4, 5), example / 'reports'))
+        command = [sys.executable, '-c', 'import measured_example.part as part; part.%s()' % name]
+        assert coverage_pass.measure(runs[-1], command, package='measured_example') == 0
+        coverage_pass.write_reports(runs[-1])
+    assert coverage_pass.main(['--label', 'both', '--reports', str(example / 'reports'), '--combine', *map(str, runs)]) == 0
+    (both,) = (example / 'reports').glob('*-both')
+    files = json.loads((both / 'coverage.json').read_text())['files']
+    (found,) = [each for path, each in files.items() if path.endswith('part.py')]
+    ran = {name for name, each in found['functions'].items() if name and each['summary']['covered_lines']}
+    assert ran == {'in_the_parent', 'in_the_child'}
+    assert all((run / 'coverage.dat').is_file() for run in runs)
+
+
 TESTS = """
 import subprocess, sys
 import measured_example.part as part

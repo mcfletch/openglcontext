@@ -100,9 +100,9 @@ def measure(directory: Path, command: Sequence[str], package: str = PACKAGE, by_
     return child.returncode
 
 
-def _coverage(directory: Path, *arguments: str) -> None:
+def _coverage(directory: Path, action: str, *arguments: str) -> None:
     environment = {name: value for name, value in os.environ.items() if name != 'COVERAGE_PROCESS_START'}
-    subprocess.run([sys.executable, '-m', 'coverage', *arguments, '--rcfile=%s' % (directory / 'coverage.rc',)],
+    subprocess.run([sys.executable, '-m', 'coverage', action, '--rcfile=%s' % (directory / 'coverage.rc',), *arguments],
                    env=environment, check=True, stdout=subprocess.DEVNULL)
 
 
