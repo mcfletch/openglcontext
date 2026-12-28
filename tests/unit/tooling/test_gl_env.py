@@ -167,6 +167,12 @@ class TestWhatAChildIsTold:
         child = gl_env.gl_subprocess_env(parent)
         assert child == parent
 
+    def test_a_measured_run_measures_its_children(self):
+        """coverage.py's start-up hook reads these variables in the child."""
+        parent = {'COVERAGE_PROCESS_START': '/r/coverage.rc', 'COVERAGE_RCFILE': '/r/coverage.rc',
+                  'COVERAGE_TEST': 'tests/unit/test_x.py::test_y'}
+        assert gl_env.gl_subprocess_env(parent) == parent
+
     def test_nothing_else_comes_along(self):
         """An allow-list, so a variable nobody thought about is dropped rather
         than passed on."""

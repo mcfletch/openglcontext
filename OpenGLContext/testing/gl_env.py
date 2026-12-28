@@ -83,6 +83,8 @@ _MACHINE_NAMES = frozenset((
     'DISPLAY', 'WAYLAND_DISPLAY', 'XAUTHORITY',
     'LD_LIBRARY_PATH', 'LD_PRELOAD', 'DYLD_LIBRARY_PATH',
     'PYTHONPATH', 'PYTHONHASHSEED', 'PYTHONUNBUFFERED', 'VIRTUAL_ENV',
+    # Read by coverage.py's start-up hook, so that a measured run measures its children.
+    'COVERAGE_PROCESS_START', 'COVERAGE_RCFILE', 'COVERAGE_TEST',
 ))
 
 #: And the prefixes of the same, which is most of what a graphics driver reads.
