@@ -751,7 +751,7 @@ def cases(axes: Sequence[str], apis: Sequence[str], sizes: Sequence[str], scenes
         chosen.extend((axis, label) for label, _ in AXES[axis])
     for scene in scenes:
         axis, _, label = scene.partition('/')
-        if axis not in AXES or label not in dict(AXES[axis]):
+        if (axis, label) not in scene_names():
             raise ValueError('a scene is AXIS/LABEL, one of %s; not %r' % (', '.join('%s/%s' % pair for pair in scene_names()), scene))
         chosen.append((axis, label))
     return [Case(axis, label, api, size) for size in sizes for api in apis for axis, label in chosen]

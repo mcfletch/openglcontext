@@ -287,3 +287,9 @@ def test_a_measurement_of_the_tiny_scene_reports_its_timings(tmp_path):
         assert row['frame'] > 0.0 and row['cpu'] > 0.0 and row['counts']['shapes'] >= 1
         assert row['linked_programs'] >= 1 and row['compiled_shaders'] >= row['linked_programs'], row
     assert len(list((tmp_path / 'pictures').glob('*.png'))) == 3
+
+
+def test_every_scene_the_list_names_can_be_run_by_that_name(sweep):
+    for axis, label in sweep.scene_names():
+        case, = sweep.cases([], ['gl'], ['64x64'], ['%s/%s' % (axis, label)])
+        assert (case.axis, case.label) == (axis, label)
