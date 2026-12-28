@@ -6,7 +6,7 @@ from OpenGLContext import renderoptions
 from OpenGLContext.context import Context
 from OpenGLContext.contextdefinition import ContextDefinition
 from OpenGLContext.render import api as render_api
-from OpenGLContext.renderapi import contexts
+from OpenGLContext.render import contexts
 from OpenGLContext.windowsystem import WindowSystemUnavailable
 
 

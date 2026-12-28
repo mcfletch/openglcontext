@@ -1,4 +1,4 @@
-// The bounce light of a frame filtered and accumulated: ssgi_resolve.frag in Slang (passes/webgpugi.py), at the rays' size. Each estimate takes
+// The bounce light of a frame filtered and accumulated: ssgi_resolve.frag in Slang (passes/device/screenbounce.py), at the rays' size. Each estimate takes
 // the neighbouring ones weighted by their distance, depth and normal, radiance and coverage together so an estimate that saw nothing
 // pulls the coverage down and not the colour of its neighbours. The result is blended with the frame before, reprojected, within the
 // range of the rays around the pixel.

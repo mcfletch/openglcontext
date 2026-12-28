@@ -1,6 +1,6 @@
 """The window's surface through wgpu, run against real wgpu objects with no window.
 
-:class:`~OpenGLContext.renderapi.webgpu.surface.WgpuSurface` makes a window's swap chain from wgpu's canvas context (``configure``, ``get_current_texture``,
+:class:`~OpenGLContext.backends.webgpu.surface.WgpuSurface` makes a window's swap chain from wgpu's canvas context (``configure``, ``get_current_texture``,
 ``present``, ``set_physical_size``) and :class:`~OpenGLContext.windowsystem.webgpupresent.Presenter` copies a frame into it.  The context of a native window needs a
 display, so these tests give the surface the context of ``rendercanvas``'s offscreen canvas (:class:`OffscreenContext`), which has the same calls over a texture of
 the device and a download of what was presented.  What a display adds is the native surface itself (``wgpu.gpu.get_canvas_context`` with a window's handles) and the
@@ -104,7 +104,7 @@ def gradient(size):
 
 
 def surface_over(device, **named):
-    from OpenGLContext.renderapi.webgpu.surface import WgpuSurface
+    from OpenGLContext.backends.webgpu.surface import WgpuSurface
 
     context = OffscreenContext(**named)
     return WgpuSurface(device, {'platform': 'x11', 'window': 1, 'display': 2}, context=context), context
@@ -172,7 +172,7 @@ class TestTheSurface:
         assert context.last.shape == (6, 8, 4) and (context.last == [255, 0, 0, 255]).all()
 
     def test_a_context_without_the_names_wgpu_gives_the_surface_is_refused_naming_them(self, device):
-        from OpenGLContext.renderapi.webgpu.surface import WgpuSurface
+        from OpenGLContext.backends.webgpu.surface import WgpuSurface
 
         class Bare:
             pass
@@ -290,7 +290,7 @@ class TestPresentingIntoIt:
 
 
 class TestTheFlagForAMode:
-    """The rule wgpu-py applies, as :func:`~OpenGLContext.renderapi.webgpu.surface.vsync_for` mirrors it."""
+    """The rule wgpu-py applies, as :func:`~OpenGLContext.backends.webgpu.surface.vsync_for` mirrors it."""
 
     @staticmethod
     def picked(vsync, supported):
@@ -300,14 +300,14 @@ class TestTheFlagForAMode:
     @pytest.mark.parametrize('supported', [
         ('fifo',), ('fifo', 'mailbox'), ('fifo', 'immediate'), ('fifo', 'mailbox', 'immediate'), ('mailbox', 'immediate'), ('mailbox',)])
     def test_every_supported_mode_wgpu_can_pick_is_picked_by_its_flag(self, supported):
-        from OpenGLContext.renderapi.webgpu.surface import vsync_for
+        from OpenGLContext.backends.webgpu.surface import vsync_for
 
         reachable = {self.picked(True, supported), self.picked(False, supported)}
         for mode in reachable:
             assert self.picked(vsync_for(mode, supported), supported) == mode
 
     def test_a_mode_that_is_not_supported_is_the_flag_for_its_behaviour(self):
-        from OpenGLContext.renderapi.webgpu.surface import vsync_for
+        from OpenGLContext.backends.webgpu.surface import vsync_for
 
         assert vsync_for('immediate', ('fifo',)) is False
         assert vsync_for('mailbox', ('fifo',)) is True

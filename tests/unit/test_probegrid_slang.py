@@ -1,7 +1,7 @@
 """The probe-grid lookup of the lit surface on WebGPU and Vulkan is the NumPy one.
 
 ``shaders/slang/_lit_probegrid.slang`` is drawn for points and normals, one a pixel of a float target, over the buffer
-and block of :class:`~OpenGLContext.passes.webgpuprobegrid.GridBuffers`, and read back against
+and block of :class:`~OpenGLContext.passes.device.probegridbuffers.GridBuffers`, and read back against
 :func:`~OpenGLContext.passes.probegrid.sample_irradiance`.
 """
 
@@ -9,7 +9,8 @@ and block of :class:`~OpenGLContext.passes.webgpuprobegrid.GridBuffers`, and rea
 import numpy as np
 import pytest
 
-from OpenGLContext.passes import probegrid, webgpuprobegrid
+from OpenGLContext.passes import probegrid
+from OpenGLContext.passes.device import probegridbuffers
 from OpenGLContext.passes.probegridstate import frame_grid
 from OpenGLContext.render import slang
 from OpenGLContext.render.device import (
@@ -55,7 +56,7 @@ def lookup(device, directory, buffers, points, normals, probe_light=(0.0, 0.0, 0
     queries[:, 0, :3], queries[:, 1, :3], queries[:, 2, :3], queries[:, 3, :3] = points, normals, probe_light, direct
     program = slang.module_program(device, 'probegrid_probe', vertex='place', fragment='paint',
                                    directory=directory, compiled=directory / 'none')
-    layout = (BindingLayout(0, BindingKind.STORAGE, ShaderStages.FRAGMENT), *webgpuprobegrid.layouts())
+    layout = (BindingLayout(0, BindingKind.STORAGE, ShaderStages.FRAGMENT), *probegridbuffers.layouts())
     pipeline = device.create_pipeline(PipelineDescription(
         program=program, bind_groups=(layout,), color_formats=(TextureFormat.RGBA32_FLOAT,), constants={'MODE': mode}))
     group = device.create_bind_group(pipeline, 0, [
@@ -99,7 +100,7 @@ def expected(node, stored, tiles, points, normals):
 
 
 def ready(device, node):
-    buffers = webgpuprobegrid.GridBuffers(device)
+    buffers = probegridbuffers.GridBuffers(device)
     assert buffers.ensure(node)
     buffers.place(frame_grid(node))
     return buffers
@@ -152,20 +153,20 @@ def test_probes_changed_are_written_alone_and_read(device, probe):
 
 
 def test_without_a_grid_the_block_says_there_is_none(device, probe):
-    buffers = webgpuprobegrid.GridBuffers(device)
+    buffers = probegridbuffers.GridBuffers(device)
     buffers.place(None)
     drawn = lookup(device, probe, buffers, np.zeros((2, 3), 'f4'), np.tile(np.array([0, 1, 0], 'f4'), (2, 1)))
     assert (drawn[:, 3] == 0.0).all()
 
 
 def test_a_node_with_no_data_is_not_uploaded(device):
-    buffers = webgpuprobegrid.GridBuffers(device)
+    buffers = probegridbuffers.GridBuffers(device)
     assert not buffers.ensure(LightProbeGrid(resolution=(2, 2, 2)))
     assert buffers.probes is None
 
 
 def test_the_buffer_is_made_again_for_a_grid_of_other_counts(device):
-    buffers = webgpuprobegrid.GridBuffers(device)
+    buffers = probegridbuffers.GridBuffers(device)
     first, *_ = random_grid()
     assert buffers.ensure(first)
     made = buffers.generation
@@ -176,4 +177,4 @@ def test_the_buffer_is_made_again_for_a_grid_of_other_counts(device):
 
 def test_the_grid_takes_no_sampled_texture_of_a_stage():
     """A device may bind 16 sampled textures to a stage, which the lit surface has without the grid."""
-    assert [each.kind for each in webgpuprobegrid.layouts()] == [BindingKind.UNIFORM, BindingKind.STORAGE]
+    assert [each.kind for each in probegridbuffers.layouts()] == [BindingKind.UNIFORM, BindingKind.STORAGE]

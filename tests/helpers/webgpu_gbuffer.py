@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from OpenGLContext.passes.renderpass import webgpu_pass
+from OpenGLContext.passes.renderpass import device_pass
 
 
 class Frame:
@@ -11,7 +11,7 @@ class Frame:
     def __init__(self, context):
         self.context = context
         self.device = context.windowsystem.liveDevice()
-        self.textures = webgpu_pass(context).screen.gbuffer_textures
+        self.textures = device_pass(context).screen.gbuffer_textures
         assert self.textures is not None
 
     def read(self, name):

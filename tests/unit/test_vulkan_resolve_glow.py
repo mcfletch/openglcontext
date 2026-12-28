@@ -4,8 +4,8 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
-from OpenGLContext.passes import webgputemporal  # noqa: E402 after the skip
-from OpenGLContext.passes.webgputemporal import WebGPUResolve  # noqa: E402 after the skip
+from OpenGLContext.passes.device import temporalresolve  # noqa: E402 after the skip
+from OpenGLContext.passes.device.temporalresolve import HistoryResolve  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
 from tests.helpers import scenes  # noqa: E402 after the skip
@@ -25,7 +25,7 @@ def drawn(monkeypatch, computed, bloom=True):
     if reason:
         pytest.skip(reason)
     wrote = []
-    resolve = WebGPUResolve.resolve
+    resolve = HistoryResolve.resolve
 
     def spy(self, *args, **kwargs):
         shown = resolve(self, *args, **kwargs)
@@ -33,9 +33,9 @@ def drawn(monkeypatch, computed, bloom=True):
         return shown
 
     with monkeypatch.context() as patch:
-        patch.setattr(WebGPUResolve, 'resolve', spy)
+        patch.setattr(HistoryResolve, 'resolve', spy)
         if not computed:
-            patch.setattr(webgputemporal, 'computes', lambda device: False)
+            patch.setattr(temporalresolve, 'computes', lambda device: False)
         with scene_context(scenes.glowing(), size=SIZE, api='vulkan', software=True, ibl='off', bloom=bloom,
                            quality={'temporalAA': 'taau', 'renderScale': 0.5}) as context:
             for _ in range(FRAMES):

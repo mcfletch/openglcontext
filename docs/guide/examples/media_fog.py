@@ -7,7 +7,7 @@ are drawn.  One gives its own light of 1 and reflects none, so what reaches the 
 script draws a few frames, reads the middle of the target (linear light, before the tone curve), and prints both next to the closed form.
 
 ``software=False`` draws on the graphics card; ``--size`` and ``--frames`` set the window and the frames drawn.  A device that cannot run the fog
-passes (``webgpufog.supported``) is reported and nothing is drawn.
+passes (``fogpasses.supported``) is reported and nothing is drawn.
 
 Run it: ``python docs/guide/examples/media_fog.py``.
 """
@@ -20,7 +20,7 @@ from typing import Any, NamedTuple, Optional
 import numpy as np
 
 from OpenGLContext.debug.passlog import PassLog
-from OpenGLContext.passes import webgpudebug, webgpufog
+from OpenGLContext.passes.device import debugtargets, fogpasses
 from OpenGLContext.scenegraph.basenodes import Appearance, Box, NavigationInfo, Shape, Transform, Viewpoint
 from OpenGLContext.scenegraph.fog import Fog
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
@@ -69,20 +69,20 @@ def seen(distance: float = 20.0, extinction: float = 0.05, ambient: float = 0.5,
     nodes = scene(distance, extinction, 0.0 if lit_wall else ambient, lit_wall)
     with scene_context(nodes, size=(size, size), api='vulkan', software=software, ibl='off', toneMapping='none', colorSpace='linear', **merged({'fog': {'enabled': True}}, options)) as context:
         device = context.windowsystem.device
-        reason = webgpufog.unsupported_reason(device)
+        reason = fogpasses.unsupported_reason(device)
         if reason is not None:
             return Seen(0.0, 0.0, [], [], reason)
         for _ in range(frames - 1):
             drawn_image(context)
         log = PassLog.attach(device)
         drawn_image(context)
-        texels = np.asarray(webgpudebug.read(context, 'fog.corrected'), dtype=np.float64)
+        texels = np.asarray(debugtargets.read(context, 'fog.corrected'), dtype=np.float64)
         middle = texels[size * 7 // 16:size * 9 // 16, size * 7 // 16:size * 9 // 16, :3].mean()
         face = distance - WALL_THICKNESS / 2.0
         kept = math.exp(-extinction * face)
         expected = kept if lit_wall else ambient * (1.0 - kept)
         passes = [' '.join(str(part) for part in (record.kind, record.name, record.format) if part) for record in log.last_frame()]
-        return Seen(float(middle), expected, passes, webgpudebug.names(context))
+        return Seen(float(middle), expected, passes, debugtargets.names(context))
 
 
 def main(argv: Any = None) -> None:

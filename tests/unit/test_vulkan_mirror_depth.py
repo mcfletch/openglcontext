@@ -3,7 +3,7 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
-from OpenGLContext.passes.devicepipelines import DevicePipelines  # noqa: E402 after the skip
+from OpenGLContext.passes.device.drawpipelines import DevicePipelines  # noqa: E402 after the skip
 from OpenGLContext.render.framelist import FrameList  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip

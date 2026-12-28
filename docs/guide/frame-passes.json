@@ -19,7 +19,7 @@
  "passes": [
   {
    "kind": "render",
-   "recorder": "webgpupass.encode_prepass",
+   "recorder": "devicepass.encode_prepass",
    "program": "",
    "size": [
     320,
@@ -32,7 +32,7 @@
   },
   {
    "kind": "compute",
-   "recorder": "webgpulightbin.run",
+   "recorder": "lightbinning.run",
    "program": "light_bin:tile_depths",
    "size": null,
    "format": "",
@@ -42,7 +42,7 @@
   },
   {
    "kind": "compute",
-   "recorder": "webgpulightbin.run",
+   "recorder": "lightbinning.run",
    "program": "light_bin:clear_counter",
    "size": null,
    "format": "",
@@ -52,7 +52,7 @@
   },
   {
    "kind": "compute",
-   "recorder": "webgpulightbin.run",
+   "recorder": "lightbinning.run",
    "program": "light_bin:bin_lights",
    "size": null,
    "format": "",
@@ -62,7 +62,7 @@
   },
   {
    "kind": "compute",
-   "recorder": "webgpuscreenpass.run",
+   "recorder": "fullscreenpass.run",
    "program": "rt_shadow_mask:mask_compute",
    "size": [
     320,
@@ -75,7 +75,7 @@
   },
   {
    "kind": "compute",
-   "recorder": "webgpulightselect.run",
+   "recorder": "lightselection.run",
    "program": "light_select:select_lights",
    "size": null,
    "format": "",
@@ -85,7 +85,7 @@
   },
   {
    "kind": "compute",
-   "recorder": "webgpuscreenpass.run",
+   "recorder": "fullscreenpass.run",
    "program": "rt_shadow_sampled:sample_compute",
    "size": [
     160,
@@ -98,7 +98,7 @@
   },
   {
    "kind": "render",
-   "recorder": "webgpuscreenpass.run",
+   "recorder": "fullscreenpass.run",
    "program": "rt_shadow_filter:filter_fragment",
    "size": [
     160,
@@ -111,7 +111,7 @@
   },
   {
    "kind": "render",
-   "recorder": "webgpuscreenpass.run",
+   "recorder": "fullscreenpass.run",
    "program": "rt_shadow_filter:filter_fragment",
    "size": [
     160,
@@ -124,7 +124,7 @@
   },
   {
    "kind": "render",
-   "recorder": "webgpuscreenpass.run",
+   "recorder": "fullscreenpass.run",
    "program": "rt_shadow_filter:filter_fragment",
    "size": [
     160,
@@ -137,7 +137,7 @@
   },
   {
    "kind": "render",
-   "recorder": "webgpuscreenpass.run",
+   "recorder": "fullscreenpass.run",
    "program": "rt_shadow_filter:filter_fragment",
    "size": [
     160,
@@ -150,7 +150,7 @@
   },
   {
    "kind": "render",
-   "recorder": "webgpupass.draw_frame",
+   "recorder": "devicepass.draw_frame",
    "program": "pbr_lit:panorama_fragment",
    "size": [
     320,
@@ -163,7 +163,7 @@
   },
   {
    "kind": "render",
-   "recorder": "webgpupass.encode_lit_gbuffer",
+   "recorder": "devicepass.encode_lit_gbuffer",
    "program": "",
    "size": [
     320,
@@ -176,7 +176,7 @@
   },
   {
    "kind": "render",
-   "recorder": "webgpupass.draw_frame",
+   "recorder": "devicepass.draw_frame",
    "program": "",
    "size": [
     320,
@@ -189,7 +189,7 @@
   },
   {
    "kind": "render",
-   "recorder": "webgpuoit.compose",
+   "recorder": "oittargets.compose",
    "program": "oit:compose_fragment",
    "size": [
     320,
@@ -202,7 +202,7 @@
   },
   {
    "kind": "render",
-   "recorder": "webgpupass.draw_frame",
+   "recorder": "devicepass.draw_frame",
    "program": "rain:rain_fragment",
    "size": [
     320,
@@ -215,7 +215,7 @@
   },
   {
    "kind": "render",
-   "recorder": "webgpupass.draw_frame",
+   "recorder": "devicepass.draw_frame",
    "program": "",
    "size": [
     320,
@@ -228,7 +228,7 @@
   },
   {
    "kind": "render",
-   "recorder": "webgpuoit.compose",
+   "recorder": "oittargets.compose",
    "program": "oit:compose_fragment",
    "size": [
     320,
@@ -241,7 +241,7 @@
   },
   {
    "kind": "render",
-   "recorder": "webgpureflections._record",
+   "recorder": "screenreflections._record",
    "program": "hiz:hiz_base",
    "size": [
     160,
@@ -254,7 +254,7 @@
   },
   {
    "kind": "compute",
-   "recorder": "webgpuscreenpass.run",
+   "recorder": "fullscreenpass.run",
    "program": "rt_reflect:trace_compute",
    "size": [
     160,
@@ -267,7 +267,7 @@
   },
   {
    "kind": "render",
-   "recorder": "webgpuscreenpass.run",
+   "recorder": "fullscreenpass.run",
    "program": "rt_gi_guide:guides_fragment",
    "size": [
     160,
@@ -280,7 +280,7 @@
   },
   {
    "kind": "render",
-   "recorder": "webgpuscreenpass.run",
+   "recorder": "fullscreenpass.run",
    "program": "ssr_resolve:resolve_fragment",
    "size": [
     160,
@@ -293,7 +293,7 @@
   },
   {
    "kind": "render",
-   "recorder": "webgpuscreenpass.run",
+   "recorder": "fullscreenpass.run",
    "program": "ssr_apply:apply_fragment",
    "size": [
     320,
@@ -306,7 +306,7 @@
   },
   {
    "kind": "compute",
-   "recorder": "webgpuscreenpass.run",
+   "recorder": "fullscreenpass.run",
    "program": "rt_gi_links:links_compute",
    "size": [
     192,
@@ -319,7 +319,7 @@
   },
   {
    "kind": "compute",
-   "recorder": "webgpuscreenpass.run",
+   "recorder": "fullscreenpass.run",
    "program": "rt_gi:lights_compute",
    "size": [
     32,
@@ -332,7 +332,7 @@
   },
   {
    "kind": "compute",
-   "recorder": "webgpuscreenpass.run",
+   "recorder": "fullscreenpass.run",
    "program": "rt_gi:cache_compute",
    "size": [
     192,
@@ -345,7 +345,7 @@
   },
   {
    "kind": "compute",
-   "recorder": "webgpuscreenpass.run",
+   "recorder": "fullscreenpass.run",
    "program": "rt_gi:compact_trace_compute",
    "size": [
     80,
@@ -358,7 +358,7 @@
   },
   {
    "kind": "compute",
-   "recorder": "webgpuscreenpass.run",
+   "recorder": "fullscreenpass.run",
    "program": "rt_gi:expand_compute",
    "size": [
     160,
@@ -371,7 +371,7 @@
   },
   {
    "kind": "render",
-   "recorder": "webgpuscreenpass.run",
+   "recorder": "fullscreenpass.run",
    "program": "rt_gi_resolve:resolve_fragment",
    "size": [
     160,
@@ -384,7 +384,7 @@
   },
   {
    "kind": "render",
-   "recorder": "webgpuscreenpass.run",
+   "recorder": "fullscreenpass.run",
    "program": "rt_gi_resolve:resolve_fragment",
    "size": [
     160,
@@ -397,7 +397,7 @@
   },
   {
    "kind": "render",
-   "recorder": "webgpuscreenpass.run",
+   "recorder": "fullscreenpass.run",
    "program": "ssgi_apply:apply_fragment",
    "size": [
     320,
@@ -410,7 +410,7 @@
   },
   {
    "kind": "compute",
-   "recorder": "webgpuscreenpass.run",
+   "recorder": "fullscreenpass.run",
    "program": "rtao:trace_compute",
    "size": [
     160,
@@ -423,7 +423,7 @@
   },
   {
    "kind": "render",
-   "recorder": "webgpuscreenpass.run",
+   "recorder": "fullscreenpass.run",
    "program": "ao_resolve:resolve_fragment",
    "size": [
     160,
@@ -436,7 +436,7 @@
   },
   {
    "kind": "render",
-   "recorder": "webgpuscreenpass.run",
+   "recorder": "fullscreenpass.run",
    "program": "ao_apply:apply_fragment",
    "size": [
     320,
@@ -449,7 +449,7 @@
   },
   {
    "kind": "compute",
-   "recorder": "webgpufog.apply",
+   "recorder": "fogpasses.apply",
    "program": "fog_inject:inject_cells",
    "size": null,
    "format": "",
@@ -459,7 +459,7 @@
   },
   {
    "kind": "compute",
-   "recorder": "webgpufog.apply",
+   "recorder": "fogpasses.apply",
    "program": "fog_integrate:integrate_columns",
    "size": null,
    "format": "",
@@ -469,7 +469,7 @@
   },
   {
    "kind": "render",
-   "recorder": "webgpuscreenpass.run",
+   "recorder": "fullscreenpass.run",
    "program": "fog_apply:apply_fragment",
    "size": [
     320,
@@ -482,7 +482,7 @@
   },
   {
    "kind": "render",
-   "recorder": "devicemotion.encode_motion",
+   "recorder": "motionstage.encode_motion",
    "program": "",
    "size": [
     320,
@@ -495,7 +495,7 @@
   },
   {
    "kind": "render",
-   "recorder": "webgputemporal.resolve",
+   "recorder": "temporalresolve.resolve",
    "program": "taa_resolve:resolve_fragment",
    "size": [
     640,
@@ -508,7 +508,7 @@
   },
   {
    "kind": "render",
-   "recorder": "webgpupass.draw",
+   "recorder": "devicepass.draw",
    "program": "bloom:bright_fragment",
    "size": [
     320,
@@ -521,7 +521,7 @@
   },
   {
    "kind": "render",
-   "recorder": "webgpupass.draw",
+   "recorder": "devicepass.draw",
    "program": "bloom:blur_fragment",
    "size": [
     320,
@@ -534,7 +534,7 @@
   },
   {
    "kind": "render",
-   "recorder": "webgpupass.draw",
+   "recorder": "devicepass.draw",
    "program": "bloom:blur_fragment",
    "size": [
     320,
@@ -547,7 +547,7 @@
   },
   {
    "kind": "render",
-   "recorder": "webgpupass.draw",
+   "recorder": "devicepass.draw",
    "program": "bloom:composite_fragment",
    "size": [
     640,

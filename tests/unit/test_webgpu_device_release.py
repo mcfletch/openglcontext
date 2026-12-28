@@ -30,12 +30,12 @@ def _device():
     reason = webgpu_unavailable('software')
     if reason:
         pytest.skip(reason)
-    from OpenGLContext.renderapi.webgpu.device import WebGPUDevice  # noqa: PLC0415 wgpu is optional
+    from OpenGLContext.backends.webgpu.device import WebGPUDevice  # noqa: PLC0415 wgpu is optional
     return WebGPUDevice.create('software')
 
 
 def test_a_closed_device_holds_no_driver_device(collector_off):
-    from OpenGLContext.renderapi.webgpu.device import held_devices  # noqa: PLC0415 wgpu is optional
+    from OpenGLContext.backends.webgpu.device import held_devices  # noqa: PLC0415 wgpu is optional
     before = held_devices()
     device = _device()
     device.create_buffer(BufferUsage.VERTEX, data=np.zeros(4, np.float32))
@@ -52,7 +52,7 @@ def test_a_released_window_system_holds_no_driver_device(collector_off):
     if reason:
         pytest.skip(reason)
     from OpenGLContext.contextdefinition import ContextDefinition  # noqa: PLC0415 wgpu is optional
-    from OpenGLContext.renderapi.webgpu.device import held_devices  # noqa: PLC0415 wgpu is optional
+    from OpenGLContext.backends.webgpu.device import held_devices  # noqa: PLC0415 wgpu is optional
     from OpenGLContext.windowsystem.webgpu import WebGPUWindowSystem  # noqa: PLC0415 wgpu is optional
     before = held_devices()
     system = WebGPUWindowSystem(None)
@@ -100,10 +100,10 @@ def test_what_a_device_keeps_is_made_once_and_let_go_as_it_closes():
 
 def test_a_device_whose_pyramids_were_made_is_collected_once_closed():
     """The pyramids hold the device; held for it by a table keyed on the device, they would keep it, and its driver memory, for good."""
-    from OpenGLContext.passes import webgpureflections  # noqa: PLC0415 wgpu is optional
+    from OpenGLContext.passes.device import screenreflections  # noqa: PLC0415 wgpu is optional
     device = _device()
-    webgpureflections.hiz_of(device)
-    assert webgpureflections.has_pair(device)
+    screenreflections.hiz_of(device)
+    assert screenreflections.has_pair(device)
     device.close()
     gone = weakref.ref(device)
     del device

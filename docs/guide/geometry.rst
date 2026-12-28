@@ -9,7 +9,7 @@ The scene reaches the screen in four steps. The pass turns the scenegraph into a
 shades each visible pixel once while it writes the G-buffer, and records the motion of the shapes that moved. The
 :ref:`glossary <guide-glossary>` defines static store, mesh plan and cell.
 
-The sections follow the order of a frame in ``WebGPUPass.draw_frame``:
+The sections follow the order of a frame in ``DevicePass.draw_frame``:
 
 1. :ref:`From scene to draws <guide-geometry-draws>`: ``prepare`` walks the scene and makes the list of draws.
 2. :ref:`The depth prepass <guide-geometry-prepass>`: ``encode_prepass`` writes the depth of the opaque surfaces.
@@ -44,9 +44,9 @@ frame, make the work of many shapes with array operations, and make fewer, large
 How the engine does it
 ~~~~~~~~~~~~~~~~~~~~~~
 
-``WebGPUPass.prepare`` (``OpenGLContext/passes/webgpupass.py``) makes the plan of a frame, a ``Planned``. It does five things in order.
+``DevicePass.prepare`` (``OpenGLContext/passes/device/devicepass.py``) makes the plan of a frame, a ``Planned``. It does five things in order.
 
-1. It walks the scene (``webgpuscene.SceneWalk.walked``) and gets a ``Walked``: the shapes, lights, backgrounds, fogs and LOD nodes, each
+1. It walks the scene (``framescene.SceneWalk.walked``) and gets a ``Walked``: the shapes, lights, backgrounds, fogs and LOD nodes, each
    with its path. The walk is kept while the scene's structure does not change.
 2. It chooses the level of each LOD node for the frame's cameras (``level_walk``) and walks again where a choice changed.
 3. For each part of the frame, ``_prepare_part`` calls ``shape_draws``, which turns every shape into a ``Draw`` or into an entry of the
@@ -98,15 +98,15 @@ column in NumPy arrays: its place in the world, the material half of its object 
 and its bounding sphere. The shape then costs no Python object per frame. ``StaticStore.runs`` makes the matrices, instance records and
 indirect records of a whole view from the columns.
 
-The meshes live in pages (``webgpumeshpool.py``). A page is one vertex buffer, one buffer of second vertex data (tangents and a second
+The meshes live in pages (``meshpools.py``). A page is one vertex buffer, one buffer of second vertex data (tangents and a second
 coordinate set) and one index buffer that many meshes share.
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpumeshpool.py
+.. literalinclude:: ../../OpenGLContext/passes/device/meshpools.py
    :language: python
    :start-at: VERTEX_PAGE, INDEX_PAGE
    :end-at: VERTEX_PAGE, INDEX_PAGE
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpumeshpool.py, the size of a page
+   :caption: OpenGLContext/passes/device/meshpools.py, the size of a page
 
 A page holds 262,144 vertices of 12 floats (12 MiB), the same vertices of 44 bytes of extras (11 MiB) and 786,432 indices (3 MiB). A mesh
 too large for a page draws from buffers of its own. Meshes on one page that bind the same maps are drawn by one call,
@@ -114,11 +114,11 @@ too large for a page draws from buffers of its own. Meshes on one page that bind
 
 A shape may be held where ``storable`` is true:
 
-.. literalinclude:: ../../OpenGLContext/passes/devicestored.py
+.. literalinclude:: ../../OpenGLContext/passes/device/storedstage.py
    :language: python
    :pyobject: DeviceStored.storable
    :lineno-match:
-   :caption: OpenGLContext/passes/devicestored.py, DeviceStored.storable
+   :caption: OpenGLContext/passes/device/storedstage.py, DeviceStored.storable
 
 A shape that blends, is glass or scatters light, mirrors, is skinned, waves, is a billboard card, or stands for placements (an
 ``InstancedShape``) is drawn by the per-shape path. ``DeviceStored.stores`` also turns the store off for a view that has a picking
@@ -127,11 +127,11 @@ event, a wireframe or point shading, a light scope, a state of its own, or ``ins
 The key that groups the store's shapes into runs is the page, the maps, the mapping, the extras, the culling, the winding and whether the
 material is masked. ``StaticStore.runs_numpy`` makes a view's runs:
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpustore.py
+.. literalinclude:: ../../OpenGLContext/passes/device/staticstore.py
    :language: python
    :pyobject: StaticStore.runs_numpy
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpustore.py, StaticStore.runs_numpy
+   :caption: OpenGLContext/passes/device/staticstore.py, StaticStore.runs_numpy
 
 The function does four jobs over arrays. It culls by bounding sphere against the frustum (the next subsection). It sorts the survivors by
 distance along the view axis, nearest first, so that a pass without a prepass lets the depth test reject what stands behind. It makes
@@ -141,7 +141,7 @@ arrays with the interpreter lock released, and ``OPENGLCONTEXT_NATIVE=off`` sele
 holds the two to the same answer.
 
 A held shape that moves is written into its column, and the store keeps it apart from the shapes that stand still for
-``webgpustore.REST_FRAMES`` (120) frames after its last move. :ref:`vulkan-static-store` describes the rules and the route from a
+``staticstore.REST_FRAMES`` (120) frames after its last move. :ref:`vulkan-static-store` describes the rules and the route from a
 ``Transform`` field to the column.
 
 Instancing and collapse
@@ -155,15 +155,15 @@ step off. The instance records of a frame are limited to the device's storage bi
 
 What is left after grouping goes through ``pooled_runs``: draws of pooled meshes on one page with the same maps are made one multi-draw:
 
-.. literalinclude:: ../../OpenGLContext/passes/deviceshapes.py
+.. literalinclude:: ../../OpenGLContext/passes/device/shapestage.py
    :language: python
    :pyobject: DeviceShapes.pooled_draw
    :lineno-match:
-   :caption: OpenGLContext/passes/deviceshapes.py, DeviceShapes.pooled_draw
+   :caption: OpenGLContext/passes/device/shapestage.py, DeviceShapes.pooled_draw
 
 Sixty-four boxes of one size and one material, drawn on a software device, make one draw with instancing and sixty-four without
 (``python docs/guide/examples/geometry_gbuffer.py --counts``, lavapipe, 2026-12-08; ``tests/unit/test_guide_geometry.py`` holds the numbers).
-The grouping is by content: ``webgpuscene.content_key`` names a geometry by ``instanceContentKey()`` where it answers one and by a digest
+The grouping is by content: ``framescene.content_key`` names a geometry by ``instanceContentKey()`` where it answers one and by a digest
 of its arrays otherwise, so shapes with equal arrays share one mesh.
 
 Mesh plans and the native recorder
@@ -173,15 +173,15 @@ Recording a draw means setting a pipeline, binding a group, binding vertex and i
 has not changed, the first four are the same every frame. The pass makes them once as a ``MeshPlan`` (a ``RunPlan`` for a run of the
 store) and keeps it with the bind groups:
 
-.. literalinclude:: ../../OpenGLContext/passes/devicepipelines.py
+.. literalinclude:: ../../OpenGLContext/passes/device/drawpipelines.py
    :language: python
    :pyobject: DevicePipelines.run_plan
    :lineno-match:
-   :caption: OpenGLContext/passes/devicepipelines.py, DevicePipelines.run_plan
+   :caption: OpenGLContext/passes/device/drawpipelines.py, DevicePipelines.run_plan
 
-The key of a plan includes the state of the pass (``PassState``, ``passes/webgpupassstate.py``): whether the pass is the prepass, the lit pass with the G-buffer, the motion
+The key of a plan includes the state of the pass (``PassState``, ``passes/device/passstates.py``): whether the pass is the prepass, the lit pass with the G-buffer, the motion
 pass or a mirror's sight, among others. A draw has one plan for each kind of pass that draws it, and the pipeline of that pass is built
-once. ``DevicePipelines.encode`` (``passes/devicepipelines.py``) then adds one record of offsets and draw arguments for each draw to a list and calls
+once. ``DevicePipelines.encode`` (``passes/device/drawpipelines.py``) then adds one record of offsets and draw arguments for each draw to a list and calls
 ``encoder.draw_meshes`` or ``encoder.draw_runs`` once (or ``draw_mesh_rows`` and ``draw_run_rows``, which take the records as rows of integers). A device with the native recorder (``record_mesh_rows`` and ``record_run_rows`` in
 ``native/render_core/src/record.rs``) records the list into the command buffer in one call and skips the binds the draw before made. A
 device without it binds each draw itself, and the picture is the same (``tests/unit/test_vulkan_mesh_plans.py``).
@@ -208,7 +208,7 @@ Measured on the Radeon 8060S, town walk at 3840 by 2160 from 1920 by 1080, all r
      - 36
      - 19.7
 
-The table of textures (``webgpumaptable.py``) makes the maps of stored shapes a row of a storage buffer, so shapes that differ only in
+The table of textures (``maptables.py``) makes the maps of stored shapes a row of a storage buffer, so shapes that differ only in
 their textures are one run. ``OPENGLCONTEXT_MAP_TABLE=0`` binds each material's textures instead.
 
 CPU frustum culling and cells
@@ -217,11 +217,11 @@ CPU frustum culling and cells
 The store culls its shapes on the CPU. ``frustum_planes`` makes the six world-space planes of the view, each moved out by 0.25 units so
 that a pixel of jitter does not drop a shape at the edge:
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpustore.py
+.. literalinclude:: ../../OpenGLContext/passes/device/staticstore.py
    :language: python
    :pyobject: frustum_planes
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpustore.py, frustum_planes
+   :caption: OpenGLContext/passes/device/staticstore.py, frustum_planes
 
 A shape is left out when its bounding sphere is wholly outside one plane: the centre is farther behind the plane than the sphere's radius
 scaled by the largest axis of the world matrix. The test costs one matrix product over all columns. Shapes that are not in the store are
@@ -320,11 +320,11 @@ How the engine does it
 
 ``draw_frame`` calls ``prepasses`` once for the frame:
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpupass.py
+.. literalinclude:: ../../OpenGLContext/passes/device/devicepass.py
    :language: python
-   :pyobject: WebGPUPass.prepasses
+   :pyobject: DevicePass.prepasses
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpupass.py, WebGPUPass.prepasses
+   :caption: OpenGLContext/passes/device/devicepass.py, DevicePass.prepasses
 
 The prepass runs where all four conditions hold:
 
@@ -334,17 +334,17 @@ The prepass runs where all four conditions hold:
 - the frame has one view that is not a part of a layer stack or a split window;
 - at least one opaque lit mesh is in ``gbuffer_draws``;
 - the device can render to the six G-buffer formats, has seven colour attachments and reads depth texel by texel
-  (``webgpugbuffer.lit_unsupported_reason``).
+  (``gbuffertargets.lit_unsupported_reason``).
 
 With the depth in place the lit pass shades each visible pixel once and writes the G-buffer as it shades. ``encode_prepass`` writes the
 depth and bins the lights against it. In a frame that traces its shadows it then runs the shadow mask (and the sampled shadows' selection
 where lights are sampled) over that depth, once for each visible pixel, before any surface is shaded:
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpupass.py
+.. literalinclude:: ../../OpenGLContext/passes/device/devicepass.py
    :language: python
-   :pyobject: WebGPUPass.encode_prepass
+   :pyobject: DevicePass.encode_prepass
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpupass.py, WebGPUPass.encode_prepass
+   :caption: OpenGLContext/passes/device/devicepass.py, DevicePass.encode_prepass
 
 The first ``begin_pass`` has no colour attachment, so the prepass writes depth alone. Its inputs are the opaque ``mesh`` draws
 of the plan (store runs, instanced groups and single draws, skinned figures included); its output is ``depth``, the frame's depth
@@ -362,13 +362,13 @@ A depth-only pipeline has a vertex stage and no fragment stage where the draw ca
 are not alpha-masked, their fills are filled and no clip plane reaches them. An instanced group discards where any of its shapes does. A draw that
 may discard runs a fragment entry that evaluates the material with the lights skipped, so that it discards where the lit draw discards:
 
-.. literalinclude:: ../../OpenGLContext/passes/devicepipelines.py
+.. literalinclude:: ../../OpenGLContext/passes/device/drawpipelines.py
    :language: python
    :pyobject: describe
    :start-at: if state.depth_only and lit:
    :end-before: elif state.primed and traits.prepassed and lit:
    :lineno-match:
-   :caption: OpenGLContext/passes/devicepipelines.py, describe (the depth-only state)
+   :caption: OpenGLContext/passes/device/drawpipelines.py, describe (the depth-only state)
 
 .. literalinclude:: ../../OpenGLContext/shaders/slang/pbr_lit.slang
    :language: hlsl
@@ -384,11 +384,11 @@ The two passes must agree on which surface shows where two are at the same depth
 pass tests ``LESS_EQUAL``, which keeps the last drawn, so ``_over_prepass`` reverses the order of the prepassed draws, and a multi-draw
 keeps a second list of its indirect records in reverse (``parts_back_at``):
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpupass.py
+.. literalinclude:: ../../OpenGLContext/passes/device/devicepass.py
    :language: python
    :pyobject: _over_prepass
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpupass.py, _over_prepass
+   :caption: OpenGLContext/passes/device/devicepass.py, _over_prepass
 
 The vertex stages of the prepass and the lit pass compute the position from the same expression. ``invariant: position`` in the header of
 ``pbr_lit.slang`` asks the compiler to keep the result identical, so a surface has the same depth in both passes. A pass that
@@ -407,13 +407,13 @@ The engine therefore holds three rules for the lit pass after a prepass. It test
 depth (``depth_read_only=True``); the plan attributes the extra invocations to the pass that wrote depth. It draws the prepassed
 surfaces in a pass of their own, with the draws ahead of the last of them in the pass before and the rest after:
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpupass.py
+.. literalinclude:: ../../OpenGLContext/passes/device/devicepass.py
    :language: python
-   :pyobject: WebGPUPass.draw_frame
+   :pyobject: DevicePass.draw_frame
    :start-at: if lit:
    :end-at: before, after = draws, []
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpupass.py, WebGPUPass.draw_frame (the split around the lit pass)
+   :caption: OpenGLContext/passes/device/devicepass.py, DevicePass.draw_frame (the split around the lit pass)
 
 The pass before it draws the sky and the surfaces that are not prepassed (a layer node, a wireframe), and may write depth. The sky
 is drawn with the depth test always passing and no depth write, so the lit surfaces that follow are drawn over it.
@@ -430,7 +430,7 @@ Source, tests, debugging
    :widths: 20 80
 
    * - Python
-     - ``OpenGLContext/passes/webgpupass.py``: ``prepasses``, ``encode_prepass``, ``_over_prepass``, the depth-only branch of ``pipeline``.
+     - ``OpenGLContext/passes/device/devicepass.py``: ``prepasses``, ``encode_prepass``, ``_over_prepass``, the depth-only branch of ``pipeline``.
    * - Slang
      - ``OpenGLContext/shaders/slang/pbr_lit.slang``: ``fragment_depth_cutout``, ``fragment_instanced_depth_cutout``; a draw that cannot discard draws with the vertex entry only.
    * - Tests
@@ -526,14 +526,14 @@ corrects light needs those terms stored apart from the lit sum, so two of the at
 The layout
 ~~~~~~~~~~
 
-``webgpugbuffer.py`` holds six attachments of 32 bytes a sample in all, the number of bytes a device guarantees for colour attachments:
+``gbuffertargets.py`` holds six attachments of 32 bytes a sample in all, the number of bytes a device guarantees for colour attachments:
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpugbuffer.py
+.. literalinclude:: ../../OpenGLContext/passes/device/gbuffertargets.py
    :language: python
    :start-at: FORMATS = (
    :end-at: BYTES_PER_SAMPLE = 32
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpugbuffer.py, the formats
+   :caption: OpenGLContext/passes/device/gbuffertargets.py, the formats
 
 .. list-table::
    :header-rows: 1
@@ -653,7 +653,7 @@ same arithmetic again for a page and measures the angular error of each storage 
 The engine uses RG16F. RG16_SNORM has a tenth of its mean error in the same 4 bytes, and ``normalcoding.through_snorm16`` models it. The codes are read texel by texel only, with
 ``Load`` and a nearest filter: a linear filter across a fold gives codes that belong to neither normal. A code of (0, 0) decodes to the
 normal facing the eye, which is also what an empty texel holds, so the normal picture needs the surface class to tell them apart
-(``webgpudebug.picture`` reads ``gbuffer.surface`` for that).
+(``debugtargets.picture`` reads ``gbuffer.surface`` for that).
 
 Run it: ``python docs/guide/examples/geometry_octahedral.py``.
 
@@ -692,11 +692,11 @@ coat. The surface class is 5 where the surface is a mirror (``mirror_slot > 0``)
 
 ``encode_lit_gbuffer`` records the pass:
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpupass.py
+.. literalinclude:: ../../OpenGLContext/passes/device/devicepass.py
    :language: python
-   :pyobject: WebGPUPass.encode_lit_gbuffer
+   :pyobject: DevicePass.encode_lit_gbuffer
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpupass.py, WebGPUPass.encode_lit_gbuffer
+   :caption: OpenGLContext/passes/device/devicepass.py, DevicePass.encode_lit_gbuffer
 
 The pass has 7 colour attachments (the frame's colour and the six), the prepass's depth read-only, and six extra clears to zero. The frame's
 colour is not cleared: the sky and the draws ahead of the last prepassed surface are already in it. ``self._lit_gbuffer`` selects the
@@ -712,11 +712,11 @@ A frame without a prepass has a G-buffer where an option needs one: ``occlusion.
 and particles share the colour pass and their pipelines have one colour attachment. ``encode_gbuffer`` draws the opaque lit draws again
 after the colour passes into the attachments alone:
 
-.. literalinclude:: ../../OpenGLContext/passes/devicescreen.py
+.. literalinclude:: ../../OpenGLContext/passes/device/screenstage.py
    :language: python
    :pyobject: DeviceScreen.encode_gbuffer
    :lineno-match:
-   :caption: OpenGLContext/passes/devicescreen.py, DeviceScreen.encode_gbuffer
+   :caption: OpenGLContext/passes/device/screenstage.py, DeviceScreen.encode_gbuffer
 
 The pass reads the depth the colour passes left, held read-only, and tests ``EQUAL``. The entries ``fragment_gbuffer`` run ``shade`` with
 the pipeline constant ``GBUFFER_ONLY`` set, which skips the lights. Several surfaces may have the same depth, so the draws go in reverse
@@ -751,8 +751,8 @@ Source, tests, debugging
    :widths: 20 80
 
    * - Python
-     - ``passes/webgpugbuffer.py`` (formats, entries, depth state, ``GBufferTextures``), ``passes/webgpupass.py`` (``encode_lit_gbuffer``),
-       ``passes/devicescreen.py`` (``encode_gbuffer``, ``gbuffer_for``), ``passes/normalcoding.py`` (the NumPy codes).
+     - ``passes/device/gbuffertargets.py`` (formats, entries, depth state, ``GBufferTextures``), ``passes/device/devicepass.py`` (``encode_lit_gbuffer``),
+       ``passes/device/screenstage.py`` (``encode_gbuffer``, ``gbuffer_for``), ``passes/normalcoding.py`` (the NumPy codes).
    * - Slang
      - ``shaders/slang/pbr_lit.slang`` (the entries), ``_lit_shade.slang`` (the terms), ``_octahedral.slang``, ``_layer_gbuffer.slang``,
        ``_gbuffer_view.slang`` (how later passes read it).
@@ -760,7 +760,7 @@ Source, tests, debugging
      - ``tests/unit/test_webgpu_gbuffer.py``, ``tests/unit/test_layer_gbuffer.py``, ``tests/unit/test_normal_coding.py``,
        ``tests/unit/test_vulkan_lit_depth.py``, ``tests/unit/test_guide_geometry.py``.
    * - Debug
-     - ``webgpudebug.read(context, 'gbuffer.normal')`` and ``webgpudebug.picture``; the pass log shows the lit pass's six extra colours.
+     - ``debugtargets.read(context, 'gbuffer.normal')`` and ``debugtargets.picture``; the pass log shows the lit pass's six extra colours.
    * - Switches
      - ``occlusion.method``, ``reflections.method='screen'``, ``gi.method='screen'``, ``reflections.method='rays'``, ``occlusion.method='rays'``, ``gi.method='rays'``.
 
@@ -786,17 +786,17 @@ How the engine does it
 The motion is a pass of its own, drawn after the colour passes. The G-buffer has no room for it: its six attachments take the 32 bytes a
 device guarantees, and a seventh would pass them (36 bytes at RG16F, 40 at the RGBA16F the motion texture uses).
 
-``ShapeHistory`` (``webgpumotion.py``) keeps each shape's world transform and pose from one resolved frame to the next, by a token that
+``ShapeHistory`` (``motionbuffers.py``) keeps each shape's world transform and pose from one resolved frame to the next, by a token that
 stands for the shape's path, with the camera's model-view and projection of the frame before. ``plan_motion`` asks it which draws
 changed. A shape moved when its transform or its pose changed; a shape first seen has not moved. Everything else is carried by the camera.
 
 The pass draws only the draws that moved, against the depth the colour passes left, held read-only and tested for equality:
 
-.. literalinclude:: ../../OpenGLContext/passes/devicemotion.py
+.. literalinclude:: ../../OpenGLContext/passes/device/motionstage.py
    :language: python
    :pyobject: DeviceMotion.encode_motion
    :lineno-match:
-   :caption: OpenGLContext/passes/devicemotion.py, DeviceMotion.encode_motion
+   :caption: OpenGLContext/passes/device/motionstage.py, DeviceMotion.encode_motion
 
 The kinds of draw it takes:
 
@@ -861,7 +861,7 @@ Source, tests, debugging
    :widths: 20 80
 
    * - Python
-     - ``passes/webgpumotion.py`` (``ShapeHistory``, ``MotionBuffers``, ``MotionTexture``, ``Movers``), ``passes/devicemotion.py``
+     - ``passes/device/motionbuffers.py`` (``ShapeHistory``, ``MotionBuffers``, ``MotionTexture``, ``Movers``), ``passes/device/motionstage.py``
        (``plan_motion``, ``encode_motion``, ``stored_motion_draw``, ``instanced_motion_draw``).
    * - Slang
      - ``shaders/slang/_lit_motion.slang``, ``pbr_lit.slang`` (``fragment_motion``, which shades a draw that may discard so as to discard where the
@@ -870,9 +870,9 @@ Source, tests, debugging
      - ``tests/unit/test_webgpu_motion.py`` (the history, no device), ``tests/unit/test_webgpu_motion_frame.py`` (a moving ball on a device),
        ``tests/unit/test_webgpu_store_moves.py``, ``tests/unit/test_guide_geometry.py``.
    * - Debug
-     - ``webgpudebug.read(context, 'motion')``; the pass log shows ``devicemotion.encode_motion``, which draws plans of its own and so names no program.
+     - ``debugtargets.read(context, 'motion')``; the pass log shows ``motionstage.encode_motion``, which draws plans of its own and so names no program.
    * - Switches
-     - ``quality.temporalAA`` (``taa`` or ``taau``); the device must render to RGBA16F (``webgpumotion.unsupported_reason``).
+     - ``quality.temporalAA`` (``taa`` or ``taau``); the device must render to RGBA16F (``motionbuffers.unsupported_reason``).
 
 .. _guide-geometry-alternatives:
 
@@ -887,7 +887,7 @@ of many lights makes that expensive, and forward+ (Harada, McKee and Yang, 2012)
 of the screen in a compute pass, so a fragment loops over its tile's list. Clustered shading (Olsson, Billeter and Assarsson, 2012) divides
 the view in depth as well, so a tile that holds both a near wall and a far wall does not list the lights of both for each.
 
-The engine's lit pass is forward with tile lists: the screen is cut in 32 by 32 pixel tiles (``webgpulights.TILE``), a compute pass
+The engine's lit pass is forward with tile lists: the screen is cut in 32 by 32 pixel tiles (``lighttiles.TILE``), a compute pass
 (``light_bin.slang``) lists the lights that reach each, and the fragment shader walks the list of its tile. A pixel whose tile lists more
 than ``lights.sampleFrom`` (24) lights shades a selection of them. The lists have no depth division. ``plans/VULKAN-GPU-TIME.md`` estimates that binning by the depth range of each tile as well would shorten the
 lists to about a third, which would help the passes that walk a whole list (the blended surfaces, the water, the rain: 0.5 and 1.0 ms
@@ -910,7 +910,7 @@ A visibility buffer (Burns and Hunt, 2013) stores a triangle and instance identi
 pass fetches the triangle's vertices, interpolates its attributes analytically, and shades the pixel. Bandwidth falls to a few bytes a
 sample, and a pixel is shaded once by construction. The method needs the mesh data readable from the shader and the textures indexable by a computed number. The engine keeps its meshes in
 shared pages and, on a device that indexes textures freely, reads the maps of stored shapes from a table of 2,048 textures
-(``webgpumaptable.py``). It builds no visibility buffer.
+(``maptables.py``). It builds no visibility buffer.
 
 Depth prepass trade-offs
 ~~~~~~~~~~~~~~~~~~~~~~~~
@@ -959,7 +959,7 @@ The engine's GL passes for the same jobs
      - Six attachments, 32 bytes. The lit pass writes them after a prepass, a pass of their own otherwise.
      - ``passes/gbuffer.py``: eight draw buffers, the colour, six terms (attachment 1 is the object id where no G-buffer is written) and the motion. The lit pass writes them as it shades.
    * - Motion
-     - A pass of its own for the shapes that moved (``webgpumotion.py``).
+     - A pass of its own for the shapes that moved (``motionbuffers.py``).
      - Attachment 7 of the G-buffer, RG16F. ``passes/motionhistory.py`` keeps each shape's model-view; ``passes/instancemotion.py`` keeps the
        model-view of each instance in a texel buffer on texture unit 40.
    * - Instancing
@@ -981,9 +981,9 @@ Try it
 3. Run it with ``--counts``. One draw for 64 boxes becomes 64 where ``instancing`` is off. Set ``OPENGLCONTEXT_INSTANCE_MIN=100`` and
    rerun: a group smaller than the minimum stays 64 single draws.
 4. In a context of your own, set ``OPENGLCONTEXT_DEBUG_TARGETS=1`` and ``quality.temporalAA='taau'``, draw a few frames, and read
-   ``webgpudebug.read(context, 'scene-depth')``. Apply :math:`d(z)` from ``geometry_depth.distance_of_depth`` to a pixel and compare with where the
+   ``debugtargets.read(context, 'scene-depth')``. Apply :math:`d(z)` from ``geometry_depth.distance_of_depth`` to a pixel and compare with where the
    shape stands.
-5. Call ``geometry_gbuffer.draw(step=0.0)``. The box stands still, ``Capture.motion`` is None and the pass log has no ``devicemotion.encode_motion``.
+5. Call ``geometry_gbuffer.draw(step=0.0)``. The box stands still, ``Capture.motion`` is None and the pass log has no ``motionstage.encode_motion``.
 6. Run ``python docs/guide/examples/geometry_overdraw.py --count 200`` and compare it with the 40 of the table. The farthest-first case
    rises from 6.90 to 28.77 shaded fragments for each covered pixel (seed 0, 128 by 128), and the prepass stays at 1.00.
 

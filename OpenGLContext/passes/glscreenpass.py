@@ -1,7 +1,7 @@
 """A pass over every texel of a target on OpenGL and OpenGL ES: the building block of the screen-space passes.
 
 A :class:`ScreenPass` is one fragment shader that reads a list of textures and a uniform block and writes the colour
-attachments of a render target. It has the shape of :class:`~OpenGLContext.passes.webgpuscreenpass.ScreenPass`, which draws
+attachments of a render target. It has the shape of :class:`~OpenGLContext.passes.device.fullscreenpass.ScreenPass`, which draws
 the same effects on a device: a program, inputs in a fixed order, a block and a run that draws one triangle over the targets.
 """
 from __future__ import annotations

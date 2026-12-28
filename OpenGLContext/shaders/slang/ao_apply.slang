@@ -1,4 +1,4 @@
-// Ambient occlusion applied to a lit frame, ao_apply.frag in Slang (passes/webgpuambientocclusion.py). The G-buffer pass kept the
+// Ambient occlusion applied to a lit frame, ao_apply.frag in Slang (passes/device/screenocclusion.py). The G-buffer pass kept the
 // image-based diffuse and specular light each surface reflects before any occlusion; this takes the part of each the
 // occlusion hides out of the colour. Diffuse is scaled by the visibility with Jimenez's multi-bounce approximation,
 // specular by the overlap of the visibility cone around the bent normal and the cone of the specular lobe around the

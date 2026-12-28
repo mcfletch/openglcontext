@@ -18,8 +18,8 @@ context with the ``weather`` option on (``api='vulkan'`` and ``api='webgpu'``) i
   :class:`~OpenGLContext.scenegraph.weathersky.WeatherSky` repaints an ``HDRBackground``'s panorama to match.
 
 The node is in the engine's ``OpenGLContext`` component, so X3D documents of every encoding name it.
-The renderer's half is :mod:`OpenGLContext.passes.webgpuweather` and
-:mod:`OpenGLContext.passes.webgpurain`; ``docs/weather.rst`` is the guide.
+The renderer's half is :mod:`OpenGLContext.passes.device.weatherblock` and
+:mod:`OpenGLContext.passes.device.raindrawer`; ``docs/weather.rst`` is the guide.
 """
 from __future__ import annotations
 

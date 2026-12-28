@@ -1,7 +1,7 @@
 """Depth linearisation and depth precision for the projection the device pass draws with.
 
 The pass writes depth as a 32-bit float (Vulkan's ``D32_SFLOAT``) in 0 to 1, 0 at the near plane and 1 at the far plane, from the engine's
-perspective matrix with its depth range turned from -1..1 to 0..1 (``webgpuscene.webgpu_clip``).  A pixel's depth is a hyperbola in its distance,
+perspective matrix with its depth range turned from -1..1 to 0..1 (``framescene.device_clip``).  A pixel's depth is a hyperbola in its distance,
 so most of the 0..1 range is spent near the camera.  ``metres_per_step`` measures what that costs far away, and what a reversed range would give.
 
 Run it: ``python docs/guide/examples/geometry_depth.py``

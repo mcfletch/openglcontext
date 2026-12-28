@@ -87,7 +87,7 @@ static const float4 DETAIL[16] = {
 };
 // SPECTRUM TABLES END
 
-// The state of a wave is four vectors (webgpustate.wave_rows): wave0 is the amplitude, the peak's wavelength, its speed and the steepness of
+// The state of a wave is four vectors (statetable.wave_rows): wave0 is the amplitude, the peak's wavelength, its speed and the steepness of
 // the ripple; wave1 the ripple's scale, the flow in x and z, and the time; wave2 the seed, the spread of the headings, the crest and the wind's
 // heading; wave3 the metres between the mesh's vertices, which the swell is drawn to the limit of (0 draws every wave).
 float wave_heading(float2 flow, float wind) {

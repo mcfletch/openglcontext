@@ -14,9 +14,9 @@ pytest.importorskip('glfw')
 #: Make a device in one window and again in a second, collecting the adapters in between.
 CHILD = """
 import gc
-from OpenGLContext.renderapi.webgpu import glbackend
+from OpenGLContext.backends.webgpu import glbackend
 from OpenGLContext.render.device import DeviceUnavailable
-from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
+from OpenGLContext.backends.webgpu.device import WebGPUDevice
 from OpenGLContext.testing.glcontext import GLUnavailable, hidden_window
 
 try:
@@ -42,7 +42,7 @@ print('survived')
 RELEASING = """
 import gc
 import wgpu
-from OpenGLContext.renderapi.webgpu import glbackend, presentable
+from OpenGLContext.backends.webgpu import glbackend, presentable
 from OpenGLContext.testing.glcontext import GLUnavailable, hidden_window
 
 try:
@@ -88,7 +88,7 @@ KEEPING = """
 import wgpu
 from OpenGL import EGL
 from OpenGL import GL
-from OpenGLContext.renderapi.webgpu import glbackend, presentable
+from OpenGLContext.backends.webgpu import glbackend, presentable
 from OpenGLContext.testing.glcontext import hidden_window
 
 def current():

@@ -10,7 +10,7 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
-from OpenGLContext.passes import webgpurayshadows  # noqa: E402 after the skip
+from OpenGLContext.passes.device import rayshadows  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
 from tests.unit import webgpu_light_scenes as scenes  # noqa: E402 after the skip
 from OpenGLContext.rendersettings import merged
@@ -58,16 +58,16 @@ def test_a_frame_of_filtered_shadows_is_within_a_level_and_a_half_of_the_mean_of
 
 
 def test_without_the_filter_a_frame_is_many_levels_from_the_mean(monkeypatch):
-    monkeypatch.setattr(webgpurayshadows, 'FILTER_STEPS', ())
+    monkeypatch.setattr(rayshadows, 'FILTER_STEPS', ())
     (column, floor), _mean = noise(frames())
     assert column > 6.0 and floor > 10.0, (column, floor)
 
 
 def test_the_filtered_frames_have_the_mean_of_a_ray_for_each_light(monkeypatch):
     """28 bulbs: with a ray each, which is as many as one ray each allows, and with all of them sampled and filtered."""
-    monkeypatch.setattr(webgpurayshadows, 'OWN_RAYS', 32)
+    monkeypatch.setattr(rayshadows, 'OWN_RAYS', 32)
     _noise, exact = noise(frames(28))
-    monkeypatch.setattr(webgpurayshadows, 'OWN_RAYS', 0)
+    monkeypatch.setattr(rayshadows, 'OWN_RAYS', 0)
     _noise, filtered = noise(frames(28))
     for region in regions(filtered.shape):
         assert abs(filtered[region].mean() - exact[region].mean()) < 2.0, (filtered[region].mean(), exact[region].mean())

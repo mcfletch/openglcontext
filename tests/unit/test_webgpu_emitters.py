@@ -4,8 +4,8 @@ import pytest
 
 from OpenGLContext.testing.scaling import check_scaling, python_calls
 
-from OpenGLContext.passes import webgpuemitters as emitters
-from OpenGLContext.passes import webgpulights as lights
+from OpenGLContext.passes.device import emitterlights as emitters
+from OpenGLContext.passes.device import lighttiles as lights
 from tests.unit.requirednative import native_core, use_core
 
 IDENTITY = np.eye(4)[None]

@@ -6,7 +6,7 @@ under temporal anti-aliasing, over a half-size scene and where the device pass h
 import numpy as np
 import pytest
 
-from OpenGLContext.passes.renderpass import webgpu_pass
+from OpenGLContext.passes.renderpass import device_pass
 from OpenGLContext.rendersettings import merged
 from OpenGLContext.scenegraph.basenodes import Appearance, Box, NavigationInfo, Shape, Transform, Viewpoint
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
@@ -59,7 +59,7 @@ def upscaled(api, **definition):
     options = merged({'quality': {'temporalAA': 'taau', 'renderScale': 0.5}}, definition)
     with scene_context(room(), size=(SIZE, SIZE), **on(api), **options) as context:
         sequence = [drawn_image(context).astype(int) for _ in range(12)]
-        held = None if api == 'gl' else webgpu_pass(context).screen.gbuffer_textures
+        held = None if api == 'gl' else device_pass(context).screen.gbuffer_textures
         return sequence[-1], None if held is None else held.size
 
 
@@ -77,11 +77,11 @@ def test_occlusion_under_temporal_upscaling_draws_at_the_windows_size_and_darken
 def test_the_option_stopping_gives_the_targets_back_and_the_frame_is_the_plain_one_again(api):
     with scene_context(room(), size=(SIZE, SIZE), occlusion={'method': 'screen'}, **on(api)) as context:
         drawn_image(context)
-        assert 'ambient_occlusion' in webgpu_pass(context).report().stages
+        assert 'ambient_occlusion' in device_pass(context).report().stages
         context.contextDefinition.occlusion.method = 'off'
         again = drawn_image(context).astype(int)
-        assert 'ambient_occlusion' not in webgpu_pass(context).report().stages
-        assert webgpu_pass(context).screen.gbuffer_textures is None
+        assert 'ambient_occlusion' not in device_pass(context).report().stages
+        assert device_pass(context).screen.gbuffer_textures is None
     assert np.abs(again - frame(api)).max() <= 2
 
 

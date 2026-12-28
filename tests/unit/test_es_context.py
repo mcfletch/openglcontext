@@ -17,7 +17,7 @@ from OpenGLContext import plugins, renderoptions
 from OpenGLContext.context import Context
 from OpenGLContext.contextdefinition import ContextDefinition
 from OpenGLContext.render import api as render_api
-from OpenGLContext.renderapi import contexts
+from OpenGLContext.render import contexts
 from OpenGLContext.render.capabilities import RenderCapabilities
 from OpenGLContext.windowsystem import WindowSystemUnavailable
 from OpenGLContext.windowsystem import egl as eglwindowsystem

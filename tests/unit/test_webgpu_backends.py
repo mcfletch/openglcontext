@@ -170,7 +170,7 @@ def assert_within(name, desktop, picture, tolerance, slack):
 
 def the_adapters():
     """The adapters wgpu lists, as ``(device, adapter type, backend)``, or the reason it lists none."""
-    from OpenGLContext.renderapi.webgpu import glbackend
+    from OpenGLContext.backends.webgpu import glbackend
 
     try:
         import wgpu
@@ -185,8 +185,8 @@ def the_adapters():
 
 def refusal(spec):
     """Why this machine has no device for ``spec``, or ``None``: no such adapter, naming the adapters it does have, or one that makes no device."""
-    from OpenGLContext.renderapi.webgpu import glbackend
-    from OpenGLContext.renderapi.webgpu.device import choose_adapter
+    from OpenGLContext.backends.webgpu import glbackend
+    from OpenGLContext.backends.webgpu.device import choose_adapter
     from OpenGLContext.render.device import DeviceUnavailable
     from OpenGLContext.testing.glcontext import webgpu_unavailable
 

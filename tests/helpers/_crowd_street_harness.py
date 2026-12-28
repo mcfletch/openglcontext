@@ -61,10 +61,10 @@ STAGES = {
     'gl': ('OpenGLContext.passes._flat:FlatPass.renderFrameShadows', 'OpenGLContext.passes._flat:FlatPass.gatherPaths',
            'OpenGLContext.passes._flat:FlatPass.setupViewLighting', 'OpenGLContext.passes._flat:FlatPass.shaderRenderOpaque',
            'OpenGLContext.passes._flat:FlatPass.shaderRenderTransparent'),
-    'vulkan': ('OpenGLContext.passes.webgpupass:WebGPUPass.draw_frame', 'OpenGLContext.passes.webgpupass:WebGPUPass.prepare',
-               'OpenGLContext.passes.deviceshapes:DeviceShapes.shape_draws', 'OpenGLContext.passes.devicenodes:DeviceNodes.node_draws',
-               'OpenGLContext.passes.deviceshadows:DeviceShadows.plan_shadows', 'OpenGLContext.passes.webgpupass:WebGPUPass.encode_lit_gbuffer',
-               'OpenGLContext.passes.devicescreen:DeviceScreen.encode_screen_space'),
+    'vulkan': ('OpenGLContext.passes.device.devicepass:DevicePass.draw_frame', 'OpenGLContext.passes.device.devicepass:DevicePass.prepare',
+               'OpenGLContext.passes.device.shapestage:DeviceShapes.shape_draws', 'OpenGLContext.passes.device.nodestage:DeviceNodes.node_draws',
+               'OpenGLContext.passes.device.shadowstage:DeviceShadows.plan_shadows', 'OpenGLContext.passes.device.devicepass:DevicePass.encode_lit_gbuffer',
+               'OpenGLContext.passes.device.screenstage:DeviceScreen.encode_screen_space'),
 }
 
 
@@ -250,11 +250,11 @@ class GpuClock:
         self.samples: list[float] = []
         self._turn = 0
         if api == 'vulkan':
-            from OpenGLContext.passes import webgpuquality
+            from OpenGLContext.passes.device import qualitypacer
             device = context.windowsystem.device
             self._timer = device.create_timer()
             clock = self
-            started, stopped = webgpuquality.QualityPacer.start, webgpuquality.QualityPacer.stop
+            started, stopped = qualitypacer.QualityPacer.start, qualitypacer.QualityPacer.stop
 
             def start(pacer: Any, frame: Any) -> None:
                 started(pacer, frame)
@@ -269,7 +269,7 @@ class GpuClock:
                     frame.stamp(clock._timer, 1)
                     frame.resolve(clock._timer, None)
 
-            webgpuquality.QualityPacer.start, webgpuquality.QualityPacer.stop = start, stop
+            qualitypacer.QualityPacer.start, qualitypacer.QualityPacer.stop = start, stop
             self._read = 0
         else:
             from OpenGL import GL

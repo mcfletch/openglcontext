@@ -1,4 +1,4 @@
-// The froxel grid of volumetric fog as its three shaders read it (passes/fogvolume.py, passes/webgpufog.py): the block, the cells
+// The froxel grid of volumetric fog as its three shaders read it (passes/fogvolume.py, passes/device/fogpasses.py): the block, the cells
 // and how a depth and a slice map to each other.  A cell is a float4.  A module includes this after declaring its own bindings.
 //
 // A cell is a column of the view, from the left at x = 0 and from the bottom at y = 0, and a slice of its depth.  Slice k covers the

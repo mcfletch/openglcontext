@@ -96,7 +96,7 @@ OpenGLContext/
 │   │   └── compat/   # The fixed-function pipeline; the only caller of its entry points -- docs/renderapi.rst#render-compat
 │   ├── gles/         # OpenGL ES 3; imports OpenGL.GLES3 only
 │   ├── vulkan/       # Vulkan 1.3 through OpenGL.vk -- docs/vulkan.rst
-│   ├── webgpu/       # The WebGPU backend object, render-pass targets and pipelines
+│   ├── webgpu/       # WebGPUDevice over wgpu-py, adapter choice, window surface -- docs/renderapi.rst#webgpu-window
 │   └── windowing/    # The windowing libraries PyOpenGL binds (EGL, GLX, WGL, CGL, GLUT, Tk)
 ├── bin/              # The console commands (see [project.scripts]) and the scenes they draw -- docs/viewer.rst
 ├── character/        # Rigged characters: rig, clips, mixer, crowds -- docs/characters.rst
@@ -112,12 +112,11 @@ OpenGLContext/
 ├── multiview/        # Several views of one scene -- docs/multiview.rst
 ├── nav/              # Navigation mesh generated from a collision mesh -- docs/navmesh.rst
 ├── packaging/        # Shipping an application: /opt environments, .deb -- docs/packaging.rst
-├── passes/           # Rendering passes, GL and device (webgpu*, device*) -- docs/renderpasses.rst, flat.rst, pbr.rst
+├── passes/           # Rendering passes -- docs/renderpasses.rst, flat.rst, pbr.rst
+│   └── device/       # The pass of WebGPU and Vulkan contexts: DevicePass, its stages and its shared values -- docs/guide/index.rst
 ├── __pyinstaller/    # PyInstaller hooks, found by entry point -- docs/packaging.rst
 ├── physics/          # The physics service every context hosts -- docs/physics.rst
 ├── render/           # What the engine calls to draw, with no API import -- docs/renderapi.rst
-├── renderapi/        # What names one graphics API: the `api` values, the wgpu device -- docs/renderapi.rst, plans/RENDERING-BACKENDS.md
-│   └── webgpu/       # WebGPUDevice over wgpu-py, adapter choice, window surface -- docs/renderapi.rst#webgpu-window
 ├── resources/        # Generated Python modules holding icons and shader text
 ├── scenegraph/       # VRML97 and X3D nodes, geometry, materials
 │   ├── terrain/      # Height fields and splat materials -- docs/terrain.rst

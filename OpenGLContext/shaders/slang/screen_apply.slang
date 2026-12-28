@@ -1,4 +1,4 @@
-// Reflections and ambient occlusion applied to a lit frame in one draw (passes/webgpuscreenapply.py).
+// Reflections and ambient occlusion applied to a lit frame in one draw (passes/device/screencorrections.py).
 #include "_screen_apply.slang"
 
 [shader("fragment")]

@@ -1,4 +1,4 @@
-"""The guides the half-size filters and upsamples weigh neighbours by (``passes/webgpurayfilter.py``, ``shaders/slang/rt_gi_guide.slang``).
+"""The guides the half-size filters and upsamples weigh neighbours by (``passes/device/rayfilter.py``, ``shaders/slang/rt_gi_guide.slang``).
 
 The G-buffer is the floor and wall of ``test_ambient_occlusion``, worked out with NumPy, so each guide texel has an answer that follows from the geometry.
 """
@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from OpenGLContext.passes import gbuffer
-from OpenGLContext.passes.webgpurayfilter import guide_of
+from OpenGLContext.passes.device.rayfilter import guide_of
 from tests.helpers.ambient_occlusion import CAMERA_HEIGHT, PROJECTION, ROTATION, SIZE, scene_buffers
 from tests.unit.webgpu_screen_space import depth_texture, gbuffer_textures, read
 

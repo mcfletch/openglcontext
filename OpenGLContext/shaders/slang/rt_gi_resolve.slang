@@ -1,6 +1,6 @@
-// The traced bounce light of a frame filtered and accumulated (passes/webgpuraygi.py), at the rays' size.  A pixel has the light of at most
+// The traced bounce light of a frame filtered and accumulated (passes/device/raybounce.py), at the rays' size.  A pixel has the light of at most
 // one ray, and of none in the frames its checkerboard square is not traced, so each takes a wide neighbourhood, over three draws of this
-// shader.  Each draw takes the 5 x 5 pixels about a pixel, a number of pixels apart (webgpuraygi.STRIDES), of what the draw before left, and
+// shader.  Each draw takes the 5 x 5 pixels about a pixel, a number of pixels apart (raybounce.STRIDES), of what the draw before left, and
 // weighs a neighbour that was traced by its distance, depth and normal, which it reads from rt_gi_guide.slang's texture.  The last draw
 // blends with the frame before, found where the surface was.  The alpha of the result is 0 where the pixel has no light and otherwise the
 // frames its own history holds, which it averages evenly until they weigh less than the view's frames do: a pixel that has been uncovered
@@ -18,7 +18,7 @@
 // The neighbours taken each way from the pixel.
 static const int REACH = 2;
 
-// The most frames a pixel counts, which is the frames a still view averages (webgpurayfilter.SETTLED_FRAME).
+// The most frames a pixel counts, which is the frames a still view averages (rayfilter.SETTLED_FRAME).
 static const float COUNTED = 64.0;
 // The frames from which the last draw takes no neighbours of its own, fading them out as a pixel reaches it.
 static const float YOUNG = 16.0;

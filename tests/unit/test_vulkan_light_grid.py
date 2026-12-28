@@ -1,4 +1,4 @@
-"""The grid of lights a reflection's hit finds its lights in (:mod:`OpenGLContext.passes.webgpulightgrid`).
+"""The grid of lights a reflection's hit finds its lights in (:mod:`OpenGLContext.passes.device.raylightgrid`).
 
 A mirror floor, and above and behind it, out of view, a white wall with dozens of small lamps along it: what the floor shows of the
 wall is lit by the lamps that reach each point of it, chosen among all the frame's.
@@ -12,8 +12,8 @@ from tests.unit.requirednative import native_core, use_core
 pytest.importorskip('OpenGL.vk')
 
 from OpenGLContext.debug.passlog import PassLog  # noqa: E402 after the skip
-from OpenGLContext.passes import webgpulightgrid, webgpulights  # noqa: E402 after the skip
-from OpenGLContext.passes.webgpuscene import LightRecord  # noqa: E402 after the skip
+from OpenGLContext.passes.device import raylightgrid, lighttiles  # noqa: E402 after the skip
+from OpenGLContext.passes.device.framescene import LightRecord  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.basenodes import (  # noqa: E402 after the skip
     Appearance, Box, DirectionalLight, NavigationInfo, PointLight, Shape, SpotLight, Transform, Viewpoint,
 )
@@ -26,7 +26,7 @@ POINT, DIRECTIONAL = 2, 1
 
 
 def rows(*records):
-    return webgpulights.rows_of(list(records))
+    return lighttiles.rows_of(list(records))
 
 
 def lamp(at, reach=2.0, **more):
@@ -34,34 +34,34 @@ def lamp(at, reach=2.0, **more):
 
 
 def test_the_grid_covers_the_lights_that_end():
-    shape = webgpulightgrid.shape_of(rows(*[lamp((x, 0.0, z)) for x in (-30.0, 30.0) for z in (-80.0, -2.0)]))
+    shape = raylightgrid.shape_of(rows(*[lamp((x, 0.0, z)) for x in (-30.0, 30.0) for z in (-80.0, -2.0)]))
     assert shape is not None
-    assert int(np.prod(shape.dims)) <= webgpulightgrid.CELLS and min(shape.dims) >= 1
+    assert int(np.prod(shape.dims)) <= raylightgrid.CELLS and min(shape.dims) >= 1
     assert shape.origin[0] <= -30.0 and shape.origin[0] + shape.dims[0] * shape.cell[0] >= 30.0
     assert shape.origin[2] <= -80.0 and shape.origin[2] + shape.dims[2] * shape.cell[2] >= -2.0
 
 
 def test_the_grid_of_lights_in_one_place_has_one_cell_each_way():
-    shape = webgpulightgrid.shape_of(rows(*[lamp((1.0, 2.0, 3.0))] * 40))
+    shape = raylightgrid.shape_of(rows(*[lamp((1.0, 2.0, 3.0))] * 40))
     assert shape is not None and all(each > 0.0 for each in shape.cell)
 
 
 def test_lights_that_never_end_have_no_grid():
     sun = LightRecord(kind=DIRECTIONAL)
     everywhere = LightRecord(kind=POINT, light_range=0.0, radius=0.0)
-    assert webgpulightgrid.shape_of(rows(sun, everywhere)) is None
+    assert raylightgrid.shape_of(rows(sun, everywhere)) is None
 
 
 def scattered_rows(seed, count):
     """Rows of ``count`` lights about a view: some off, some directional, some that never end and one at no finite place."""
     rng = np.random.default_rng(seed)
-    made = np.zeros((count, webgpulights.ROW_FLOATS), np.float32)
-    made[:, webgpulights.KIND] = rng.integers(0, 4, count)
-    made[:, webgpulights.POSITION] = rng.uniform(-1.0, 1.0, (count, 3)) * rng.uniform(0.0, 200.0, 3)
-    made[:, webgpulights.RANGE] = rng.choice([0.0, 3.0], count)
-    made[:, webgpulights.RADIUS] = rng.choice([0.0, 5.0], count)
+    made = np.zeros((count, lighttiles.ROW_FLOATS), np.float32)
+    made[:, lighttiles.KIND] = rng.integers(0, 4, count)
+    made[:, lighttiles.POSITION] = rng.uniform(-1.0, 1.0, (count, 3)) * rng.uniform(0.0, 200.0, 3)
+    made[:, lighttiles.RANGE] = rng.choice([0.0, 3.0], count)
+    made[:, lighttiles.RADIUS] = rng.choice([0.0, 5.0], count)
     if count > 3:
-        made[3, webgpulights.POSITION] = (np.nan, 0.0, 0.0)
+        made[3, lighttiles.POSITION] = (np.nan, 0.0, 0.0)
     return made
 
 
@@ -70,9 +70,9 @@ def test_the_native_grid_is_the_numpy_grid(monkeypatch, seed, count):
     native = native_core()
     made = scattered_rows(seed, count)
     use_core(monkeypatch, None)
-    expected = webgpulightgrid.shape_of(made)
+    expected = raylightgrid.shape_of(made)
     use_core(monkeypatch, native)
-    found = webgpulightgrid.shape_of(made)
+    found = raylightgrid.shape_of(made)
     if expected is None:
         assert found is None
         return
@@ -92,7 +92,7 @@ def test_the_native_core_makes_the_grid_where_it_is_there(monkeypatch):
             return native.light_grid_shape(*arguments)
 
     use_core(monkeypatch, Native)
-    webgpulightgrid.shape_of(row_of_lamps((10.0, 3.0, 10.0)))
+    raylightgrid.shape_of(row_of_lamps((10.0, 3.0, 10.0)))
     assert asked
 
 
@@ -153,10 +153,10 @@ class RecordingFrame:
 
 @pytest.fixture
 def recorded(monkeypatch):
-    monkeypatch.setattr(webgpulightgrid.slang, 'module_program', lambda *a, **k: object())
-    monkeypatch.setattr(webgpulightgrid, 'ComputePipelineDescription', lambda *a: object())
+    monkeypatch.setattr(raylightgrid.slang, 'module_program', lambda *a, **k: object())
+    monkeypatch.setattr(raylightgrid, 'ComputePipelineDescription', lambda *a: object())
     device = RecordingDevice()
-    return webgpulightgrid.LightGrid(device), device, RecordingFrame()
+    return raylightgrid.LightGrid(device), device, RecordingFrame()
 
 
 def row_of_lamps(spread):
@@ -177,7 +177,7 @@ def test_a_view_that_loses_its_grid_says_so_once(recorded):
     grid.run(frame, lights, row_of_lamps((30.0, 3.0, 8.0)), 0)
     for _ in range(3):
         buffer = grid.run(frame, lights, rows(lamp((0.0, 0.0, 0.0))), 0)
-    assert buffer.writes[-1] == bytes(4 * webgpulightgrid.HEADER_WORDS) and len(buffer.writes) == 2
+    assert buffer.writes[-1] == bytes(4 * raylightgrid.HEADER_WORDS) and len(buffer.writes) == 2
     assert frame.dispatches == 1
 
 
@@ -228,7 +228,7 @@ def drawn(monkeypatch, grid_from):
     if reason:
         pytest.skip(reason)
     monkeypatch.setenv('OPENGLCONTEXT_VULKAN_VALIDATION', '1')
-    monkeypatch.setattr(webgpulightgrid, 'GRID_FROM', grid_from)
+    monkeypatch.setattr(raylightgrid, 'GRID_FROM', grid_from)
     with scene_context(wall_of_lamps(), size=SIZE, api='vulkan', software=True, ibl='off', reflections={'method': 'rays'},
                        maximumLights=128) as context:
         device = context.windowsystem.device

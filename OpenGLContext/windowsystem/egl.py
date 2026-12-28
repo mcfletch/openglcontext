@@ -77,7 +77,7 @@ from OpenGLContext import backends, renderoptions
 from OpenGLContext.render import backend as render_backend
 from OpenGLContext.render import resources
 from OpenGLContext.render.device import APIUnavailable
-from OpenGLContext.renderapi.contexts import es_versions
+from OpenGLContext.render.contexts import es_versions
 from OpenGLContext.windowsystem.base import SharedContext, WindowSystem
 
 log = logging.getLogger(__name__)
@@ -308,7 +308,7 @@ def definitionAttributes(
     implementation makes by default.
 
     For ``api='gles'`` it is the ES version ``version`` names, or the highest
-    :func:`~OpenGLContext.renderapi.contexts.es_versions` gives the definition's
+    :func:`~OpenGLContext.render.contexts.es_versions` gives the definition's
     version where there is none; :func:`definitionAttributeLists` gives all of
     them.
     """

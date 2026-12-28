@@ -5,7 +5,7 @@ import pytest
 pytest.importorskip('OpenGL.vk')
 
 from OpenGLContext.passes import shadowmath, temporalaa  # noqa: E402 after the skip
-from OpenGLContext.passes.webgputemporal import HDR_FORMAT, WebGPUResolve  # noqa: E402 after the skip
+from OpenGLContext.passes.device.temporalresolve import HDR_FORMAT, HistoryResolve  # noqa: E402 after the skip
 from OpenGLContext.render.device import TextureFormat, TextureUsage  # noqa: E402 after the skip
 
 SIZE = 16
@@ -23,7 +23,7 @@ def resolved(device, bad):
     scene = device.create_texture(SIZE, SIZE, HDR_FORMAT, usage)
     depth = device.create_texture(SIZE, SIZE, TextureFormat.DEPTH24, usage)
     plan = temporalaa.TemporalPlan(mode='taa')
-    resolve = WebGPUResolve(device)
+    resolve = HistoryResolve(device)
     matrix = shadowmath.perspective_matrix(1.0, 1.0, 0.1, 50.0).astype('d')
     shown = None
     for _ in range(4):

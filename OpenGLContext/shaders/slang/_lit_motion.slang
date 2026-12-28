@@ -1,4 +1,4 @@
-// The motion pass (webgpumotion.py): how far the surface point moved on the screen since the frame before, in normalised device
+// The motion pass (motionbuffers.py): how far the surface point moved on the screen since the frame before, in normalised device
 // coordinates, with 1 in alpha where a draw wrote it.  The table holds the unjittered projection of this frame and of the frame before,
 // then the model-view each draw of one shape had in the frame before; that draw's place in it is its first instance.  An instanced
 // draw reads the model-view each instance had from `instance_before`, by the instance's place in `instances`.  The vertex entries place

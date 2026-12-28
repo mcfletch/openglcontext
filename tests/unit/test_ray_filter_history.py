@@ -9,8 +9,8 @@ import pytest
 pytest.importorskip('OpenGL.vk')
 
 from OpenGLContext.passes import shadowmath  # noqa: E402 after the skip
-from OpenGLContext.passes.webgpuraygi import STRIDES  # noqa: E402 after the skip
-from OpenGLContext.passes.webgpurayfilter import RayFilter  # noqa: E402 after the skip
+from OpenGLContext.passes.device.raybounce import STRIDES  # noqa: E402 after the skip
+from OpenGLContext.passes.device.rayfilter import RayFilter  # noqa: E402 after the skip
 from OpenGLContext.render.device import TextureFormat, TextureUsage  # noqa: E402 after the skip
 
 HALF = 16

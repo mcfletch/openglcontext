@@ -1,9 +1,9 @@
 // The temporal resolve of taa_resolve.frag in Slang: this frame's jittered scene blended into the history of
-// the frames before it (passes/webgputemporal.py). Colours are blended compressed by their luminance, so a single
+// the frames before it (passes/device/temporalresolve.py). Colours are blended compressed by their luminance, so a single
 // very bright sample does not outweigh the frames before it, and the history is held in linear HDR.
 //
 // Texel rows run from the top and normalised device coordinates from the bottom, so every conversion between
-// the two flips y. The history is moved by the camera, and where the motion pass drew a surface (webgpumotion.py) by that surface's own motion.
+// the two flips y. The history is moved by the camera, and where the motion pass drew a surface (motionbuffers.py) by that surface's own motion.
 //
 // The module that includes this says how the scene is read, since a fragment shader reads its texels from the textures and
 // a compute shader from what its group holds of them (taa_resolve.slang, taa_compute.slang):

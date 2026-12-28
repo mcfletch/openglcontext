@@ -5,7 +5,7 @@ import re
 import numpy as np
 import pytest
 
-from OpenGLContext.passes import webgpuscatter
+from OpenGLContext.passes.device import scattertargets
 from OpenGLContext.render import slang
 from OpenGLContext.scenegraph import texturemapping
 from OpenGLContext.testing.scenes import drawn_image, scene_context
@@ -18,28 +18,28 @@ class TestTheSamples:
         from OpenGLContext.passes.scatter import scatter_samples
 
         samples, least = scatter_samples()
-        block = np.frombuffer(webgpuscatter.samples_block(), np.float32).reshape(56, 4)
-        assert len(webgpuscatter.samples_block()) == webgpuscatter.SAMPLES_BYTES
+        block = np.frombuffer(scattertargets.samples_block(), np.float32).reshape(56, 4)
+        assert len(scattertargets.samples_block()) == scattertargets.SAMPLES_BYTES
         assert block[:55, :3].tolist() == samples.tolist()
         assert block[55, 0] == pytest.approx(least)
 
     def test_the_shader_reads_the_extension_maps_by_the_channel_numbers_of_the_mapping(self):
-        from OpenGLContext.passes import webgpumaterial
+        from OpenGLContext.passes.device import materialextensions
         source = (slang.SLANG_DIR / '_lit_maps.slang').read_text(encoding='utf-8')
         for name in ('RETROREFLECTION', 'MULTISCATTER_COLOR'):
             found = int(re.search(r'static const uint EXT_%s = (\d+)u;' % name, source).group(1))
             channel = {'RETROREFLECTION': 'retroreflection', 'MULTISCATTER_COLOR': 'multiscatterColor'}[name]
-            assert webgpumaterial.EXTENSION_CHANNELS[found] == channel
+            assert materialextensions.EXTENSION_CHANNELS[found] == channel
         first = int(re.search(r'static const uint FIRST_EXTENSION_CHANNEL = (\d+)u;', source).group(1))
-        assert texturemapping.CHANNELS[first] == webgpumaterial.EXTENSION_CHANNELS[0]
+        assert texturemapping.CHANNELS[first] == materialextensions.EXTENSION_CHANNELS[0]
 
 
 def planned_frame(children, **definition):
-    from OpenGLContext.passes.renderpass import webgpu_pass
+    from OpenGLContext.passes.renderpass import device_pass
 
     with scene_context(children, size=(48, 48), api='webgpu', ibl='off', **definition) as context:
         drawn_image(context)
-        pass_ = webgpu_pass(context)
+        pass_ = device_pass(context)
         return context, pass_, pass_.prepare(context)
 
 
@@ -75,11 +75,11 @@ class TestInAFrame:
         assert planned.scatter_draws[0].instances == 12
 
     def test_the_colour_passes_read_the_buffer_and_the_blended_draws_an_empty_one(self):
-        from OpenGLContext.passes.renderpass import webgpu_pass
+        from OpenGLContext.passes.renderpass import device_pass
 
         with scene_context(scenes.sphere_that_scatters(), size=(48, 48), api='webgpu', ibl='off') as context:
             drawn_image(context)
-            pass_ = webgpu_pass(context)
+            pass_ = device_pass(context)
             planned = pass_.prepare(context)
             solid = planned.scatter_draws[0]
             scattered = pass_.scatter_targets(pass_.frame_state.device, 48, 48).color
@@ -109,10 +109,10 @@ class TestInAFrame:
         pixel = basenodes.PixelTexture(image=[1, 1, 3, 0xFF8040])
         with scene_context(scenes.box(), size=(32, 32), api='webgpu', ibl='off') as context:
             drawn_image(context)
-            from OpenGLContext.passes.renderpass import webgpu_pass
-            from OpenGLContext.passes.devicedraw import Static
+            from OpenGLContext.passes.renderpass import device_pass
+            from OpenGLContext.passes.device.framedraws import Static
 
-            pass_ = webgpu_pass(context)
+            pass_ = device_pass(context)
             static = Static(pass_.frame_state.device, 'mesh')
             alone, _array = pass_.statics.extension_maps(pass_.frame_state.device, Material(retroreflection=pixel, multiscatterColor=pixel), static)
             shared, _array = pass_.statics.extension_maps(

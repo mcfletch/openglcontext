@@ -1,14 +1,14 @@
 """The motion of a shape that moves on its own on a WebGPU device: the cases of ``test_motion_frame.py`` (GL).
 
-A white ball on a transform the test moves is drawn under ``quality.temporalAA``. The motion pass (:mod:`OpenGLContext.passes.webgpumotion`) draws
+A white ball on a transform the test moves is drawn under ``quality.temporalAA``. The motion pass (:mod:`OpenGLContext.passes.device.motionbuffers`) draws
 only the draws that moved, and the resolve follows what it wrote.
 """
 import numpy as np
 import pytest
 
-from OpenGLContext.passes.devicemotion import DeviceMotion  # noqa: E402 after the skip
+from OpenGLContext.passes.device.motionstage import DeviceMotion  # noqa: E402 after the skip
 from OpenGLContext.loaders import gltf
-from OpenGLContext.passes.renderpass import webgpu_pass
+from OpenGLContext.passes.renderpass import device_pass
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.scenes import drawn_image, scene_context
@@ -31,7 +31,7 @@ def ball():
 
 def motion_image(context):
     """The motion texture of the last frame, top row first, or None where the frame drew no motion pass."""
-    held = webgpu_pass(context).motion.texture
+    held = device_pass(context).motion.texture
     if held is None:
         return None
     return context.windowsystem.liveDevice().read_texture(held.texture).astype('d')
@@ -60,7 +60,7 @@ def test_the_motion_is_the_projected_shift_of_the_shape():
         mover.translation = (0.4, 0.0, -8.0)
         drawn_image(context)
         moved = motion_image(context)[SIZE // 2, SIZE // 2, 0]
-        projection = webgpu_pass(context)._projection
+        projection = device_pass(context)._projection
     # the camera is 10 m in front of the origin and the sphere's near surface 7 m behind it
     assert moved == pytest.approx(0.4 * projection[0][0] / 17.0, rel=0.1)
 
@@ -85,7 +85,7 @@ def picture(frames, **definition):
 
 
 def test_a_moving_shape_is_resolved_closer_to_the_frame_it_is_when_the_resolve_follows_its_motion(monkeypatch):
-    from OpenGLContext.passes.webgpupass import WebGPUPass  # noqa: PLC0415 kept with its use
+    from OpenGLContext.passes.device.devicepass import DevicePass  # noqa: PLC0415 kept with its use
     plain = picture(12)
     with_motion = picture(12, quality={'temporalAA': 'taa'})
     monkeypatch.setattr(DeviceMotion, 'encode_motion', lambda self, *arguments: None)
@@ -101,7 +101,7 @@ def test_a_camera_and_a_shape_that_both_move_give_the_motion_of_the_two_together
         context.getViewPlatform().setPosition((-0.3, 0.0, 10.0))
         drawn_image(context)
         both = motion_image(context)[SIZE // 2, SIZE // 2, 0]
-        projection = webgpu_pass(context)._projection
+        projection = device_pass(context)._projection
     # the shape moved 0.4 m to the right and the camera 0.3 m to the left, so the point is 0.7 m to the right of where it was in the view
     assert both == pytest.approx(0.7 * projection[0][0] / 17.0, rel=0.1)
 
@@ -166,11 +166,11 @@ def test_the_option_stopping_gives_the_motion_texture_back():
         drawn_image(context)
         mover.translation = (0.4, 0.0, -8.0)
         drawn_image(context)
-        assert 'motion' in webgpu_pass(context).report().stages
+        assert 'motion' in device_pass(context).report().stages
         context.contextDefinition.quality.temporalAA = 'off'
         mover.translation = (0.8, 0.0, -8.0)
         drawn_image(context)
-        assert 'motion' not in webgpu_pass(context).report().stages
+        assert 'motion' not in device_pass(context).report().stages
 
 
 def test_a_skinned_bar_has_motion_where_it_bends_and_none_where_it_is_held():
@@ -195,7 +195,7 @@ def test_a_skinned_bar_has_motion_where_it_bends_and_none_where_it_is_held():
 
 
 def test_a_skinned_figure_whose_pose_changes_on_a_still_transform_is_drawn_in_the_motion_pass_for_that_frame_alone(monkeypatch):
-    from OpenGLContext.passes.webgpupass import WebGPUPass  # noqa: PLC0415 kept with its use
+    from OpenGLContext.passes.device.devicepass import DevicePass  # noqa: PLC0415 kept with its use
 
     planned = []
     plan_motion = DeviceMotion.plan_motion
@@ -249,7 +249,7 @@ def test_a_group_that_stands_still_has_no_motion():
     with scene_context(children, size=(SIZE, SIZE), api='webgpu', quality={'temporalAA': 'taa'}) as context:
         for _frame in range(3):
             drawn_image(context)
-        assert webgpu_pass(context).stats.instances >= len(movers)
+        assert device_pass(context).stats.instances >= len(movers)
         assert motion_image(context) is None
 
 
@@ -259,7 +259,7 @@ def test_a_group_of_moving_spheres_has_the_projected_shift_of_each():
         for step in range(3):
             place(movers, step)
             drawn_image(context)
-        pass_ = webgpu_pass(context)
+        pass_ = device_pass(context)
         assert pass_.stats.instances >= len(movers)
         moved = motion_image(context)
         projection = pass_._projection
@@ -277,7 +277,7 @@ def test_a_group_in_which_one_instance_moved_has_motion_at_that_instance_and_non
             drawn_image(context)
         place(movers, 1, only=3)
         drawn_image(context)
-        pass_ = webgpu_pass(context)
+        pass_ = device_pass(context)
         assert pass_.stats.instances >= len(movers)
         moved = motion_image(context)
         projection = pass_._projection
@@ -309,7 +309,7 @@ def test_the_placements_of_a_node_that_moves_have_the_motion_of_each():
             drawn_image(context)
         mover.translation = (CROWD_STEP, 0.0, 0.0)
         drawn_image(context)
-        pass_ = webgpu_pass(context)
+        pass_ = device_pass(context)
         assert pass_.stats.instances >= len(ROWS)
         moved = motion_image(context)
         projection = pass_._projection
@@ -326,7 +326,7 @@ def test_a_crowd_of_skinned_figures_has_motion_at_the_figure_whose_pose_changed_
     with scene_context(children, size=(SIZE, SIZE), api='webgpu', quality={'temporalAA': 'taa'}) as context:
         for _frame in range(2):
             drawn_image(context)
-        assert webgpu_pass(context).stats.instances >= len(bars)
+        assert device_pass(context).stats.instances >= len(bars)
         bars[2].set_skin_matrices(np.array([np.eye(4), scenes.bend(0.9)]))
         drawn_image(context)
         moved = np.abs(motion_image(context)[..., :2]).sum(axis=2)
@@ -370,7 +370,7 @@ def test_a_crowd_a_compute_pass_poses_has_the_motion_of_the_same_crowd_the_proce
             for _frame in range(5):
                 crowd.update(1 / 60.0, mode=context)
                 drawn_image(context)
-            assert webgpu_pass(context).stats.instances >= 8
+            assert device_pass(context).stats.instances >= 8
             found.append(motion_image(context))
     gpu, processor = found
     assert (gpu[..., 3] > 0.5).sum() > 50
@@ -391,7 +391,7 @@ def test_a_shape_drawn_as_lines_or_points_that_moves_has_the_projected_shift_at_
         mover.translation = (0.4, 0.0, -8.0)
         drawn_image(context)
         moving = motion_image(context)
-        projection = webgpu_pass(context)._projection
+        projection = device_pass(context)._projection
     covered = moving[..., 3] > 0.5
     assert covered.sum() >= 8
     # the camera is 10 m in front of the origin and the sphere's surface 17 to 19 m from it
@@ -449,7 +449,7 @@ def test_a_skinned_figure_drawn_as_lines_or_points_on_a_transform_that_moves_has
 
 
 def test_a_wire_draw_whose_pose_changes_on_a_still_transform_is_drawn_in_the_motion_pass_for_that_frame_alone(monkeypatch):
-    from OpenGLContext.passes.webgpupass import WebGPUPass  # noqa: PLC0415 kept with its use
+    from OpenGLContext.passes.device.devicepass import DevicePass  # noqa: PLC0415 kept with its use
 
     planned = []
     plan_motion = DeviceMotion.plan_motion
@@ -472,7 +472,7 @@ def test_a_wire_draw_whose_pose_changes_on_a_still_transform_is_drawn_in_the_mot
 
 
 def test_a_moving_wireframe_is_resolved_closer_to_the_frame_it_is_when_the_resolve_follows_its_motion(monkeypatch):
-    from OpenGLContext.passes.webgpupass import WebGPUPass  # noqa: PLC0415 kept with its use
+    from OpenGLContext.passes.device.devicepass import DevicePass  # noqa: PLC0415 kept with its use
     plain = picture(12, shading='wireframe')
     with_motion = picture(12, quality={'temporalAA': 'taa'}, shading='wireframe')
     monkeypatch.setattr(DeviceMotion, 'encode_motion', lambda self, *arguments: None)

@@ -3,14 +3,14 @@
 The device pass draws the back faces of the frame's glass into a target of their own before the glass is lit, and a glass
 fragment is drawn with the smaller of its declared thickness and its distance to the back face behind it, as the GL pass
 draws it (``tests/unit/test_transmission_thickness.py``).  Which draws are drawn there and which read it, and the rule a
-fragment follows, are plain functions of :mod:`~OpenGLContext.passes.webgpuglass`; the scenes below draw them.
+fragment follows, are plain functions of :mod:`~OpenGLContext.passes.device.glassdraws`; the scenes below draw them.
 """
 import math
 
 import numpy as np
 import pytest
 
-from OpenGLContext.passes import webgpuglass as glass
+from OpenGLContext.passes.device import glassdraws as glass
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import draw_scene, drawn_image, scene_context
@@ -130,7 +130,7 @@ def _back_faces_made(api, *children, transmission='full'):
     with scene_context(scene, size=(48, 48), api=api, ibl='off', transmission=transmission) as context:
         for _ in range(2):
             drawn_image(context)
-        return context._webgpuPass._back_faces is not None  # noqa: SLF001 the pass's own target, which this test is about
+        return context._devicePass._back_faces is not None  # noqa: SLF001 the pass's own target, which this test is about
 
 
 def test_a_frame_with_no_glass_draws_no_back_faces(api):
@@ -144,15 +144,15 @@ def test_blended_glass_draws_no_back_faces(api):
 
 def test_a_device_that_cannot_render_the_target_keeps_the_declared_thickness(api, monkeypatch):
     """The scatter buffer's format is the back faces'; where the device cannot render to it, the pane is tinted as declared"""
-    from OpenGLContext.passes import webgpupass
+    from OpenGLContext.passes.device import devicepass
 
-    fit = webgpupass.WebGPUPass._fit
+    fit = devicepass.DevicePass._fit
 
     def unfit(self, device):
         fit(self, device)
         self._scatter_fits = False  # noqa: SLF001 the capability the branch reads
 
-    monkeypatch.setattr(webgpupass.WebGPUPass, '_fit', unfit)
+    monkeypatch.setattr(devicepass.DevicePass, '_fit', unfit)
     bare = _centre(api)
     pane = _centre(api, _block(0.02, thickness=5.0, **STRONG_TINT))
     assert pane[0] < 0.2 * bare[0], (bare, pane)

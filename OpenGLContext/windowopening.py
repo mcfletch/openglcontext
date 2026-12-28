@@ -12,7 +12,7 @@ from typing import Any, Optional
 from vrml import field, protofunctions
 
 from OpenGLContext.render.device import APIUnavailable
-from OpenGLContext.renderapi import contexts as renderapi_contexts
+from OpenGLContext.render import contexts as render_contexts
 
 __all__ = ['WindowOpening', 'field_is_set']
 
@@ -50,10 +50,10 @@ class WindowOpening:
         an API that was named, it is the one the API raised.
         """
         definition = self.definition
-        implicit = renderapi_contexts.by_default(definition)
+        implicit = render_contexts.by_default(definition)
         chosen = str(definition.api)
         chain = [chosen] + [str(named) for named in definition.apiFallback]
-        fallback = renderapi_contexts.fallback_for(chosen, self.apis) if implicit else ''
+        fallback = render_contexts.fallback_for(chosen, self.apis) if implicit else ''
         if fallback:
             if fallback not in chain:
                 chain.append(fallback)
@@ -64,9 +64,9 @@ class WindowOpening:
         for index, api in enumerate(chain):
             if index:
                 definition.api = api
-                renderapi_contexts.settle(definition, profile_named=field_is_set(definition, 'profile'))
+                render_contexts.settle(definition, profile_named=field_is_set(definition, 'profile'))
             try:
-                unfit = renderapi_contexts.unfit_by_default(api) if fallback and not index else None
+                unfit = render_contexts.unfit_by_default(api) if fallback and not index else None
                 if unfit is None:
                     ready = self.open_for(definition, parent)
                     definition.api = api
@@ -80,5 +80,5 @@ class WindowOpening:
                 self.discard()
             reasons.append('%s: %s' % (api, unfit))
             if fallback and not index:
-                renderapi_contexts.report_fallback(api, chain[1], unfit)
+                render_contexts.report_fallback(api, chain[1], unfit)
         raise APIUnavailable('None of the graphics APIs asked for is available; %s' % ('; '.join(reasons),)) from failure

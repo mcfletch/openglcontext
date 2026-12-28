@@ -11,7 +11,7 @@ from PIL import Image
 
 pytest.importorskip('OpenGL.vk')
 
-from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
+from OpenGLContext.passes.renderpass import device_pass  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.basenodes import (  # noqa: E402 after the skip
     Appearance, NavigationInfo, Shape, Sphere, Viewpoint,
 )
@@ -39,7 +39,7 @@ def attachments(**material):
                        gi={'method': 'rays'}, shadowing={'method': 'rays'}) as context:
         for _ in range(4):
             drawn_image(context)
-        gbuffer = webgpu_pass(context).screen.gbuffer    # noqa: SLF001 the pass's own G-buffer
+        gbuffer = device_pass(context).screen.gbuffer    # noqa: SLF001 the pass's own G-buffer
         device = context.windowsystem.device
         colour = device.read_texture(gbuffer.diffuse_colour)[32, 32, :3].astype(float) / 255.0
         diffuse = device.read_texture(gbuffer.ambient_diffuse)[32, 32].astype(float)

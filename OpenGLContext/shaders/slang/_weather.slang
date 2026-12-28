@@ -1,4 +1,4 @@
-// What the weather does to a surface (scenegraph/weather.py, passes/webgpuweather.py): the surface wet, and standing water over
+// What the weather does to a surface (scenegraph/weather.py, passes/device/weatherblock.py): the surface wet, and standing water over
 // the parts of it that face up.  A module declares the frame's two weather vectors (`Frame.weather` of _frame.slang) and calls
 // `wet_surface` with them, a point of the surface in the world, its geometric normal and what the material gave.
 //

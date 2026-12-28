@@ -1079,7 +1079,7 @@ class TestMipLevelsMadeOnTheDevice:
 
     def test_the_levels_made_in_a_frame_are_those_a_draw_a_level_makes(self, device):
         """The glass's backdrop both ways, of odd sides on the way down, where a level's texel lies between texels of the level above."""
-        from OpenGLContext.passes.webgpuglass import Backdrop
+        from OpenGLContext.passes.device.glassdraws import Backdrop
         texels = np.random.default_rng(3).random((37, 61, 4)).astype(np.float16)
         texels[..., 3] = 1.0
         scene = device.create_texture(61, 37, TextureFormat.RGBA16_FLOAT, TextureUsage.SAMPLED | TextureUsage.COPY_DST)

@@ -5,9 +5,9 @@ on the way in and the way out. A depth texture is written by drawing, since a de
 """
 import numpy as np
 
-from OpenGLContext.backends.webgpu import pipelines
+from OpenGLContext.backends.common import pipelines
 from OpenGLContext.passes import gbuffer, normalcoding
-from OpenGLContext.passes.webgpugbuffer import GBufferTextures
+from OpenGLContext.passes.device.gbuffertargets import GBufferTextures
 from OpenGLContext.render.device import (
     BindingKind, BindingLayout, CompareFunction, DepthState, ShaderStages, TextureBinding, TextureFormat, TextureUsage,
 )

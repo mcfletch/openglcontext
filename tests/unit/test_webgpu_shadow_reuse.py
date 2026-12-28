@@ -8,7 +8,7 @@ and the picture then equals the one a pass that keeps nothing draws.
 import numpy as np
 import pytest
 
-from OpenGLContext.passes import webgpushadow
+from OpenGLContext.passes.device import shadowlayers
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.helpers import scenes
@@ -28,7 +28,7 @@ class Frames:
 
     def draw(self):
         image = drawn_image(self.context).astype(int)
-        self.pass_ = self.context._webgpuPass
+        self.pass_ = self.context._devicePass
         return image, self.pass_.shadow_passes_drawn
 
     def load(self, limit=20):
@@ -270,7 +270,7 @@ class TestTheKeptMemory:
             frames = Frames(context)
             settle(frames)
             memory = frames.pass_.shadows.memory
-            assert isinstance(memory, webgpushadow.ShadowMemory)
+            assert isinstance(memory, shadowlayers.ShadowMemory)
             assert memory.reuse
 
 
@@ -357,7 +357,7 @@ class TestAPosedCrowd:
             for _ in range(frames):
                 crowd.update(1 / 60.0, mode=context)
                 drawn_image(context)
-                passes.append(context._webgpuPass.shadow_passes_drawn)
+                passes.append(context._devicePass.shadow_passes_drawn)
             assert (crowd._skeleton is not None) == compute
         return passes
 
@@ -381,7 +381,7 @@ class TestTheCascadesTheFrameRateAllows:
             if fps is not None:
                 context.frameCounter.recentFps = lambda: fps
             drawn_image(context)
-            plan = context._webgpuPass.shadows.memory.last.plan if context._webgpuPass.shadows.memory.last else None
+            plan = context._devicePass.shadows.memory.last.plan if context._devicePass.shadows.memory.last else None
             counts.append(0 if plan is None else len(plan.layers))
         return counts
 

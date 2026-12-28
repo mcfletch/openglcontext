@@ -1,4 +1,4 @@
-// What each cell of the fog grid holds this frame (passes/webgpufog.py): the light the medium scatters toward the eye and its
+// What each cell of the fog grid holds this frame (passes/device/fogpasses.py): the light the medium scatters toward the eye and its
 // extinction, from the sun and the local lights with the visibility each has there, and the medium's own light, blended with the
 // cell the frame before had at the same place in the world.  A cell samples a point of itself that moves with the frame
 // (FogParams.jitter), so the blend averages over the cell.  A point that lies behind the nearest surface of its column is moved

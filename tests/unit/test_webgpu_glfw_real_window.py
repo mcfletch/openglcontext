@@ -64,7 +64,7 @@ def real_window(monkeypatch):
 
 
 def test_the_surface_of_the_window_offers_a_format_and_a_present_mode(real_window):
-    from OpenGLContext.renderapi.webgpu.surface import WgpuSurface
+    from OpenGLContext.backends.webgpu.surface import WgpuSurface
 
     system, _glfw = real_window
     presenter = system.presenter

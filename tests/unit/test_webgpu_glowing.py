@@ -1,10 +1,10 @@
-"""The lights of the draws that glow (``webgpupass._glowing``), made from the draws' tails together."""
+"""The lights of the draws that glow (``devicepass._glowing``), made from the draws' tails together."""
 import numpy as np
 import pytest
 
 pytest.importorskip('OpenGL.vk')
 
-from OpenGLContext.passes import devicedraw, webgpupass, webgpuscene  # noqa: E402 after the skip
+from OpenGLContext.passes.device import framedraws, devicepass, framescene  # noqa: E402 after the skip
 
 
 class Mesh:
@@ -17,9 +17,9 @@ class Mesh:
 
 
 def draw(emissive, x, **named):
-    tail = np.zeros(webgpuscene.OBJECT_BYTES // 4 - 32, np.float32)
+    tail = np.zeros(framescene.OBJECT_BYTES // 4 - 32, np.float32)
     tail[4:7] = emissive
-    made = devicedraw.Draw(Mesh(), b'', None, 'none', 'ccw', False, 0.0, kind=named.pop('kind', 'mesh'))
+    made = framedraws.Draw(Mesh(), b'', None, 'none', 'ccw', False, 0.0, kind=named.pop('kind', 'mesh'))
     made.tail = tail.tobytes()
     made.world = np.eye(4)
     made.world[3, 0] = x
@@ -30,15 +30,15 @@ def draw(emissive, x, **named):
 
 def test_the_draws_that_glow_make_a_light_each_and_the_others_none():
     draws = [draw((0.0, 0.0, 0.0), 0.0), draw((5.0, 1.0, 1.0), 1.0), draw((0.5, 0.5, 0.5), 2.0), draw((1.0, 4.0, 9.0), 3.0)]
-    found = webgpupass._glowing(draws, 3.0)
+    found = devicepass._glowing(draws, 3.0)
     assert found is not None and len(found) == 2
     assert sorted(float(each) for each in found.position[:, 0]) == pytest.approx([1.0, 3.0])
 
 
 @pytest.mark.parametrize('left', [{'blended': True}, {'glass': True}, {'waved': True}, {'shadow_only': True}, {'kind': 'line'}])
 def test_a_draw_that_is_not_an_opaque_triangle_mesh_makes_no_light(left):
-    assert webgpupass._glowing([draw((9.0, 9.0, 9.0), 0.0, **left)], 3.0) is None
+    assert devicepass._glowing([draw((9.0, 9.0, 9.0), 0.0, **left)], 3.0) is None
 
 
 def test_nothing_that_glows_makes_none():
-    assert webgpupass._glowing([draw((0.1, 0.0, 0.0), 0.0)], 3.0) is None and webgpupass._glowing([], 3.0) is None
+    assert devicepass._glowing([draw((0.1, 0.0, 0.0), 0.0)], 3.0) is None and devicepass._glowing([], 3.0) is None

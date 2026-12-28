@@ -8,8 +8,8 @@ import logging
 import pytest
 
 from OpenGLContext.loaders.loader import Loader
-from OpenGLContext.passes import webgputemporal
-from OpenGLContext.passes.renderpass import webgpu_pass
+from OpenGLContext.passes.device import temporalresolve
+from OpenGLContext.passes.renderpass import device_pass
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from OpenGLContext.rendersettings import merged
 
@@ -39,7 +39,7 @@ def context_of(**definition):
 def test_the_render_scale_settles_where_the_frame_fits_the_target(monkeypatch):
     model = CostModel(4.0, 25.0)
     sizes = []
-    real_targets = webgputemporal.WebGPUTemporal.targets
+    real_targets = temporalresolve.DeviceTemporal.targets
 
     def targets(self, size, depth_format):
         sizes.append(size)
@@ -50,8 +50,8 @@ def test_the_render_scale_settles_where_the_frame_fits_the_target(monkeypatch):
         scale = float(self.driver.plan.effective_scale)
         self.driver.observe_gpu(model.milliseconds(scale), scale)
 
-    monkeypatch.setattr(webgputemporal.WebGPUTemporal, 'targets', targets)
-    monkeypatch.setattr(webgputemporal.WebGPUTemporal, 'start_timing', timed)
+    monkeypatch.setattr(temporalresolve.DeviceTemporal, 'targets', targets)
+    monkeypatch.setattr(temporalresolve.DeviceTemporal, 'start_timing', timed)
     with context_of(quality={'adapt': 'resolution'}) as context:
         for _ in range(120):
             drawn_image(context)
@@ -65,12 +65,12 @@ def test_the_render_scale_settles_where_the_frame_fits_the_target(monkeypatch):
 def test_no_timer_is_made_where_the_scale_is_the_definitions():
     with context_of(quality={'renderScale': 0.5}) as context:
         drawn_image(context)
-        assert webgpu_pass(context).screen.temporal._timer is None
+        assert device_pass(context).screen.temporal._timer is None
 
 
 def test_the_adapter_s_timestamps_are_read_and_given_to_the_controller(monkeypatch):
     seen = []
-    real = webgputemporal.WebGPUTemporal.observe
+    real = temporalresolve.DeviceTemporal.observe
 
     def observe(self, timer):
         before = self._readings
@@ -78,13 +78,13 @@ def test_the_adapter_s_timestamps_are_read_and_given_to_the_controller(monkeypat
         if self._readings != before:
             seen.append((timer.milliseconds, timer.tag))
 
-    monkeypatch.setattr(webgputemporal.WebGPUTemporal, 'observe', observe)
+    monkeypatch.setattr(temporalresolve.DeviceTemporal, 'observe', observe)
     with context_of(quality={'adapt': 'resolution'}) as context:
         drawn_image(context)
-        if webgpu_pass(context).frame_state.device.create_timer() is None:
+        if device_pass(context).frame_state.device.create_timer() is None:
             pytest.skip('this adapter has no timestamp queries')
         for _ in range(8):
-            timer = webgpu_pass(context).screen.temporal._timer
+            timer = device_pass(context).screen.temporal._timer
             if timer is not None:
                 timer.wait()
             drawn_image(context)
@@ -98,6 +98,6 @@ def test_a_device_with_no_timestamp_queries_leaves_the_scale_at_render_scale_and
         with caplog.at_level(logging.INFO, logger=LOGGER):
             for _ in range(6):
                 drawn_image(context)
-        assert webgpu_pass(context).screen.temporal.driver.plan.effective_scale == pytest.approx(0.667)
+        assert device_pass(context).screen.temporal.driver.plan.effective_scale == pytest.approx(0.667)
     said = [record for record in caplog.records if 'quality.adapt is off: the device has no timestamp queries' in record.getMessage()]
     assert len(said) == 1

@@ -6,14 +6,14 @@ import numpy as np
 import pytest
 from vrml import cache
 
-from OpenGLContext.passes.devicestate import FrameState
-from OpenGLContext.passes.devicestatics import DeviceStatics
+from OpenGLContext.passes.device.sharedstate import FrameState
+from OpenGLContext.passes.device.shapestatics import DeviceStatics
 from OpenGLContext.backends.common.passdraws import PassDraws
-from OpenGLContext.character.webgpuskeleton import WebGPUSkeleton
-from OpenGLContext.passes.webgpuoverlay import WebGPUOverlayRenderer
+from OpenGLContext.character.deviceskeleton import DeviceSkeleton
+from OpenGLContext.passes.device.overlayrenderer import DeviceOverlayRenderer
 from OpenGLContext.passes.layerguard import FailureLog
-from OpenGLContext.passes.webgpupass import WebGPUPass
-from OpenGLContext.passes.webgpuwatch import Changes
+from OpenGLContext.passes.device.devicepass import DevicePass
+from OpenGLContext.passes.device.changewatch import Changes
 from OpenGLContext.render.device import DeviceUnavailable, PrimitiveTopology
 from OpenGLContext.scenegraph import basenodes
 
@@ -64,14 +64,14 @@ def test_an_overlay_that_cannot_be_drawn(api, caplog):
     pass_, _device = pass_on(api)
     context = Context(renderShaderOverlay=refuse)
     with caplog.at_level(logging.ERROR, logger='OpenGLContext'):
-        WebGPUPass.encode_overlay(pass_, context, None, None)
+        DevicePass.encode_overlay(pass_, context, None, None)
     assert caplog.messages == ['the overlay could not be drawn on %s' % api]
 
 
 @pytest.mark.tolerates_failures
 @pytest.mark.parametrize('api', APIS)
 def test_an_overlay_renderer_that_cannot_be_made(api, caplog):
-    renderer = WebGPUOverlayRenderer(16, device_of(api))
+    renderer = DeviceOverlayRenderer(16, device_of(api))
     with caplog.at_level(logging.WARNING, logger='OpenGLContext'):
         assert renderer._buildProgram() is False
     [message] = caplog.messages
@@ -80,7 +80,7 @@ def test_an_overlay_renderer_that_cannot_be_made(api, caplog):
 
 @pytest.mark.parametrize('api', APIS)
 def test_a_skeleton_that_cannot_be_built(api, caplog):
-    skeleton = WebGPUSkeleton.__new__(WebGPUSkeleton)
+    skeleton = DeviceSkeleton.__new__(DeviceSkeleton)
     skeleton.device = device_of(api)
     skeleton._pipelines, skeleton._tables, skeleton._records = {}, {}, None
     skeleton.release = lambda: None

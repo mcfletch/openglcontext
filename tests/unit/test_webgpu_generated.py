@@ -5,8 +5,8 @@ import contextlib
 import numpy as np
 import pytest
 
-from OpenGLContext.passes.devicetextures import DeviceTextures  # noqa: E402 after the skip
-from OpenGLContext.passes import devicedraw, webgpugenerated, webgpupass, webgpuscene
+from OpenGLContext.passes.device.texturestage import DeviceTextures  # noqa: E402 after the skip
+from OpenGLContext.passes.device import framedraws, generatedtargets, devicepass, framescene
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.testing.scenes import draw_scene, drawn_image, scene_context
@@ -53,7 +53,7 @@ class TestTheDrawings:
                 matrix[3, :3] = (1.0, 2.0, 3.0)
                 return matrix
 
-        found = webgpugenerated.capture_cameras(x3d.GeneratedCubeMapTexture(size=16), [Path([x3d.Shape()])], Platform())
+        found = generatedtargets.capture_cameras(x3d.GeneratedCubeMapTexture(size=16), [Path([x3d.Shape()])], Platform())
         assert [each.face for each in found] == list(range(6))
         assert all(each.size == (16, 16) for each in found)
         for each in found:
@@ -65,11 +65,11 @@ class TestTheDrawings:
         class Platform:
             frustum = (45.0, 1.0, 0.01, 10.0)
 
-        assert webgpugenerated.depth_range(Platform()) == (0.05, 10.0)
-        assert webgpugenerated.depth_range(object()) == (0.1, 1000.0)
+        assert generatedtargets.depth_range(Platform()) == (0.05, 10.0)
+        assert generatedtargets.depth_range(object()) == (0.1, 1000.0)
 
     def test_a_fixed_camera_answers_its_matrices(self):
-        camera = webgpugenerated.FixedCamera(np.identity(4) * 2, np.identity(4) * 3)
+        camera = generatedtargets.FixedCamera(np.identity(4) * 2, np.identity(4) * 3)
         assert camera.modelMatrix()[0, 0] == 2.0 and camera.viewMatrix(5.0)[0, 0] == 3.0
 
 
@@ -116,13 +116,13 @@ class TestWhenTheyAreDrawn:
         assert close(frames(scenes.a_rendered_texture_with_its_own_background()), (0, 0, 255))
 
     def test_a_target_is_made_again_when_the_size_changes(self):
-        from OpenGLContext.passes.renderpass import webgpu_pass
+        from OpenGLContext.passes.renderpass import device_pass
 
         scene = scenes.a_generated_cube_reflects_the_scene()
         with scene_context(scene, size=SIZE, api='webgpu', ibl='off') as context:
             for _ in range(3):
                 drawn_image(context)
-            pass_ = webgpu_pass(context)
+            pass_ = device_pass(context)
             node = scene.getDEF('Cube')
             held = pass_.textures.generated[node]
             node.size = 32
@@ -133,12 +133,12 @@ class TestWhenTheyAreDrawn:
 
 class TestAsTheEnvironment:
     def test_the_probe_is_the_cube_as_it_was_last_drawn_and_is_built_again_when_it_is_drawn_again(self):
-        from OpenGLContext.passes.renderpass import webgpu_pass
+        from OpenGLContext.passes.renderpass import device_pass
 
         scene = scenes.generated_environment()
         with scene_context(scene, size=SIZE, api='webgpu', ibl='full') as context:
             drawn_image(context)
-            pass_ = webgpu_pass(context)
+            pass_ = device_pass(context)
             assert pass_.environment._source is None or pass_.environment._source.kind == 'studio', 'before the cube is first drawn the studio lights the scene'
             for _ in range(3):
                 drawn_image(context)
@@ -161,12 +161,12 @@ def frames_of(scene, ibl='full'):
 @contextlib.contextmanager
 def drawn(scene, node_name, count=5, ibl='off', **definition):
     """The context, its pass and the target the texture of ``scene`` named ``node_name`` was drawn into, after ``count`` frames."""
-    from OpenGLContext.passes.renderpass import webgpu_pass
+    from OpenGLContext.passes.renderpass import device_pass
 
     with scene_context(scene, size=SIZE, api='webgpu', ibl=ibl, **definition) as context:
         for _ in range(count):
             drawn_image(context)
-        pass_ = webgpu_pass(context)
+        pass_ = device_pass(context)
         yield context, pass_, pass_.textures.generated[scene.getDEF(node_name)]
 
 
@@ -263,38 +263,38 @@ class TestTheDepthOfAPicture:
         assert np.abs(late - early).max() <= 2, 'and it is the one a picture with the field set from the start has'
 
     def test_a_picture_of_its_depth_is_clamped_at_its_edges(self):
-        sampler = DeviceTextures.depth_sampler(webgpuscene.sampler_state(None))
+        sampler = DeviceTextures.depth_sampler(framescene.sampler_state(None))
         assert (sampler.wrap_s, sampler.wrap_t, sampler.mips) == ('clamp', 'clamp', False)
 
 
 class TestWhatIsDrawnInOne:
     def test_a_captures_steps_have_no_copy_of_the_opaque_picture_for_glass(self):
-        steps = [devicedraw.Step('colour', ['a']), devicedraw.Step('backdrop', []), devicedraw.Step('colour', ['b']),
-                 devicedraw.Step('weighted', ['c'])]
-        kept = webgpupass.WebGPUPass.capture_steps(steps)
+        steps = [framedraws.Step('colour', ['a']), framedraws.Step('backdrop', []), framedraws.Step('colour', ['b']),
+                 framedraws.Step('weighted', ['c'])]
+        kept = devicepass.DevicePass.capture_steps(steps)
         assert [(step.kind, step.draws) for step in kept] == [('colour', ['a', 'b']), ('weighted', ['c'])]
 
     def test_a_texture_is_drawn_through_the_weighted_targets_where_the_definition_has_them_on(self):
         scene = scenes.weighted_veils_in_a_rendered_texture()
-        from OpenGLContext.passes.renderpass import webgpu_pass
+        from OpenGLContext.passes.renderpass import device_pass
 
         for on, expected in ((True, 'weighted'), (False, None)):
             with scene_context(scene, size=SIZE, api='webgpu', ibl='off', orderIndependentTransparency=on) as context:
                 drawn_image(context)
                 drawn_image(context)
-                plans = webgpu_pass(context).prepare(context).generated_plans
+                plans = device_pass(context).prepare(context).generated_plans
             kinds = [step.kind for plan in plans for step in plan.steps]
             assert ('weighted' in kinds) == (expected is not None), kinds
             assert 'backdrop' not in kinds
 
     @pytest.mark.parametrize('mode', ['full', 'blend', 'off'])
     def test_a_glass_ball_in_a_picture_is_an_opaque_surface_in_every_transmission_mode(self, mode):
-        from OpenGLContext.passes.renderpass import webgpu_pass
+        from OpenGLContext.passes.renderpass import device_pass
 
         with scene_context(scenes.lit_shapes_in_a_rendered_texture(), size=SIZE, api='webgpu', ibl='off', transmission=mode) as context:
             drawn_image(context)
             drawn_image(context)
-            planned = webgpu_pass(context).prepare(context)
+            planned = device_pass(context).prepare(context)
             captured = [draw for plan in planned.generated_plans for draw in plan.draws]
             seen = [draw for draw in planned.draws if draw.glass]
         assert captured and not any(draw.glass for draw in captured)

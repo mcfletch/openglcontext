@@ -16,7 +16,7 @@ from OpenGLContext.render.batcheddraws import MESH_ROW_WIDTH, MeshPlan  # noqa: 
 from OpenGLContext.render.framelist import FrameList  # noqa: E402 the import skips above
 from OpenGLContext.testing.glcontext import glsl_compiler_unavailable, vulkan_unavailable  # noqa: E402 the import skips above
 from tests.unit.requirednative import native_core  # noqa: E402 the import skips above
-from tests.unit.test_vulkan_device import (  # noqa: E402 the import skips above
+from tests.helpers.vulkan_device import (  # noqa: E402 the import skips above
     DOUBLE, FLAT, GROUPS, INDICES, LAYOUT, pipeline_of, program, quad, tint, vertices,
 )
 

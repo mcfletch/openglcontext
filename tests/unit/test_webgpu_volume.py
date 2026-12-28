@@ -8,7 +8,7 @@ unless a scene is listed here with what its two rasterisers need.
 import numpy as np
 import pytest
 
-from OpenGLContext.passes.devicenodes import DeviceNodes  # noqa: E402 after the skip
+from OpenGLContext.passes.device.nodestage import DeviceNodes  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.unit import webgpu_volume_scenes as scenes
@@ -58,7 +58,7 @@ def device():
     reason = api_unavailable('webgpu')
     if reason:
         pytest.skip(reason)
-    from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
+    from OpenGLContext.backends.webgpu.device import WebGPUDevice
 
     made = WebGPUDevice.create()
     yield made
@@ -209,8 +209,8 @@ class TestTheDrawer:
         assert not image.any()
 
     def test_a_volume_draws_in_a_step_of_its_own_that_holds_the_depth_read_only(self):
-        from OpenGLContext.passes.webgpunodes import NodeDraw
-        from OpenGLContext.passes.webgpupass import WebGPUPass
+        from OpenGLContext.passes.device.nodedrawers import NodeDraw
+        from OpenGLContext.passes.device.devicepass import DevicePass
 
         def draws(*reads):
             return [DeviceNodes.node_draw(NodeDraw(lambda _e, _t: None, float(index), blended=True, reads_depth=flag), False)

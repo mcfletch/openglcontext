@@ -36,7 +36,7 @@ class PassRecord:
 
     #: ``'render'`` or ``'compute'``.
     kind: str
-    #: The module and function that opened the pass: ``webgpuscreenpass.run``.
+    #: The module and function that opened the pass: ``fullscreenpass.run``.
     recorder: str
     #: The shader module and entry of the first pipeline the pass set (``rt_shadow_mask:mask_compute``), or ``''`` where the
     #: pass records its draws without setting one through the encoder (the lit passes' draws are recorded in bulk).

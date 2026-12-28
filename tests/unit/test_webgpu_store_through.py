@@ -4,10 +4,10 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
-from OpenGLContext.passes.devicestored import DeviceStored  # noqa: E402 after the skip
-from OpenGLContext.passes import devicedraw, devicerayscene, webgpupass  # noqa: E402 after the skip
-from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
-from OpenGLContext.passes.webgpupass import WebGPUPass  # noqa: E402 after the skip
+from OpenGLContext.passes.device.storedstage import DeviceStored  # noqa: E402 after the skip
+from OpenGLContext.passes.device import framedraws, rayscene, devicepass  # noqa: E402 after the skip
+from OpenGLContext.passes.renderpass import device_pass  # noqa: E402 after the skip
+from OpenGLContext.passes.device.devicepass import DevicePass  # noqa: E402 after the skip
 from OpenGLContext.scenegraph import basenodes  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
@@ -47,7 +47,7 @@ def drawn(context, frames=3):
 
 def held(context):
     """The runs of see-through shapes the last frame drew from the store, by how many shapes are in each."""
-    planned = webgpu_pass(context).prepare(context)
+    planned = device_pass(context).prepare(context)
     return [len(draw.parts) for draw in planned.draws if draw.run_key is not None and draw.weighted]
 
 
@@ -112,11 +112,11 @@ def test_a_see_through_shape_that_glows_makes_no_light_and_one_in_a_mirror_is_no
     children = [scenes.sun(), *(pane(n, emissiveColor=(4.0, 1.0, 1.0)) for n in range(PANES))]
     with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', orderIndependentTransparency=True) as context:
         drawn(context)
-        device_pass = webgpu_pass(context)
-        planned = device_pass.prepare(context)
+        drawing = device_pass(context)
+        planned = drawing.prepare(context)
         assert len(planned.stored) == PANES
-        assert not list(devicerayscene._stored_seen(planned))
-        assert device_pass._store.emitters(0.5) is None
+        assert not list(rayscene._stored_seen(planned))
+        assert drawing._store.emitters(0.5) is None
 
 
 def test_the_shapes_leave_the_store_where_the_option_is_switched_off():
@@ -128,7 +128,7 @@ def test_the_shapes_leave_the_store_where_the_option_is_switched_off():
         switched = drawn(context)
         assert not held(context)
         context.contextDefinition.orderIndependentTransparency = True
-        for _ in range(devicedraw.HOLD_EVERY + 1):
+        for _ in range(framedraws.HOLD_EVERY + 1):
             # The shapes are in every frame, those before the store takes them too.
             assert np.abs(drawn(context, 1) - first).max() <= 1
         assert sum(held(context)) == PANES
@@ -145,7 +145,7 @@ def glazed(between=()):
 
 
 def held_glass(context):
-    planned = webgpu_pass(context).prepare(context)
+    planned = device_pass(context).prepare(context)
     return [len(draw.parts) for draw in planned.draws if draw.run_key is not None and draw.glass]
 
 
@@ -189,13 +189,13 @@ def test_glass_that_glows_gives_no_light_and_is_not_seen_by_reflections():
     children = [scenes.sun(), *(pane(n, emissiveColor=(4.0, 1.0, 1.0), **GLASS) for n in range(PANES))]
     with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', transmission='full') as context:
         drawn(context)
-        device_pass = webgpu_pass(context)
-        planned = device_pass.prepare(context)
+        drawing = device_pass(context)
+        planned = drawing.prepare(context)
         assert len(planned.stored) == PANES
         # The ray scene marks what is glass: only the rays that follow light through glass meet it.
-        materials = [material for _mesh, _world, material in devicerayscene._stored_seen(planned)]
+        materials = [material for _mesh, _world, material in rayscene._stored_seen(planned)]
         assert [material.glass for material in materials] == [True] * PANES
-        assert device_pass._store.emitters(0.5) is None
+        assert drawing._store.emitters(0.5) is None
 
 
 def test_a_generated_texture_shows_the_stores_glass_as_a_solid(monkeypatch):

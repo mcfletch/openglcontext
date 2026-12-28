@@ -80,7 +80,7 @@ float3 backdrop_at(float3 at, float mip) {
 }
 
 // KHR_materials_volume thickness as drawn by a front-facing glass fragment at `eye`: the declared thickness, or the distance to the
-// nearest back face of the frame's glass behind the fragment where that is less (webgpuglass.measured_thickness).  The back faces
+// nearest back face of the frame's glass behind the fragment where that is less (glassdraws.measured_thickness).  The back faces
 // are in the scatter buffer's binding; a pixel where none was drawn, and one whose recorded face is nearer than the fragment, keep
 // the declared thickness.
 float measured_thickness(float declared, float3 eye) {

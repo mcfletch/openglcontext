@@ -100,9 +100,9 @@ def test_four_steps_of_one_two_four_and_eight_pixels_reach_fifteen_pixels() -> N
 
 
 def test_the_steps_the_example_names_are_the_engines() -> None:
-    from OpenGLContext.passes import webgpurayshadows
+    from OpenGLContext.passes.device import rayshadows
 
-    assert load('lighting_filter').STEPS == webgpurayshadows.FILTER_STEPS
+    assert load('lighting_filter').STEPS == rayshadows.FILTER_STEPS
 
 
 def test_choosing_by_weight_and_dividing_by_the_chance_gives_the_sum_of_all_the_lights() -> None:
@@ -139,10 +139,10 @@ def test_the_reservoir_holds_each_light_with_the_chance_of_its_share_of_the_weig
 
 
 def test_the_example_keeps_the_engines_counts_of_top_lights_and_picks() -> None:
-    from OpenGLContext.passes import webgpulightselect
+    from OpenGLContext.passes.device import lightselection
 
     selection = load('lighting_selection')
-    assert (selection.SELECT_TOP, selection.SELECT_PICKS) == (webgpulightselect.SELECT_TOP, webgpulightselect.SELECT_PICKS)
+    assert (selection.SELECT_TOP, selection.SELECT_PICKS) == (lightselection.SELECT_TOP, lightselection.SELECT_PICKS)
 
 
 def test_the_traced_mask_holds_the_plates_shadow_on_the_floor() -> None:

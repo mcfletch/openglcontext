@@ -1,6 +1,6 @@
 //! The arithmetic of a view's lights, each function the twin of a NumPy one the tests compare it with:
-//! `emitter_lights` places the lights of glowing shapes (`emitters_of` in `OpenGLContext/passes/webgpuemitters.py`) and
-//! `light_grid_shape` sizes the grid a reflection's hit finds its lights in (`shape_of` in `webgpulightgrid.py`).
+//! `emitter_lights` places the lights of glowing shapes (`emitters_of` in `OpenGLContext/passes/device/emitterlights.py`) and
+//! `light_grid_shape` sizes the grid a reflection's hit finds its lights in (`shape_of` in `raylightgrid.py`).
 
 use numpy::{IntoPyArray, PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray2, PyReadonlyArray3, PyUntypedArrayMethods};
 use pyo3::exceptions::PyValueError;

@@ -219,12 +219,12 @@ class OverlayRenderer:
 
     @classmethod
     def createFor(cls, context: Any, font_size: int) -> 'OverlayRenderer':
-        """The renderer of the API ``context`` draws with: this one for GL, the WebGPU one (:mod:`OpenGLContext.passes.webgpuoverlay`) for a context with no GL."""
+        """The renderer of the API ``context`` draws with: this one for GL, the WebGPU one (:mod:`OpenGLContext.passes.device.overlayrenderer`) for a context with no GL."""
         if getattr(getattr(context, 'windowsystem', None), 'drawsWithGL', True):
             return cls(font_size)
-        from OpenGLContext.passes.webgpuoverlay import WebGPUOverlayRenderer
+        from OpenGLContext.passes.device.overlayrenderer import DeviceOverlayRenderer
 
-        return WebGPUOverlayRenderer(font_size, context.windowsystem.device)
+        return DeviceOverlayRenderer(font_size, context.windowsystem.device)
 
     def outlived(self, context: Any) -> bool:
         """Whether the objects of this renderer belong to a device ``context`` no longer draws on."""

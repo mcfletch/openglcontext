@@ -1,4 +1,4 @@
-"""An InstancedShape that stands still is drawn from the static store, a column for each placement (``passes/webgpustore.py``)."""
+"""An InstancedShape that stands still is drawn from the static store, a column for each placement (``passes/device/staticstore.py``)."""
 import gc
 
 import numpy as np
@@ -6,8 +6,8 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
-from OpenGLContext.passes import devicedraw, devicerayscene, devicestored, webgpustore  # noqa: E402 after the skip
-from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
+from OpenGLContext.passes.device import framedraws, rayscene, storedstage, staticstore  # noqa: E402 after the skip
+from OpenGLContext.passes.renderpass import device_pass  # noqa: E402 after the skip
 from OpenGLContext.scenegraph import basenodes  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.instancedshape import InstancedShape, placement_matrices  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial  # noqa: E402 after the skip
@@ -20,7 +20,7 @@ SIZE = (128, 96)
 #: How many frames a set stands still for before the store holds it, in these tests.
 STILL = 2
 #: How many frames it takes to be held: the store takes in what is new to it on every ``HOLD_EVERY`` frames.
-SETTLED = STILL + devicedraw.HOLD_EVERY + 2
+SETTLED = STILL + framedraws.HOLD_EVERY + 2
 
 
 @pytest.fixture
@@ -28,7 +28,7 @@ def available(monkeypatch):
     reason = vulkan_unavailable(prefer='software')
     if reason:
         pytest.skip(reason)
-    monkeypatch.setattr(devicestored, 'PLACED_STILL', STILL)
+    monkeypatch.setattr(storedstage, 'PLACED_STILL', STILL)
 
 
 def looks(colour):
@@ -63,7 +63,7 @@ def frames(context, count):
 
 def held_in_store(context, shape):
     """The entry the store has of ``shape``, or None."""
-    return webgpu_pass(context)._store.find(shape)
+    return device_pass(context)._store.find(shape)
 
 
 def turned(held, over):
@@ -106,7 +106,7 @@ def test_a_set_is_drawn_as_it_is_alone(available, monkeypatch, name, after):
     """The picture is that of the set collapsed into a draw of its own, in the first frame of an edit and when the set stands still again."""
     found, was, _now = pictured(EDITS[name], after)
     assert was is not None and len(was.columns) == 15
-    monkeypatch.setattr(devicestored, 'PLACED_STILL', 10 ** 6)
+    monkeypatch.setattr(storedstage, 'PLACED_STILL', 10 ** 6)
     alone, none, _now = pictured(EDITS[name], after)
     assert none is None
     assert np.abs(found - alone).max() <= 1
@@ -141,15 +141,15 @@ def test_a_held_set_that_left_the_scene_does_not_end_the_kept_walk(available):
         frames(context, 4)
         in_place(held, None)
         frames(context, 2)
-        assert webgpu_pass(context).last_view.stored_snapshot is not None
-        assert webgpu_pass(context).last_view.stored_snapshot.age >= 4
+        assert device_pass(context).last_view.stored_snapshot is not None
+        assert device_pass(context).last_view.stored_snapshot.age >= 4
 
 
 def test_the_columns_of_a_set_let_go_are_used_again(available):
     held, over, others = scene()
     with scene_context([*others, over], size=SIZE, api='vulkan', software=True, ibl='off') as context:
         frames(context, SETTLED)
-        store = webgpu_pass(context)._store
+        store = device_pass(context)._store
         full = len(store)
         for _ in range(3):
             held.placements = lattice()[:6]
@@ -167,13 +167,13 @@ def test_rays_meet_each_placement(available):
         turned(held, over)
         frames(context, 1)
         entry = held_in_store(context, held)
-        store = webgpu_pass(context)._store
+        store = device_pass(context)._store
         expected = lattice().astype('d') @ np.asarray(entry.matrix, 'd')
-        for found in (devicerayscene._stored_casts(entry), list(devicerayscene._stored_seen(_Plan([entry])))):
+        for found in (rayscene._stored_casts(entry), list(rayscene._stored_seen(_Plan([entry])))):
             np.testing.assert_allclose(np.array([each[1] for each in found]), expected, atol=1e-9)
-        np.testing.assert_allclose(store.worlds_at(webgpustore.columns_of([entry])), expected, atol=1e-9)
+        np.testing.assert_allclose(store.worlds_at(staticstore.columns_of([entry])), expected, atol=1e-9)
         entry.dynamic = False
-        parts = devicerayscene._ray_parts([entry], (), (), True, devicerayscene._OthersKey())
+        parts = rayscene._ray_parts([entry], (), (), True, rayscene._OthersKey())
         assert len(parts.casters(parts.keys[0])) == len(parts.seen(parts.keys[0])) == 15
 
 

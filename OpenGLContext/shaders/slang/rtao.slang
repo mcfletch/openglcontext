@@ -1,4 +1,4 @@
-// Ambient occlusion traced by ray query, at half resolution (passes/webgpurayocclusion.py), in place of the horizon
+// Ambient occlusion traced by ray query, at half resolution (passes/device/rayocclusion.py), in place of the horizon
 // search of gtao.slang: rays from each pixel over its hemisphere, weighted by the cosine of their angle to the normal,
 // each against the frame's ray scene as far as the occlusion radius.  An occluder counts whole as far as the share of
 // the radius gtao.slang's falloff leaves, and then fades to nothing at the radius.  The output is gtao.slang's:
@@ -36,7 +36,7 @@ struct OcclusionRays {
 #include "_ray_alpha.slang"
 
 static const int RAYS = 1;
-// The surfaces that occlude: those the rays that are samples of an estimate meet (_ray_alpha.slang, webgpurays.THINNED_SEEN).
+// The surfaces that occlude: those the rays that are samples of an estimate meet (_ray_alpha.slang, rayrecords.THINNED_SEEN).
 static const uint SEEN = THINNED_SEEN;
 static const float GOLDEN = 0.618034;
 // What a pixel the checkerboard does not trace this frame holds: no bent normal of unit length encodes to three zeros.

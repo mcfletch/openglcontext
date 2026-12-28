@@ -19,7 +19,7 @@ Acceleration structure
 
 Bounce light
    The diffuse light a surface receives from other surfaces, found by tracing rays over each pixel's hemisphere. The option is ``gi.method='rays'``. The code is in
-   ``passes/webgpuraygi.py`` and ``shaders/slang/rt_gi.slang``. See :doc:`global-illumination` (:ref:`guide-gi-traced`).
+   ``passes/device/raybounce.py`` and ``shaders/slang/rt_gi.slang``. See :doc:`global-illumination` (:ref:`guide-gi-traced`).
 
 .. _guide-glossary-cell:
 .. _guide-glossary-cells:
@@ -43,21 +43,21 @@ Colour box
 Crowds and columns
    A column is an array with one row for each shape or figure, so a frame reads a thousand matrices in one NumPy operation and holds no Python object for each.
    The static store keeps its shapes as columns. A crowd is the figures that draw alike (one mesh, one material, one winding), kept as the columns of one
-   instanced draw: ``CrowdRows`` and ``CrowdGroup`` in ``passes/webgpucrowd.py``, used by ``DeviceCrowds.crowds_from_columns``. See :doc:`animation`
+   instanced draw: ``CrowdRows`` and ``CrowdGroup`` in ``passes/device/crowdrows.py``, used by ``DeviceCrowds.crowds_from_columns``. See :doc:`animation`
    (:ref:`guide-animation-crowds`) and :doc:`geometry`.
 
 .. _guide-glossary-debug-targets:
 
 Debug targets
    The named intermediate textures of a frame (``gbuffer.normal``, ``shadow-mask``, ``reflections.traced`` and the rest) that a context reads back and draws as
-   pictures with a legend. ``TARGETS`` lists them; ``names``, ``read`` and ``picture`` read them. The code is ``passes/webgpudebug.py``.
+   pictures with a legend. ``TARGETS`` lists them; ``names``, ``read`` and ``picture`` read them. The code is ``passes/device/debugtargets.py``.
    ``OPENGLCONTEXT_DEBUG_TARGETS=1`` also keeps the scene colour and depth. See :doc:`performance` (:ref:`frame-debug-targets`).
 
 .. _guide-glossary-depth-prepass:
 
 Depth prepass
    A draw of the opaque lit meshes into a depth texture before any of them is shaded, so each visible pixel is shaded once. In the Vulkan pass it runs when the frame
-   traces shadows, because the shadow mask starts from its depth: ``WebGPUPass.prepasses`` and ``encode_prepass`` in ``passes/webgpupass.py``. The GL pass has its own
+   traces shadows, because the shadow mask starts from its depth: ``DevicePass.prepasses`` and ``encode_prepass`` in ``passes/device/devicepass.py``. The GL pass has its own
    in ``passes/depthprepass.py``, off by default (``OPENGLCONTEXT_DEPTH_PREPASS``). See :doc:`geometry` (:ref:`guide-geometry-prepass`).
 
 .. _guide-glossary-depth-pyramid:
@@ -66,28 +66,28 @@ Depth prepass
 
 Depth pyramid (Hi-Z)
    Levels of the frame's depth, each texel the nearest depth of a block of the level below, from half the depth's size down to one texel. A ray that is nearer than a
-   block's nearest depth crosses the block in one step. ``WebGPUHiZ`` in ``passes/webgpureflections.py`` builds it with ``shaders/slang/hiz.slang``, and
+   block's nearest depth crosses the block in one step. ``DepthPyramid`` in ``passes/device/screenreflections.py`` builds it with ``shaders/slang/hiz.slang``, and
    the screen-space reflections march it. The GL pass has ``passes/hiz.py``. See :doc:`reflections` (:ref:`guide-reflections-hiz`).
 
 .. _guide-glossary-far-gi:
 
 Far GI
    The distance ``gi.far`` (``OPENGLCONTEXT_RAY_GI_FAR``, metres, default 6) beyond which a pixel sends no bounce ray and takes the irradiance cache's light
-   where it is. 0 traces at every distance. The code is ``far`` in ``passes/webgpuraygi.py``. See :doc:`global-illumination`.
+   where it is. 0 traces at every distance. The code is ``far`` in ``passes/device/raybounce.py``. See :doc:`global-illumination`.
 
 .. _guide-glossary-frame-block:
 
 Frame block
    The uniform block ``Frame`` of one view: the projection, the fill light, display and fog settings, where the view's lights are in the light buffer
    (``light_info``), the projectors, the view's rectangle, the texture ``lod_bias`` and the weather. ``pack_frame`` writes it and ``FRAME_BYTES`` is its size, both in
-   ``passes/webgpuscene.py``. The shader side is ``shaders/slang/_frame.slang``. See :doc:`media` (:ref:`guide-media-weather`) and :doc:`temporal`
+   ``passes/device/framescene.py``. The shader side is ``shaders/slang/_frame.slang``. See :doc:`media` (:ref:`guide-media-weather`) and :doc:`temporal`
    (:ref:`guide-temporal-upscaling`).
 
 .. _guide-glossary-froxel:
 
 Froxel
    A cell of the volumetric fog's grid, a frustum voxel: a column of the view in x and y and a slice of its depth. The default grid is 160 by 88 by 64 cells to
-   160 m, with slices spaced exponentially from 0.5 m. The code is ``FogGrid`` in ``passes/fogvolume.py`` and ``passes/webgpufog.py``. See :doc:`media`
+   160 m, with slices spaced exponentially from 0.5 m. The code is ``FogGrid`` in ``passes/fogvolume.py`` and ``passes/device/fogpasses.py``. See :doc:`media`
    (:ref:`guide-media-fog`).
 
 .. _guide-glossary-g-buffer:
@@ -96,14 +96,14 @@ Froxel
 G-buffer
    The six attachments of 32 bytes a sample that the lit pass writes beside the lit colour: diffuse colour, octahedral normal, roughness with metallic and surface class,
    the image-based diffuse and specular light, and the specular weight. Screen-space and traced passes read them to correct the lit colour. The code is
-   ``passes/webgpugbuffer.py``. See :doc:`geometry` (:ref:`guide-geometry-gbuffer`).
+   ``passes/device/gbuffertargets.py``. See :doc:`geometry` (:ref:`guide-geometry-gbuffer`).
 
 .. _guide-glossary-history:
 
 History
    The colour that a pass keeps from earlier frames and blends with the new one. The temporal resolve holds the blended colour and its weight
-   (``passes/webgputemporal.py``). ``WebGPUFrameHistory`` holds the previous finished frame for the traced passes that read it
-   (``passes/webgpuframehistory.py``). The ray filters keep their own accumulation. ``TemporalPlan`` drops the resolve's history when the size, the field of view,
+   (``passes/device/temporalresolve.py``). ``ColorHistory`` holds the previous finished frame for the traced passes that read it
+   (``passes/device/colorhistory.py``). The ray filters keep their own accumulation. ``TemporalPlan`` drops the resolve's history when the size, the field of view,
    the view layout or the scene changed (``passes/temporalaa.py``). See :doc:`temporal` (:ref:`guide-temporal-plan`).
 
 .. _guide-glossary-history-rejection:
@@ -117,7 +117,7 @@ History rejection
 Irradiance cache
    A window of 32 by 16 by 32 probes, each ``gi.cell`` metres wide (default 1), centred on the camera. A probe holds six texels, the mean radiance over the
    cosine-weighted hemisphere of each axis direction. A bounce ray that meets a surface reads the cache in place of tracing on. The code is ``cache_window`` and
-   ``CACHE_CELLS`` in ``passes/webgpuraygi.py``, and ``cache_at`` in ``shaders/slang/rt_gi.slang``. See :doc:`global-illumination`.
+   ``CACHE_CELLS`` in ``passes/device/raybounce.py``, and ``cache_at`` in ``shaders/slang/rt_gi.slang``. See :doc:`global-illumination`.
 
 .. _guide-glossary-jitter:
 
@@ -130,8 +130,8 @@ Jitter
 
 Kept walk
    The result of walking the scenegraph, kept from frame to frame while nothing that shapes it has changed: no node added, removed, shown or hidden. ``SceneWalk``
-   in ``passes/webgpuscene.py`` keeps the paths, and asks again only the top-level node that holds a ``Switch`` or ``LOD`` that chose another child. ``Settled`` in
-   ``passes/webgpupass.py`` keeps the entries of a view's shapes. See :doc:`ray-scene` (:ref:`guide-ray-scene-proxies`) and :doc:`geometry`.
+   in ``passes/device/framescene.py`` keeps the paths, and asks again only the top-level node that holds a ``Switch`` or ``LOD`` that chose another child. ``Settled`` in
+   ``passes/device/devicepass.py`` keeps the entries of a view's shapes. See :doc:`ray-scene` (:ref:`guide-ray-scene-proxies`) and :doc:`geometry`.
 
 .. _guide-glossary-level-of-detail:
 .. _guide-glossary-levels-of-detail:
@@ -146,15 +146,15 @@ Level of detail
 
 Light bin
    The compute pass that writes the tile lists on the device. One work group takes each tile, and its 64 lanes test 64 lights at a time against the tile's rectangle.
-   The code is ``LightBin`` in ``passes/webgpulightbin.py`` and ``shaders/slang/light_bin.slang``. A device whose shaders are SPIR-V compute shaders bins lights itself;
-   otherwise the host does, in ``bin_rows`` of ``passes/webgpulights.py``. See :doc:`lighting` (:ref:`guide-lighting-tiles`).
+   The code is ``LightBin`` in ``passes/device/lightbinning.py`` and ``shaders/slang/light_bin.slang``. A device whose shaders are SPIR-V compute shaders bins lights itself;
+   otherwise the host does, in ``bin_rows`` of ``passes/device/lighttiles.py``. See :doc:`lighting` (:ref:`guide-lighting-tiles`).
 
 .. _guide-glossary-light-select:
 
 Light select
    The compute pass that chooses, once for each 2 by 2 block of pixels, which lights shade a tile that lists more than ``lights.sampleFrom``. A record of 48 words names
    the strongest lights without a ray of their own, ``SELECT_TOP`` = 8, and ``SELECT_PICKS`` = 4 lights drawn among the rest by strength. The code is
-   ``LightSelect`` in ``passes/webgpulightselect.py`` and ``shaders/slang/light_select.slang``. See :doc:`lighting` (:ref:`guide-lighting-selection`).
+   ``LightSelect`` in ``passes/device/lightselection.py`` and ``shaders/slang/light_select.slang``. See :doc:`lighting` (:ref:`guide-lighting-selection`).
 
 .. _guide-glossary-mesh-plan:
 .. _guide-glossary-mesh-plans:
@@ -164,13 +164,13 @@ Light select
 Mesh plan and run plan
    What a draw binds that does not change from frame to frame: pipeline, bind group and vertex and index buffers. A ``MeshPlan`` is made once for a mesh draw and a ``RunPlan``
    for a run of the static store, and both are kept by the pass. The encoder's ``draw_meshes`` and ``draw_runs`` take a list of draws over plans, and ``draw_mesh_rows`` and ``draw_run_rows`` rows of integers that name the plans. The code is in
-   ``render/device.py`` and ``DevicePipelines.run_plan`` in ``passes/devicepipelines.py``. See :doc:`geometry`.
+   ``render/device.py`` and ``DevicePipelines.run_plan`` in ``passes/device/drawpipelines.py``. See :doc:`geometry`.
 
 .. _guide-glossary-motion-vectors:
 
 Motion vectors
    For each pixel, where its surface was in the previous frame, written by the motion pass from each draw's model-view of the frame before. The temporal resolve
-   reprojects its history with them. The code is ``passes/webgpumotion.py``. See :doc:`geometry` (:ref:`guide-geometry-motion`) and :doc:`temporal`.
+   reprojects its history with them. The code is ``passes/device/motionbuffers.py``. See :doc:`geometry` (:ref:`guide-geometry-motion`) and :doc:`temporal`.
 
 .. _guide-glossary-native-recorder:
 
@@ -185,7 +185,7 @@ Native recorder
 Order-independent transparency (OIT)
    Blending of transparent surfaces that does not depend on their draw order. The engine uses weighted blended OIT: one pass accumulates weighted colour and
    coverage into two targets and a composite pass lays the result over the frame. The option is ``orderIndependentTransparency``. The code is
-   ``passes/webgpuoit.py``, ``fragment_weighted`` in ``shaders/slang/pbr_lit.slang`` and ``shaders/slang/oit.slang``. See :doc:`media` (:ref:`guide-media-oit`).
+   ``passes/device/oittargets.py``, ``fragment_weighted`` in ``shaders/slang/pbr_lit.slang`` and ``shaders/slang/oit.slang``. See :doc:`media` (:ref:`guide-media-oit`).
 
 .. _guide-glossary-octahedral-normal:
 
@@ -197,7 +197,7 @@ Octahedral normal
 
 Own-ray lights
    The lights that have a traced shadow of their own, at most ``OWN_RAYS`` = 8. The shadow mask traces one ray from each pixel to each of them, and a pixel's selection
-   always shades them. A light with a shadow and no ray of its own is a sampled light. The code is in ``passes/webgpurayshadows.py``. See :doc:`lighting`
+   always shades them. A light with a shadow and no ray of its own is a sampled light. The code is in ``passes/device/rayshadows.py``. See :doc:`lighting`
    (:ref:`guide-lighting-selection`).
 
 .. _guide-glossary-palette:
@@ -205,7 +205,7 @@ Own-ray lights
 
 Palette
    The joint palette: one storage buffer of joint matrices for the device, in which each posed mesh has a range of rows. A skinned draw carries the first joint of its
-   range in the last float of its object block. The code is ``SkinPalette`` in ``passes/webgpuskin.py``. See :doc:`animation` (:ref:`guide-animation-palette`).
+   range in the last float of its object block. The code is ``SkinPalette`` in ``passes/device/jointpalette.py``. See :doc:`animation` (:ref:`guide-animation-palette`).
 
 .. _guide-glossary-pass-log:
 
@@ -224,14 +224,14 @@ Placement
 
 Ray filter
    The filter and accumulation of traced samples at half resolution, one sample for each 2 by 2 pixels. Each pixel takes its neighbours weighted by distance, depth
-   and normal, and the result blends with the frame before. The traced occlusion and the bounce light use it. The code is ``RayFilter`` in ``passes/webgpurayfilter.py``
+   and normal, and the result blends with the frame before. The traced occlusion and the bounce light use it. The code is ``RayFilter`` in ``passes/device/rayfilter.py``
    with ``shaders/slang/ao_resolve.slang``. See :doc:`reflections` and :doc:`temporal` (:ref:`guide-temporal-hides`).
 
 .. _guide-glossary-ray-scene:
 
 Ray scene
    The structure every traced pass of a frame asks about: what a ray meets first, or whether it meets anything. It holds the frame's placed shapes with their materials in an
-   acceleration structure. ``FrameRays`` in ``passes/webgpurays.py`` fills it, through ``RayScene.set`` of ``render/device.py``. See :doc:`ray-scene`.
+   acceleration structure. ``FrameRays`` in ``passes/device/rayrecords.py`` fills it, through ``RayScene.set`` of ``render/device.py``. See :doc:`ray-scene`.
 
 .. _guide-glossary-rayproxy:
 .. _guide-glossary-ray-proxy:
@@ -245,7 +245,7 @@ RayProxy
 
 Reach
    The distance at which a light's contribution falls to ``CUTOFF`` = 1/512 of a unit of radiance, or its ``range`` or ``radius`` where that is nearer. A tile lists the
-   lights whose reach touches it. The code is ``reaches`` in ``passes/webgpulights.py``. See :doc:`lighting` (:ref:`guide-lighting-tiles`).
+   lights whose reach touches it. The code is ``reaches`` in ``passes/device/lighttiles.py``. See :doc:`lighting` (:ref:`guide-lighting-tiles`).
 
 .. _guide-glossary-render-scale:
 
@@ -258,33 +258,33 @@ Render scale
 
 Sampled light
    A point or spot light that casts and has no ray of its own. The lit pass adds it unshadowed, and the sampled shadow pass estimates its shadow from two traced rays toward
-   the strongest sampled lights and one toward a chosen light. ``mark_sampled`` in ``passes/webgpurayshadows.py`` sets it. See :doc:`lighting` (:ref:`guide-lighting-sampled`).
+   the strongest sampled lights and one toward a chosen light. ``mark_sampled`` in ``passes/device/rayshadows.py`` sets it. See :doc:`lighting` (:ref:`guide-lighting-sampled`).
 
 .. _guide-glossary-sampled-shadows:
 
 Sampled shadows
    The pass that traces the shadows of sampled lights at half resolution and filters the result with an à-trous filter guided by the chance amplitude of the choice. The lit pass
-   multiplies the sampled light by the filtered share that reaches the pixel. The code is ``SampledShadows`` in ``passes/webgpurayshadows.py``, with
+   multiplies the sampled light by the filtered share that reaches the pixel. The code is ``SampledShadows`` in ``passes/device/rayshadows.py``, with
    ``shaders/slang/rt_shadow_sampled.slang`` and ``rt_shadow_filter.slang``. See :doc:`lighting` (:ref:`guide-lighting-sampled`).
 
 .. _guide-glossary-scene-target:
 
 Scene target
    The linear HDR colour target and depth target that the frame is drawn into when ``quality.temporalAA`` is ``taa`` or ``taau``, ``quality.renderScale`` times the window's size. The resolve
-   blends it into the history and the bloom composite reads the result. The code is ``passes/webgputemporal.py``. See :doc:`temporal`.
+   blends it into the history and the bloom composite reads the result. The code is ``passes/device/temporalresolve.py``. See :doc:`temporal`.
 
 .. _guide-glossary-settled-still:
 
 Settled still
    A picture drawn after every part of the frame that accumulates over time has finished: the temporal history, the ray filters and the bounce light. The context counts the
    frames those still want (``Context.framesToConverge()``) and ``settled_image`` in ``testing/scenes.py`` draws until the count is 0. The count comes from
-   ``WebGPUPass.ask_for_convergence``. See :doc:`performance` (:ref:`guide-performance-settled`).
+   ``DevicePass.ask_for_convergence``. See :doc:`performance` (:ref:`guide-performance-settled`).
 
 .. _guide-glossary-shadow-mask:
 
 Shadow mask
    Two textures of one traced shadow for each of up to eight own-ray lights, written after the depth prepass: one ray from each visible pixel to each light, in the four channels of
-   each of two ``RGBA8_UNORM`` textures at the size of the view's targets. The lit pass reads it. The code is ``ShadowMask`` in ``passes/webgpurayshadows.py`` and
+   each of two ``RGBA8_UNORM`` textures at the size of the view's targets. The lit pass reads it. The code is ``ShadowMask`` in ``passes/device/rayshadows.py`` and
    ``shaders/slang/rt_shadow_mask.slang``. See :doc:`lighting` (:ref:`guide-lighting-mask`).
 
 .. _guide-glossary-static-store:
@@ -292,13 +292,13 @@ Shadow mask
 Static store
    The device's table of opaque, unposed shapes with a static mesh, each held as a row in NumPy columns: its place in the world, the material half of its object block, its range
    on a shared page of vertices and indices, and its bounding sphere. It culls on the CPU and makes the matrices, instance records and indirect records of a whole view from
-   the columns, so a shape costs no Python object per frame. The code is ``StaticStore`` in ``passes/webgpustore.py``. See :doc:`geometry`.
+   the columns, so a shape costs no Python object per frame. The code is ``StaticStore`` in ``passes/device/staticstore.py``. See :doc:`geometry`.
 
 .. _guide-glossary-surface-class:
 
 Surface class
    The number in the blue channel of ``gbuffer.surface``, divided by 255: 0 where no opaque lit draw wrote the pixel, 1 for a lit surface and 5 for a mirror. The
-   screen-space and traced passes read it to leave pixels they do not light. The code is ``passes/webgpugbuffer.py`` and ``g_surface`` in ``shaders/slang/_lit_shade.slang``.
+   screen-space and traced passes read it to leave pixels they do not light. The code is ``passes/device/gbuffertargets.py`` and ``g_surface`` in ``shaders/slang/_lit_shade.slang``.
    See :doc:`geometry` (:ref:`guide-geometry-gbuffer`).
 
 .. _guide-glossary-taau:
@@ -314,7 +314,7 @@ TAA and TAAU
 Thinned copies
    For each alpha-masked mesh, a second placement with some of its cards removed and the rest opaque, which the rays that are samples of an estimate meet in place of the
    mesh: bounce light, occlusion, rough reflections and the soft shadows of sampled lights. A removed triangle keeps its number with its corners at one vertex. A hash of the card's place
-   decides which cards stay, and the share kept is the fraction of the base colour map the cutoff keeps. The code is ``thinned`` in ``passes/webgpurays.py``. See :doc:`ray-scene`
+   decides which cards stay, and the share kept is the fraction of the base colour map the cutoff keeps. The code is ``thinned`` in ``passes/device/rayrecords.py``. See :doc:`ray-scene`
    (:ref:`guide-ray-scene-alpha`).
 
 .. _guide-glossary-tile-lists:
@@ -322,5 +322,5 @@ Thinned copies
 
 Tile lists
    For a view with more than 8 lights (``TILED_FROM``), the lights whose reach touches each tile of 32 by 32 pixels (``TILE``), as words in a storage buffer: a counter, a first
-   word and a length for each tile, then the lights of each tile. A pixel shades by its tile's list. The code is ``passes/webgpulights.py`` and
-   ``passes/webgpulightstore.py``; the host or the light bin makes them. See :doc:`lighting` (:ref:`guide-lighting-tiles`).
+   word and a length for each tile, then the lights of each tile. A pixel shades by its tile's list. The code is ``passes/device/lighttiles.py`` and
+   ``passes/device/lightbuffers.py``; the host or the light bin makes them. See :doc:`lighting` (:ref:`guide-lighting-tiles`).

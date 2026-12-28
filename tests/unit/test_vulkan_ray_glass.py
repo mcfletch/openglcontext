@@ -136,7 +136,7 @@ def test_coloured_glass_absorbs_by_the_way_through_it():
 
 def test_other_rays_pass_glass_by():
     """Glass is in the ray scene under a bit no other ray's mask has: the bounce light and the occlusion under a pane are those of no pane."""
-    from OpenGLContext.passes import webgpurays
-    others = (webgpurays.CASTS | webgpurays.SEEN | webgpurays.TESTED | webgpurays.THINNED_SEEN | webgpurays.THINNED_CASTS
-              | webgpurays.DARK_CASTS | webgpurays.THINNED_DARK_CASTS)
-    assert not others & webgpurays.GLASS
+    from OpenGLContext.passes.device import rayrecords
+    others = (rayrecords.CASTS | rayrecords.SEEN | rayrecords.TESTED | rayrecords.THINNED_SEEN | rayrecords.THINNED_CASTS
+              | rayrecords.DARK_CASTS | rayrecords.THINNED_DARK_CASTS)
+    assert not others & rayrecords.GLASS

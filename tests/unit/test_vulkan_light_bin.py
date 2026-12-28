@@ -5,7 +5,7 @@ import pytest
 pytest.importorskip('OpenGL.vk')
 
 from OpenGLContext.backends.vulkan.device import VulkanDevice  # noqa: E402 after the skip
-from OpenGLContext.passes import webgpulightbin, webgpulights  # noqa: E402 after the skip
+from OpenGLContext.passes.device import lightbinning, lighttiles  # noqa: E402 after the skip
 from OpenGLContext.render.device import BufferUsage, TextureFormat, TextureUsage  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
 
@@ -26,19 +26,19 @@ def device():
 def lamps(count, seed=3):
     """``count`` point lights in front of the eye, each reaching a few metres."""
     generator = np.random.default_rng(seed)
-    rows = np.zeros((count, webgpulights.ROW_FLOATS), dtype=np.float32)
-    rows[:, webgpulights.KIND] = 2.0
-    rows[:, webgpulights.INTENSITY] = 4.0
-    rows[:, webgpulights.COLOUR] = 1.0
-    rows[:, webgpulights.ATTENUATION] = (0.0, 0.0, 1.0)
-    rows[:, webgpulights.FLOOR] = 1.0
-    rows[:, webgpulights.POSITION] = np.column_stack([generator.uniform(-8, 8, count), generator.uniform(-5, 5, count), generator.uniform(-30, -3, count)])
+    rows = np.zeros((count, lighttiles.ROW_FLOATS), dtype=np.float32)
+    rows[:, lighttiles.KIND] = 2.0
+    rows[:, lighttiles.INTENSITY] = 4.0
+    rows[:, lighttiles.COLOUR] = 1.0
+    rows[:, lighttiles.ATTENUATION] = (0.0, 0.0, 1.0)
+    rows[:, lighttiles.FLOOR] = 1.0
+    rows[:, lighttiles.POSITION] = np.column_stack([generator.uniform(-8, 8, count), generator.uniform(-5, 5, count), generator.uniform(-30, -3, count)])
     return rows
 
 
 def binned(device, rows, depth=None):
     """The tile words the device makes for ``rows``, with the farthest surface of every tile at ``depth`` (a depth buffer value) where it is given."""
-    view = webgpulights.view_lights(rows, CLIP, AREA, on_device=True)
+    view = lighttiles.view_lights(rows, CLIP, AREA, on_device=True)
     shape = view.on_device
     lights = device.create_buffer(BufferUsage.STORAGE, data=view.rows.tobytes())
     tiles = device.create_buffer(BufferUsage.STORAGE, size=4 * shape.words)
@@ -48,7 +48,7 @@ def binned(device, rows, depth=None):
         surfaces = device.create_texture(int(AREA[2]), int(AREA[3]), TextureFormat.DEPTH32_FLOAT, TextureUsage.RENDER | TextureUsage.SAMPLED)
         with frame.render_pass(None, surfaces, depth_clear=depth):
             pass
-    webgpulightbin.LightBin(device).run(frame, [(shape, 0, len(rows), 0)], lights, tiles, surfaces)
+    lightbinning.LightBin(device).run(frame, [(shape, 0, len(rows), 0)], lights, tiles, surfaces)
     device.submit(frame)
     device.wait_idle()
     return view, shape, np.frombuffer(tiles.read(4 * shape.words), dtype=np.uint32)
@@ -65,7 +65,7 @@ def device_lists(device, rows, depth=None):
 def test_each_tile_lists_the_lights_the_host_lists_in_the_order_of_the_light_buffer(device, count):
     rows = lamps(count)
     grid, found = device_lists(device, rows)
-    host = webgpulights.bin_rows(rows, CLIP, AREA)
+    host = lighttiles.bin_rows(rows, CLIP, AREA)
     assert host.grid == grid
     for tile, listed in enumerate(found):
         expected = sorted(host.lights_of(tile % grid[0], tile // grid[0]))
@@ -93,13 +93,13 @@ def test_a_light_wholly_behind_the_farthest_surface_of_a_tile_is_left_out_of_its
     """The surfaces of every tile are 5 m in front of the eye: a lamp whose reach ends nearer than that stays, and one whose reach starts farther goes."""
     rows = lamps(130)
     # Dim lamps, each reaching about 3 m.
-    rows[:, webgpulights.INTENSITY] = 0.02
+    rows[:, lighttiles.INTENSITY] = 0.02
     view, shape, words = binned(device, rows, depth=0.99)
     # The distance in front of the eye a depth buffer value of 0.99 is, for CLIP's c22 and c32: CLIP is the frame's projection, whose clip z
     # is the depth buffer's 0 to 1.
     far = CLIP[3, 2] / (0.99 + CLIP[2, 2])
-    nearest = -view.rows[:, webgpulights.POSITION][:, 2] - view.rows[:, webgpulights.REACH]
-    host = webgpulights.bin_rows(rows, CLIP, AREA)
+    nearest = -view.rows[:, lighttiles.POSITION][:, 2] - view.rows[:, lighttiles.REACH]
+    host = lighttiles.bin_rows(rows, CLIP, AREA)
     kept = dropped = 0
     for tile in range(shape.tiles):
         expected = sorted(host.lights_of(tile % shape.grid[0], tile // shape.grid[0]))

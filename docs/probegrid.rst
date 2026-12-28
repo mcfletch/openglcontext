@@ -295,7 +295,7 @@ On desktop OpenGL and OpenGL ES the coefficients are a 3D texture of ``9 * nz`` 
 ``(i, j, 9k + n)``, and the visibility an atlas ``8 * nx`` wide and ``8 * ny * nz`` tall. A driver whose texture
 limits are below those sizes does not make them, and the grid is not used.
 
-On WebGPU and Vulkan the probes are one storage buffer of 656 bytes a probe (``passes/webgpuprobegrid.py``): the nine
+On WebGPU and Vulkan the probes are one storage buffer of 656 bytes a probe (``passes/device/probegridbuffers.py``): the nine
 coefficients and the visibility tile as 41 rows of four floats. It takes no sampled texture of a stage.
 
 .. _probegrid-zones:

@@ -75,10 +75,10 @@ def test_depth_is_zero_at_the_near_plane_and_one_at_the_far_plane_and_inverts() 
 def test_the_formula_is_the_depth_the_engines_projection_gives() -> None:
     from vrml.vrml97 import transformmatrix
 
-    from OpenGLContext.passes import webgpuscene
+    from OpenGLContext.passes.device import framescene
 
     depth = load('geometry_depth')
-    projection = webgpuscene.webgpu_clip(transformmatrix.perspectiveMatrix(np.radians(45.0), 1.5, depth.NEAR, depth.FAR))
+    projection = framescene.device_clip(transformmatrix.perspectiveMatrix(np.radians(45.0), 1.5, depth.NEAR, depth.FAR))
     for distance in (0.5, 3.0, 40.0, 700.0):
         clip = np.array([0.0, 0.0, -distance, 1.0]) @ projection
         assert clip[2] / clip[3] == pytest.approx(float(depth.depth_of_distance(distance)), abs=2e-6)
@@ -182,25 +182,25 @@ def no_prepass() -> Any:
 
 @pytest.mark.parametrize('fixture', ['traced', 'screen_space'])
 def test_a_frame_with_a_prepass_draws_depth_alone_first_and_then_the_colour_and_the_six_attachments(request: Any, fixture: Any) -> None:
-    from OpenGLContext.passes import webgpugbuffer
+    from OpenGLContext.passes.device import gbuffertargets
 
     passes = request.getfixturevalue(fixture).passes
     # The scene's depth; a frame whose shadows are not traced draws its shadow maps into another format.
     depth_only = [number for number, (_name, _size, format, _extra, _depth) in enumerate(passes) if format == 'depth24plus']
-    lit = [number for number, each in enumerate(passes) if each[3] == len(webgpugbuffer.FORMATS)]
+    lit = [number for number, each in enumerate(passes) if each[3] == len(gbuffertargets.FORMATS)]
     assert len(depth_only) == 1 and len(lit) == 1
     assert depth_only[0] < lit[0]
-    assert not [each for each in passes if each[3] == len(webgpugbuffer.FORMATS) - 1]
+    assert not [each for each in passes if each[3] == len(gbuffertargets.FORMATS) - 1]
 
 
 def test_a_frame_with_the_prepass_off_draws_the_g_buffer_in_a_pass_after_the_colour_pass(no_prepass: Any) -> None:
-    from OpenGLContext.passes import webgpugbuffer
+    from OpenGLContext.passes.device import gbuffertargets
 
     passes = no_prepass.passes
     assert not [each for each in passes if each[2] == 'depth24plus']
-    assert not [each for each in passes if each[3] == len(webgpugbuffer.FORMATS)]
+    assert not [each for each in passes if each[3] == len(gbuffertargets.FORMATS)]
     colour = [number for number, each in enumerate(passes) if each[2] == 'rgba16float' and each[3] == 0 and each[4]]
-    separate = [number for number, each in enumerate(passes) if each[3] == len(webgpugbuffer.FORMATS) - 1]
+    separate = [number for number, each in enumerate(passes) if each[3] == len(gbuffertargets.FORMATS) - 1]
     assert colour and len(separate) == 1
     assert colour[0] < separate[0]
 
@@ -286,9 +286,9 @@ def test_a_box_that_stands_still_leaves_no_motion_pass() -> None:
     gbuffer = load('geometry_gbuffer')
     still = gbuffer.draw(SIZE, software=True, rays=False, step=0.0)
     assert still.motion is None and 'motion' not in still.targets
-    assert not [each for each in still.passes if each[0] == 'devicemotion.encode_motion']
+    assert not [each for each in still.passes if each[0] == 'motionstage.encode_motion']
 
 
 def test_the_motion_pass_and_its_texture_exist_only_where_something_moved(screen_space: Any) -> None:
     native_core()
-    assert [each for each in screen_space.passes if each[0] == 'devicemotion.encode_motion']
+    assert [each for each in screen_space.passes if each[0] == 'motionstage.encode_motion']

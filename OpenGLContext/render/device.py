@@ -13,7 +13,7 @@ filters, wrap modes, blend factors, topologies and compare functions are the
 enums below, and a backend maps each member to its own value.  The members'
 string values follow WebGPU's spellings.  :class:`Device` and the classes it
 makes (:class:`Buffer`, :class:`Texture`, :class:`Frame` and the rest) are what
-a device-driven backend implements: ``OpenGLContext.renderapi.webgpu`` is the
+a device-driven backend implements: ``OpenGLContext.backends.webgpu`` is the
 WebGPU one.  The GL family draws through the call-driven protocols of
 ``OpenGLContext.render`` and shares this module's enums and descriptions.
 

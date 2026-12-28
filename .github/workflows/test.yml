@@ -428,7 +428,7 @@ jobs:
               reason = api_unavailable(api)
               if reason:
                   raise SystemExit('%s: %s' % (api, reason))
-          from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
+          from OpenGLContext.backends.webgpu.device import WebGPUDevice
           device = WebGPUDevice.create()
           print(device.adapter.info)
           device.close()

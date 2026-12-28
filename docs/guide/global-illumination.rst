@@ -193,7 +193,7 @@ The three routes in the engine
      - Vulkan with ray queries and a texture table of 1,024
 
 Where ``gi.method='rays'`` is on and the device cannot trace, ``gi.method='screen'`` decides, and the log says why once. The traced route replaces
-the screen-space one where both apply: ``WebGPUPass`` builds ``WebGPURayGI`` when the plan has ``traced_gi`` and ``WebGPUGI`` otherwise.
+the screen-space one where both apply: ``DevicePass`` builds ``RayBounce`` when the plan has ``traced_gi`` and ``ScreenBounce`` otherwise.
 Both replace the image-based diffuse light of the lit colour by the terms of ``_bounce_terms.slang``. ``ssgi_apply.slang`` is the draw that does it. In a
 frame with reflections and occlusion on as well, ``screen_apply_bounced.slang`` applies all three in one draw, and ``corrected``, ``diffuse`` and
 ``specular`` of the bounce light are not made.
@@ -284,7 +284,7 @@ pixel's view. The second target, :math:`(1 - \text{coverage}) \cdot \text{ambien
 estimates are traced, ``keep`` is the light they found over the environment's irradiance on the surface (the alpha the lit pass writes beside
 the specular light), and the environment's specular light the reflections left is scaled by it: the third target is what is left of it.
 
-The Python is ``OpenGLContext/passes/webgpugi.py`` (``WebGPUGI.apply``) for Vulkan and WebGPU and ``OpenGLContext/passes/screenspacegi.py``
+The Python is ``OpenGLContext/passes/device/screenbounce.py`` (``ScreenBounce.apply``) for Vulkan and WebGPU and ``OpenGLContext/passes/screenspacegi.py``
 (``ScreenSpaceGI``, GLSL ``ssgi_*.frag``) for GL. The Slang modules share the uniform block of ``_ssgi.slang``. The first frame and a frame
 after a resize gather nothing, because there is no frame before.
 
@@ -339,7 +339,7 @@ shadow casters' rays. Turn ``lights.emissive`` on for a scene lit by glowing sur
    :widths: 30 70
 
    * - Python
-     - ``OpenGLContext/passes/webgpuraygi.py`` (``WebGPURayGI``), ``webgpurayfilter.py`` (``RayFilter``), ``webgpugi.py`` (the shared apply block)
+     - ``OpenGLContext/passes/device/raybounce.py`` (``RayBounce``), ``rayfilter.py`` (``RayFilter``), ``screenbounce.py`` (the shared apply block)
    * - Slang
      - ``rt_gi.slang`` (entries ``trace_compute``, ``cache_compute``, ``lights_compute``), ``rt_gi_links.slang``, ``rt_gi_guide.slang``,
        ``rt_gi_resolve.slang``, ``ssgi_apply.slang``; the hit is shaded by ``_rt_scene_hit.slang``; the uniform block is ``_gi_view.slang``
@@ -352,7 +352,7 @@ shadow casters' rays. Turn ``lights.emissive`` on for a scene lit by glowing sur
 Pass order in one frame
 ~~~~~~~~~~~~~~~~~~~~~~~
 
-``WebGPURayGI.trace`` and ``WebGPURayGI.correct`` record these passes, in this order, after the lit pass and the reflections. Those of ``rt_gi`` and ``rt_gi_links`` are compute passes
+``RayBounce.trace`` and ``RayBounce.correct`` record these passes, in this order, after the lit pass and the reflections. Those of ``rt_gi`` and ``rt_gi_links`` are compute passes
 (``ComputeScreenPass``), and the others are full-screen draws:
 
 .. list-table::
@@ -397,16 +397,16 @@ Pass order in one frame
      - frame size, RGBA16F: the lit colour with the bounce light, and the ambient light left
 
 The pass reads the frame's depth and the G-buffer (normal, surface class, ambient-diffuse, diffuse colour). It reads the first level of the depth
-pyramid of the frame before (``HiZPair``, which it asks for no level above the first), the colour of the frame before (``WebGPUFrameHistory``), the ray scene and the frame's light buffer. The cache has 32 x 16 x 32
+pyramid of the frame before (``HiZPair``, which it asks for no level above the first), the colour of the frame before (``ColorHistory``), the ray scene and the frame's light buffer. The cache has 32 x 16 x 32
 probes (``CACHE_CELLS``) of 6 faces each. Its atlas is 6 x 32 = 192 texels wide and 32 x 16 = 512 high, which is 98,304 texels. A frame that updates
 them all spends four rays on each (``CACHE_RAYS`` in ``rt_gi.slang``), 393,216 in all. The pixels of a 1920 by 1080 frame take 259,200 rays (an eighth of its pixels).
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpuraygi.py
+.. literalinclude:: ../../OpenGLContext/passes/device/raybounce.py
    :language: python
    :start-at: common = (depth, gbuffer.normal, gbuffer.surface, pyramid, previous_colour, previous_depth)
    :end-at: return self._filter.run(
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpuraygi.py, WebGPURayGI.trace
+   :caption: OpenGLContext/passes/device/raybounce.py, RayBounce.trace
 
 The draws read the cache in order. The cache pass reads the atlas of the frame before (``before``) and writes ``written``. The trace pass
 reads ``written``, so a pixel's rays find the cache's light of this frame. The two atlases swap each frame.
@@ -420,7 +420,7 @@ depth buffer's precision falls with distance. The pixels are traced in a checker
 A dispatch over the half-size target in which half the pixels trace leaves half the lanes of each wave idle while the others trace, so
 ``compact_trace_compute`` writes a target half as wide whose texel ``x`` of a row is the row's ``x``-th traced pixel, and ``expand_compute`` puts
 each in its place in ``ray-gi.traced`` and gives the pixels between them the cache's light where they are far and nothing where they are not
-(``WebGPURayGI.COMPACT``; the reference trace, which traces every pixel, runs ``trace_compute`` over the whole target). The two passes give the samples
+(``RayBounce.COMPACT``; the reference trace, which traces every pixel, runs ``trace_compute`` over the whole target). The two passes give the samples
 the one pass gives, texel for texel (``tests/unit/test_vulkan_ray_gi_checkerboard.py``). Each ray's direction comes from a
 per-pixel offset (gradient noise). The offset steps along a low-discrepancy additive sequence, advanced by the frame and the ray number. Its
 constants, 0.7548776662 and 0.5698402910, are the inverses of the plastic number 1.3247 and of its square:
@@ -503,12 +503,12 @@ shaded where it is met, because the cache pass reads no colour of the frame befo
 bounces chain through the cache. The weight of the new
 sample is set on the CPU:
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpuraygi.py
+.. literalinclude:: ../../OpenGLContext/passes/device/raybounce.py
    :language: python
    :start-at: window = cache_window(model_view, cell)
    :end-at: self._gi.write(
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpuraygi.py, WebGPURayGI.trace
+   :caption: OpenGLContext/passes/device/raybounce.py, RayBounce.trace
 
 .. math::
 
@@ -544,7 +544,7 @@ a reflection's hit writes the frame's number at the first of the eight probes it
 
 A probe that is not in use still lights the hits of the probes that are, so it is kept fresh, and its sample weighs what the samples of the four
 frames it stands for would, :math:`1 - (1 - w)^4`. In the showcase's town a fifth of the probes are in use, in the bridge a third and in the
-garden a half. ``WebGPURayGI.SPARE`` set false updates every probe alike.
+garden a half. ``RayBounce.SPARE`` set false updates every probe alike.
 
 The age is the number of frames the cache has been written. It restarts at 0 where the cache cannot be read: the first frame, another cell
 size, or a frame drawn while the ray scene was being built. For the first 9 frames the weight is :math:`1/(\text{age}+1)`, which makes the texel
@@ -630,7 +630,7 @@ The filter, the history and the correction
 eye of the first pixel of the 2 x 2 block. The distance is 0 in w where that pixel is not a surface the rays are traced for. The filter then reads one texel for each
 neighbour in place of the depth, the normal and the surface class of the G-buffer.
 
-``RayFilter`` (``webgpurayfilter.py``) runs ``rt_gi_resolve.slang`` three times with the strides ``STRIDES = (1, 3, 7)``.
+``RayFilter`` (``rayfilter.py``) runs ``rt_gi_resolve.slang`` three times with the strides ``STRIDES = (1, 3, 7)``.
 
 .. literalinclude:: ../../OpenGLContext/shaders/slang/_ray_resolve.slang
    :language: hlsl
@@ -649,12 +649,12 @@ has just come into view reaches 22 pixels and is smooth from its first frame. Th
 up to 64, and the pixel averages them evenly until that weighs less than the weight below, so the light of a surface newly in view settles
 at the rate its own frames allow however long the view about it has been gathering.
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpurayfilter.py
+.. literalinclude:: ../../OpenGLContext/passes/device/rayfilter.py
    :language: python
    :start-at: weight = view_weight(self._age, self._unchanged, self._still, moved)
    :end-at: source = target
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpurayfilter.py, RayFilter.run
+   :caption: OpenGLContext/passes/device/rayfilter.py, RayFilter.run
 
 The history weight is :math:`\max(\min(0.08, \max(1/64, 1/(s+1))), 1/(\text{age}+1))` after :math:`s` still frames (``frame_weight``). The
 first frames are an even average, and later frames are an exponential average worth 24 samples with a 90 per cent step response of 28 frames
@@ -700,14 +700,14 @@ Settling
 
 Both the filter and the cache change the picture for hundreds of frames after the scene changes. ``BounceSettling`` counts them.
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpuraygi.py
+.. literalinclude:: ../../OpenGLContext/passes/device/raybounce.py
    :language: python
    :pyobject: BounceSettling
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpuraygi.py, BounceSettling
+   :caption: OpenGLContext/passes/device/raybounce.py, BounceSettling
 
 The count restarts where the ray scene's version differs from the frame before's. It also restarts where the cache has no frame before it.
-``WebGPURayGI.converging`` is the larger of this count (``BOUNCE_FRAMES``, 400) and the filter's grain count (24). ``Context.framesToConverge()``
+``RayBounce.converging`` is the larger of this count (``BOUNCE_FRAMES``, 400) and the filter's grain count (24). ``Context.framesToConverge()``
 stays above 0 until both are done, so an on-demand window keeps drawing and a settled capture waits (``capture.py``,
 ``testing/scenes.settled_image``). A view that stands still takes 400 frames to show a room lit by its chained bounces, because each frame adds one link to the chain.
 
@@ -846,7 +846,7 @@ When to prefer each:
 - No indirect option at all: the environment's ambient light, with ambient occlusion for contact darkening.
 
 Where each applies in the engine: the GL pass applies lightmaps (directional and ambient) and ``LightProbeGrid``. The Vulkan and WebGPU pass
-applies an ambient lightmap and a ``LightGrid`` (``docs/renderapi.rst``). It reads no directional lightmap (``webgpupass.py`` decodes only
+applies an ambient lightmap and a ``LightGrid`` (``docs/renderapi.rst``). It reads no directional lightmap (``devicepass.py`` decodes only
 non-directional lightmap maps), and its pass modules do not name ``LightProbeGrid``. With ``gi.method='rays'`` or ``gi.method='screen'`` on, light baked into the
 image-based diffuse term is part of the term the bounce light replaces where it covers (``docs/vulkan.rst``, limits of "Traced global illumination"),
 so the two do not stack.
@@ -1054,10 +1054,10 @@ Read a target from your own context:
 
 .. code-block:: python
 
-   from OpenGLContext.passes import webgpudebug
+   from OpenGLContext.passes import debugtargets
 
-   image, legend = webgpudebug.picture(context, 'ray-gi.cache')
-   texels = webgpudebug.read(context, 'ray-gi.traced')
+   image, legend = debugtargets.picture(context, 'ray-gi.cache')
+   texels = debugtargets.read(context, 'ray-gi.traced')
 
 ``PassLog.attach(context.windowsystem.device)`` lists the passes of each frame, including the eight above. :ref:`frame-debug-targets` has
 the rest of the debugging.

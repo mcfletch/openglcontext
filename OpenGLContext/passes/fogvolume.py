@@ -5,7 +5,7 @@ column of the view (``columns`` by ``rows`` of them) and a slice of its depth, t
 :data:`NEAR` to the grid's ``range``.  ``shaders/slang/fog_inject.slang`` gives each cell the light the medium scatters toward the
 eye and the medium's extinction, ``fog_integrate.slang`` accumulates both along each column, and ``fog_apply.slang`` takes the
 accumulated light and transmittance at each pixel's depth and composites them over the lit image.  The passes are
-:mod:`OpenGLContext.passes.webgpufog`'s; this module holds what they are made from.
+:mod:`OpenGLContext.passes.device.fogpasses`'s; this module holds what they are made from.
 
 See ``docs/vulkan.rst#vulkan-volumetric-fog``.
 """
@@ -19,7 +19,8 @@ from typing import Any, NamedTuple, Optional
 import numpy as np
 
 from OpenGLContext import renderoptions
-from OpenGLContext.passes import atmosphere, webgpulights, webgpuscene
+from OpenGLContext.passes import atmosphere
+from OpenGLContext.passes.device import lighttiles, framescene
 from OpenGLContext.passes.atmosphere import NO_SKY, SkyLight
 from OpenGLContext.scenegraph.fog import VolumetricMedium
 
@@ -112,11 +113,11 @@ class FogLights(NamedTuple):
     #: A bit for each of the rows whose visibility is a traced ray, at most :data:`TRACED_LIGHTS` of them.
     traced: int
     #: The rows of the lights the apply pass integrates along the view rays instead (:func:`halo_split`), at most :data:`HALO_LIGHTS`.
-    halos: np.ndarray = np.zeros((0, webgpulights.ROW_FLOATS), dtype=np.float32)
+    halos: np.ndarray = np.zeros((0, lighttiles.ROW_FLOATS), dtype=np.float32)
 
 
 def fog_lights(rows: np.ndarray, headlight: bool, casting: int = 0, more: Optional[np.ndarray] = None) -> FogLights:
-    """The lights a medium is lit by: the :data:`MAX_FOG_LIGHTS` that matter most to the eye (:func:`~OpenGLContext.passes.webgpulights.nearest_indices`), except a headlight, which lights what is seen and not the air between.
+    """The lights a medium is lit by: the :data:`MAX_FOG_LIGHTS` that matter most to the eye (:func:`~OpenGLContext.passes.device.lighttiles.nearest_indices`), except a headlight, which lights what is seen and not the air between.
 
     ``rows`` are the frame's lamps in the light buffer's layout (``headlight`` saying whether the last is the headlight) and ``more`` the
     rows of the lights that follow them there, such as the emissive shapes'.  ``casting`` has a bit for each lamp with a ray of its own;
@@ -124,7 +125,7 @@ def fog_lights(rows: np.ndarray, headlight: bool, casting: int = 0, more: Option
     """
     lamps = rows[:-1] if headlight and len(rows) else rows
     pool = lamps if more is None or not len(more) else np.concatenate([lamps, more])
-    chosen = webgpulights.nearest_indices(pool, MAX_FOG_LIGHTS)
+    chosen = lighttiles.nearest_indices(pool, MAX_FOG_LIGHTS)
     origins = tuple(at if at < len(lamps) else NO_ORIGIN for at in chosen)
     casts = 0
     for place, (at, origin) in enumerate(zip(chosen, origins)):
@@ -152,7 +153,7 @@ def halo_split(lights: FogLights, casting: int, rays: bool, limit: int = HALO_LI
             shadowed = bool(lights.traced >> place & 1)
         else:
             shadowed = bool(row[_SAMPLED] > 0.5) or (origin < 32 and bool(casting >> origin & 1))
-        if int(row[webgpulights.KIND] + 0.5) in (2, 3) and not shadowed and len(halos) < limit:
+        if int(row[lighttiles.KIND] + 0.5) in (2, 3) and not shadowed and len(halos) < limit:
             halos.append(place)
         else:
             keep.append(place)
@@ -222,8 +223,8 @@ def params_block(plan: FogPlan, previous: Optional[np.ndarray], frame: int, reac
     model_view = np.asarray(plan.model_view, dtype=np.float64)
     eye_to_world = np.linalg.inv(model_view)
     inverse_projection = np.linalg.inv(np.asarray(plan.projection, dtype=np.float64))
-    head = (webgpuscene.matrix_bytes(eye_to_world) + webgpuscene.matrix_bytes(inverse_projection)
-            + webgpuscene.matrix_bytes(np.identity(4) if previous is None else previous))
+    head = (framescene.matrix_bytes(eye_to_world) + framescene.matrix_bytes(inverse_projection)
+            + framescene.matrix_bytes(np.identity(4) if previous is None else previous))
     jx, jy, jz = jitter(frame)
     rows = np.array([
         (grid.columns, grid.rows, grid.slices, 0.0 if previous is None else 1.0),
@@ -262,8 +263,8 @@ def apply_block(plan: FogPlan, size: tuple[int, int], halo_scale: int = 1) -> by
     """
     grid = plan.grid
     halos = plan.lights.halos
-    block = (webgpuscene.matrix_bytes(np.linalg.inv(np.asarray(plan.drawn, dtype=np.float64)))
-             + webgpuscene.matrix_bytes(plan.projection)
+    block = (framescene.matrix_bytes(np.linalg.inv(np.asarray(plan.drawn, dtype=np.float64)))
+             + framescene.matrix_bytes(plan.projection)
              + np.array([
                  (grid.columns, grid.rows, grid.slices, plan.exposure),
                  (NEAR, grid.log_ratio, grid.range, SKY_REACH),

@@ -1,5 +1,5 @@
 // The G-buffer a layer that draws with a shader of its own (terrain, vegetation) leaves for the screen-space passes
-// (passes/webgpugbuffer.py): _layer_gbuffer_inc.glsl, written by the layer's `*_gbuffer` fragment entries in the pass that
+// (passes/device/gbuffertargets.py): _layer_gbuffer_inc.glsl, written by the layer's `*_gbuffer` fragment entries in the pass that
 // draws the frame's opaque surfaces again.
 //
 // `albedo` is the surface's linear colour, `ambient` the ambient light it was lit with, already multiplied by the frame's

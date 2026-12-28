@@ -196,7 +196,7 @@ def test_a_thread_pool_paints_off_the_calling_thread_and_the_sky_arrives_on_a_la
 
 
 def test_a_sky_painted_on_a_worker_arrives_prepared_for_the_environment_light():
-    from OpenGLContext.passes import webgpuibl
+    from OpenGLContext.passes.device import environmentprobe
 
     workers = Workers()
     weather = Weather(overcast=0.0)
@@ -206,4 +206,4 @@ def test_a_sky_painted_on_a_worker_arrives_prepared_for_the_environment_light():
     sky.sync()
     workers.run()
     assert sky.sync() is True
-    assert webgpuibl.prepared_panorama(background._equirect) is not None
+    assert environmentprobe.prepared_panorama(background._equirect) is not None

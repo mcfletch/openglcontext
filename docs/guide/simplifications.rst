@@ -41,7 +41,7 @@ The table orders the notes by the largest saving each could give. Each figure is
      - up to 1.2 ms
      - no
      - no
-     - ``webgpurayshadows.py``, ``_lit_shadows.slang``
+     - ``rayshadows.py``, ``_lit_shadows.slang``
    * - 2
      - Tile lists with no depth range
      - 0.3 to 0.7 ms
@@ -65,7 +65,7 @@ The table orders the notes by the largest saving each could give. Each figure is
      - up to 0.5 ms
      - yes
      - yes
-     - ``webgpupass.py``, ``pbr_lit.slang``
+     - ``devicepass.py``, ``pbr_lit.slang``
    * - 6
      - The four filter passes of the sampled shadows
      - 0.1 to 0.35 ms, 0.14 ms CPU
@@ -89,25 +89,25 @@ The table orders the notes by the largest saving each could give. Each figure is
      - 0.1 ms
      - no
      - no
-     - ``webgpugbuffer.py``
+     - ``gbuffertargets.py``
    * - 10
      - The bounce light builds the whole depth pyramid
      - 0.05 ms, 0.36 ms CPU
      - yes
      - yes
-     - ``webgpuraygi.py``
+     - ``raybounce.py``
    * - 11
      - The second outputs of the apply passes
      - 0.07 to 0.15 ms where occlusion is off
      - yes
      - yes
-     - ``webgpureflections.py``, ``webgpugi.py``
+     - ``screenreflections.py``, ``screenbounce.py``
    * - 12
      - Two blended runs and their composites
      - up to 0.1 ms
      - no
      - no
-     - ``webgpupass.py``, ``oit.slang``
+     - ``devicepass.py``, ``oit.slang``
    * - 13
      - The pyramid's nine reduce passes
      - 0.4 ms CPU
@@ -121,7 +121,7 @@ The notes
 1. Lights past the mask's four channels are traced in the lit pass
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Made. ``OWN_RAYS`` in ``webgpurayshadows.py`` is eight, and the shadow mask (``rt_shadow_mask:mask_compute``) holds all eight in the four
+Made. ``OWN_RAYS`` in ``rayshadows.py`` is eight, and the shadow mask (``rt_shadow_mask:mask_compute``) holds all eight in the four
 channels of each of two textures, so the lit pass traces no ray. The mask traces the first four lights from the depth alone. It starts the
 rays of the lights five to eight off the surface's vertex normal, which the depth prepass writes into an ``RG16F`` attachment, because a
 normal found from the depth shadows them differently from the surface's own rays. On a Radeon 8060S the hero's lit pass takes 1.07 ms less,
@@ -148,7 +148,7 @@ writes the colour once saves two reads and two writes, 66 MB or 0.26 ms, and two
 removes occlusion from the ambient light that the other two leave uncovered (``reflections.specular``, ``gi.diffuse``), so a merged pass has to keep their order
 inside one shader. Risk: moderate, because the three modules and their tests change together, and the options that are off make the merged shader take three
 variants. The 1.1 ms of the plan's "applies of the corrections" is the time of the passes themselves; the saving is the colour's traffic, not that time. Made for
-frames with reflections and occlusion on, with the bounce light or without it (``webgpuscreenapply``): 0.32 ms of GPU time on the showcase at 1080p, on a Radeon 8060S.
+frames with reflections and occlusion on, with the bounce light or without it (``screencorrections``): 0.32 ms of GPU time on the showcase at 1080p, on a Radeon 8060S.
 
 4. Idle probes of the irradiance cache
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -202,7 +202,7 @@ the pair moves about 33 MB less at 1920 by 1080, 0.13 ms. An 11-bit float has no
 10. The bounce light builds the whole depth pyramid
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-``WebGPURayGI.trace`` calls ``self._hiz.step(frame, depth)``, which builds every level. ``rt_gi.slang`` declares the pyramid and does not read it:
+``RayBounce.trace`` calls ``self._hiz.step(frame, depth)``, which builds every level. ``rt_gi.slang`` declares the pyramid and does not read it:
 ``previous_depth`` is level 0 of the pyramid of the frame before. ``step(frame, depth, full=False)`` builds the first level only, which is what
 the traced reflections ask for. With the screen-space reflections off, nothing reads the upper levels, and nine reduce passes at 1080p are recorded for nothing: 0.05 ms of
 GPU time (the pyramid column of the cost table) and 0.36 ms of CPU. Exact and cheap. Made: the bounce light asks for the first level alone.
@@ -213,7 +213,7 @@ GPU time (the pyramid column of the cost table) and 0.36 ms of CPU. Exact and ch
 ``ssr_apply`` writes ``reflections.specular`` and ``ssgi_apply`` writes ``gi.diffuse`` beside the corrected colour (two attachments of RGBA16F). Only the
 occlusion's apply reads them, as the ambient light it corrects. With ``occlusion.method`` off each write is 16.6 MB at 1080p for nothing, 0.07 ms apiece. A
 variant with one attachment is exact; the debug targets of the two textures are then absent in that configuration. With the reflections and the occlusion both on, neither texture is made: one
-draw applies them and the bounce light (``webgpuscreenapply``).
+draw applies them and the bounce light (``screencorrections``).
 
 12. Two blended runs and their composites
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

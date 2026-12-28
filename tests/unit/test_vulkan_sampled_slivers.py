@@ -11,7 +11,7 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
-from OpenGLContext.passes import webgpurayshadows  # noqa: E402 after the skip
+from OpenGLContext.passes.device import rayshadows  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.basenodes import (  # noqa: E402 after the skip
     Box, NavigationInfo, PointLight, Shape, Transform, Viewpoint,
 )
@@ -40,7 +40,7 @@ def drawn(monkeypatch, **named):
     reason = vulkan_unavailable(prefer='software')
     if reason:
         pytest.skip(reason)
-    monkeypatch.setattr(webgpurayshadows, 'OWN_RAYS', 0)
+    monkeypatch.setattr(rayshadows, 'OWN_RAYS', 0)
     with scene_context(rails_behind_a_wall(**named), size=SIZE, api='vulkan', software=True, ibl='off', shadowing={'method': 'rays'}, quality={'temporalAA': 'off'}, lights={'sampleFrom': 1},
                        bloom=False) as context:
         if not context.windowsystem.device.ray_queries:

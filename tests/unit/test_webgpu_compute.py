@@ -33,7 +33,7 @@ def device():
     reason = webgpu_unavailable()
     if reason:
         pytest.skip(reason)
-    from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
+    from OpenGLContext.backends.webgpu.device import WebGPUDevice
 
     made = WebGPUDevice.create()
     yield made

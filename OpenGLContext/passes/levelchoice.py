@@ -69,7 +69,7 @@ class LevelChoice:
         ``generation`` changes when ``paths`` are other ones, as a count of changes to the scene's paths does.  Each viewer costs one product of the stacked world matrices and two array
         expressions, as a single camera does.  A frame whose matrices, cameras and level fields are those of the last choice makes none.
         ``ready`` says the pass has made what the last frame drew, which a warming node waits for before it shows its next level.
-        ``motion`` is a value that stays the same while no node above a path moves (a :class:`~OpenGLContext.passes.webgpuwatch.Stamp`'s count): a call
+        ``motion`` is a value that stays the same while no node above a path moves (a :class:`~OpenGLContext.passes.device.changewatch.Stamp`'s count): a call
         that gives the motion of the last choice, with the same paths, cameras and level fields, takes that choice to stand and asks no path for its matrix.
         """
         if not paths or not viewers:

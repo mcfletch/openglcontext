@@ -1,19 +1,19 @@
 """WebGPU: a wgpu device and offscreen targets, and no GL context.
 
 ``api='webgpu'`` contexts open here.  The window system makes the device
-(:class:`~OpenGLContext.renderapi.webgpu.device.WebGPUDevice`), a colour target
+(:class:`~OpenGLContext.backends.webgpu.device.WebGPUDevice`), a colour target
 and a depth target of the definition's size, and draws the frames the main loop
 asks for into them.  There is no window and no swap: :meth:`readFrame` reads
 the colour target back, top row first, which is what a capture or a test
 compares.  The adapter follows ``OPENGLCONTEXT_WEBGPU_ADAPTER``, the definition's
-``webgpuAdapter`` and ``LIBGL_ALWAYS_SOFTWARE``; see :func:`OpenGLContext.renderapi.webgpu.device.choose_adapter`.
+``webgpuAdapter`` and ``LIBGL_ALWAYS_SOFTWARE``; see :func:`OpenGLContext.backends.webgpu.device.choose_adapter`.
 """
 from __future__ import annotations
 
 from typing import Any, Optional, cast
 
-from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
-from OpenGLContext.renderapi.webgpu.presentable import NotPresentable
+from OpenGLContext.backends.webgpu.device import WebGPUDevice
+from OpenGLContext.backends.webgpu.presentable import NotPresentable
 from OpenGLContext.windowsystem.devicewindow import (
     COLOR_FORMAT, DEPTH_FORMAT, DeviceTargets, OffscreenDeviceWindowSystem,
 )
@@ -39,7 +39,7 @@ class WebGPUTargets(DeviceTargets):
         """Make the device on the adapter ``adapterChoice`` names, which the definition's ``webgpuAdapter`` gives.
 
         Where there is a window's :attr:`canvas`, the adapter must be able to present to it, or this raises
-        :class:`~OpenGLContext.renderapi.webgpu.presentable.NotPresentable` naming the adapter, the window system and the adapters that can.
+        :class:`~OpenGLContext.backends.webgpu.presentable.NotPresentable` naming the adapter, the window system and the adapters that can.
         """
         self.adapterChoice = adapterChoice
         try:

@@ -1,7 +1,7 @@
 """Draws a polished floor with a bright box standing on it on a Vulkan context, with screen-space reflections or ambient occlusion on.
 
 The script draws a few frames and reads back the passes' own targets (``reflections.corrected``, ``reflections.traced``,
-``occlusion.occlusion``, ``occlusion.corrected``) through :mod:`OpenGLContext.passes.webgpudebug`.  The options are those of the
+``occlusion.occlusion``, ``occlusion.corrected``) through :mod:`OpenGLContext.passes.device.debugtargets`.  The options are those of the
 context: ``reflections.method`` and ``occlusion.method`` ``screen`` here, ``rays`` where the
 device has ray queries.  ``software=False`` draws on the graphics card.
 
@@ -15,7 +15,7 @@ from typing import Any
 
 import numpy as np
 
-from OpenGLContext.passes import webgpudebug
+from OpenGLContext.passes.device import debugtargets
 from OpenGLContext.scenegraph.basenodes import Appearance, Box, NavigationInfo, Shape, Transform, Viewpoint
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.scenes import drawn_image, scene_context
@@ -52,7 +52,7 @@ def drawn_targets(names: tuple[str, ...], size: tuple[int, int] = (64, 64), fram
         for _ in range(frames):
             drawn_image(context)
         for name in names:
-            texels = webgpudebug.read(context, name)
+            texels = debugtargets.read(context, name)
             found[name] = np.asarray(texels, dtype=np.float32) / (255.0 if texels.dtype == np.uint8 else 1.0)
     return found
 

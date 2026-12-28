@@ -1,15 +1,16 @@
 """The G-buffer of a WebGPU context: the cases of ``test_gbuffer.py`` (GL) on a device.
 
 A metallic sphere is drawn with ``occlusion.method`` on, which makes the frame draw its opaque lit surfaces again into the G-buffer's
-targets (:mod:`OpenGLContext.passes.webgpugbuffer`), and the targets are read back from the device.
+targets (:mod:`OpenGLContext.passes.device.gbuffertargets`), and the targets are read back from the device.
 """
 import numpy as np
 import pytest
 
 from OpenGLContext.loaders.loader import Loader
-from OpenGLContext.passes import gbuffer, normalcoding, webgpugbuffer
-from OpenGLContext.passes.renderpass import webgpu_pass
-from OpenGLContext.passes.webgpuambientocclusion import WebGPUAmbientOcclusion
+from OpenGLContext.passes import gbuffer, normalcoding
+from OpenGLContext.passes.device import gbuffertargets
+from OpenGLContext.passes.renderpass import device_pass
+from OpenGLContext.passes.device.screenocclusion import ScreenOcclusion
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.scenes import drawn_image, scene_context
@@ -84,13 +85,13 @@ def test_the_specular_weight_is_the_reflectance_the_lobe_applies(frame):
 
 def test_the_attachments_have_the_size_of_the_frame_and_fit_the_bytes_a_device_guarantees(frame):
     assert frame.textures.size == (SIZE, SIZE)
-    assert webgpugbuffer.BYTES_PER_SAMPLE == 32
+    assert gbuffertargets.BYTES_PER_SAMPLE == 32
     for texture in frame.textures.attachments:
         assert (texture.width, texture.height) == (SIZE, SIZE)
 
 
 def test_the_lit_colour_is_the_same_with_the_attachments_as_without(monkeypatch):
-    monkeypatch.setattr(WebGPUAmbientOcclusion, 'apply', lambda self, frame, scene, *args, **named: scene)
+    monkeypatch.setattr(ScreenOcclusion, 'apply', lambda self, frame, scene, *args, **named: scene)
     with scene_context(sphere(), size=(SIZE, SIZE), api='webgpu') as context:
         plain = drawn_image(context).astype(int)
     with scene_context(sphere(), size=(SIZE, SIZE), api='webgpu', occlusion={'method': 'screen'}) as context:
@@ -116,7 +117,7 @@ def test_many_copies_of_one_shape_are_written_from_the_one_instanced_draw():
     with scene_context(copies, size=(SIZE, SIZE), api='webgpu', occlusion={'method': 'screen'}) as context:
         drawn_image(context)
         roughness, _metallic, kind = gbuffer.decode_surface(Frame(context).read('surface'))
-        planned = webgpu_pass(context).prepare(context)
+        planned = device_pass(context).prepare(context)
     assert [draw.instanced for draw in planned.gbuffer_draws] == [True]
     covered = kind == gbuffer.SURFACE_OPAQUE
     assert covered.sum() > 400
@@ -126,16 +127,16 @@ def test_many_copies_of_one_shape_are_written_from_the_one_instanced_draw():
 def test_a_frame_with_no_screen_space_option_writes_no_attachments():
     with scene_context(sphere(), size=(SIZE, SIZE), api='webgpu') as context:
         drawn_image(context)
-        assert webgpu_pass(context).screen.gbuffer_textures is None
+        assert device_pass(context).screen.gbuffer_textures is None
 
 
 def test_the_attachments_are_given_back_when_the_option_stops():
     with scene_context(sphere(), size=(SIZE, SIZE), api='webgpu', occlusion={'method': 'screen'}) as context:
         drawn_image(context)
-        assert webgpu_pass(context).screen.gbuffer_textures is not None
+        assert device_pass(context).screen.gbuffer_textures is not None
         context.contextDefinition.occlusion.method = 'off'
         drawn_image(context)
-        assert webgpu_pass(context).screen.gbuffer_textures is None
+        assert device_pass(context).screen.gbuffer_textures is None
 
 
 def test_a_document_material_is_lit_by_x3d_rules_and_writes_no_surface():
@@ -154,7 +155,7 @@ def test_a_device_that_cannot_read_depth_texels_writes_none_and_says_so_once(cap
         with caplog.at_level('INFO', logger='OpenGLContext.passes'):
             for _ in range(3):
                 image = drawn_image(context)
-        assert webgpu_pass(context).screen.gbuffer_textures is None
+        assert device_pass(context).screen.gbuffer_textures is None
     assert image[SIZE // 2, SIZE // 2].min() > 20
     said = [record for record in caplog.records
             if 'occlusion.method is off: the device cannot read a depth texture texel by texel' in record.getMessage()]

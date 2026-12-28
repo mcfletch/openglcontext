@@ -4,7 +4,7 @@ import gc
 import numpy as np
 import pytest
 
-from OpenGLContext.passes import webgpuscene, webgpustore, webgpuwatch
+from OpenGLContext.passes.device import framescene, staticstore, changewatch
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.nodepath import NodePath
 from OpenGLContext.scenegraph.skinstate import SKIN_STATE
@@ -68,10 +68,10 @@ def view():
 
 def held(count=12):
     rng = np.random.default_rng(3)
-    store = webgpustore.StaticStore()
+    store = staticstore.StaticStore()
     found = []
     for number in range(count):
-        tail = rng.random(webgpustore.TAIL_FLOATS).astype(np.float32).tobytes()
+        tail = rng.random(staticstore.TAIL_FLOATS).astype(np.float32).tobytes()
         shape = Shape()
         found.append((shape, store.hold(shape, Static(tail, Mesh(3 * number + 3, 10 * number, number)), place(number * 0.5),
                                         ('page', number % 3))))
@@ -84,7 +84,7 @@ def drawn(store, entries):
 
 def records(store, entries):
     """Every instance record the view's runs hold, one bytes object each."""
-    size = webgpuscene.OBJECT_BYTES
+    size = framescene.OBJECT_BYTES
     return sorted(blocks[at:at + size] for _key, blocks, _parts, _dynamic in drawn(store, entries) for at in range(0, len(blocks), size))
 
 
@@ -117,8 +117,8 @@ def test_an_entry_that_moved_is_drawn_in_a_run_of_its_own_and_is_static_again_af
     assert sum(dynamic for *_rest, dynamic in runs) == 1
     assert store.dynamic_entries() == [entries[0]]
     generation = store.generation
-    assert store.rest(10 + webgpustore.REST_FRAMES - 1) == 0 and entries[0].dynamic
-    assert store.rest(10 + webgpustore.REST_FRAMES + 1) == 1
+    assert store.rest(10 + staticstore.REST_FRAMES - 1) == 0 and entries[0].dynamic
+    assert store.rest(10 + staticstore.REST_FRAMES + 1) == 1
     assert not entries[0].dynamic and store.dynamic_entries() == []
     assert store.generation > generation
     assert len(drawn(store, entries)) == before
@@ -144,7 +144,7 @@ def test_an_entry_counts_the_holds_and_the_times_it_starts_or_stops_moving():
     moved = entry.serial
     store.hold(shape, Static(entry.tail, entry.static.mesh), place(5.0), ('page', 0))
     assert entry.serial != moved and other.serial == serials[1]
-    store.rest(10 * webgpustore.REST_FRAMES)
+    store.rest(10 * staticstore.REST_FRAMES)
     assert other.serial == serials[1]
 
 
@@ -154,14 +154,14 @@ def members(store, node):
 
 
 def test_the_entries_under_a_transform_are_found_by_its_node_and_not_after_they_are_collected():
-    store = webgpustore.StaticStore()
+    store = staticstore.StaticStore()
     outer = basenodes.Transform(translation=(1, 0, 0))
     inner = basenodes.Transform(translation=(0, 1, 0))
     group = basenodes.Group()
     first, second = Shape(), Shape()
     path = NodePath([outer, inner, group])
-    a = store.hold(first, Static(bytes(4 * webgpustore.TAIL_FLOATS), Mesh(3, 0, 0)), place(0.0), ('page', 0), path)
-    b = store.hold(second, Static(bytes(4 * webgpustore.TAIL_FLOATS), Mesh(3, 0, 0)), place(1.0), ('page', 0), NodePath([outer]))
+    a = store.hold(first, Static(bytes(4 * staticstore.TAIL_FLOATS), Mesh(3, 0, 0)), place(0.0), ('page', 0), path)
+    b = store.hold(second, Static(bytes(4 * staticstore.TAIL_FLOATS), Mesh(3, 0, 0)), place(1.0), ('page', 0), NodePath([outer]))
     assert members(store, outer) == {a, b}
     assert members(store, inner) == {a}
     assert members(store, group) == set()
@@ -176,7 +176,7 @@ def test_a_signal_from_a_transform_moves_and_any_other_changes():
     outer = basenodes.Transform(translation=(1, 0, 0))
     shape = basenodes.Shape(geometry=basenodes.Box())
     outer.children = [shape]
-    changes = webgpuwatch.Changes()
+    changes = changewatch.Changes()
     changes.watch_path(NodePath([outer, shape]))
     count = changes.generation
     outer.translation = (2, 0, 0)
@@ -207,10 +207,10 @@ def test_a_move_writes_the_columns_of_the_entries_it_names_and_no_others():
 
 
 def glowing(count=6, glowers=(1, 4)):
-    store = webgpustore.StaticStore()
+    store = staticstore.StaticStore()
     found = []
     for number in range(count):
-        tail = np.zeros(webgpustore.TAIL_FLOATS, np.float32)
+        tail = np.zeros(staticstore.TAIL_FLOATS, np.float32)
         if number in glowers:
             tail[4:7] = (5.0, 4.0, 3.0)
         shape = Shape()
@@ -223,8 +223,8 @@ def test_the_lights_of_a_moved_shape_are_where_it_went_and_those_of_the_others_a
     entries = [entry for _shape, entry in found]
     assert len(store.emitters(1.0)) == 2
     made = []
-    original = webgpustore.StaticStore._emitters_of
-    monkeypatch.setattr(webgpustore.StaticStore, '_emitters_of', lambda self, chosen, *given: made.append(len(chosen)) or original(self, chosen, *given))
+    original = staticstore.StaticStore._emitters_of
+    monkeypatch.setattr(staticstore.StaticStore, '_emitters_of', lambda self, chosen, *given: made.append(len(chosen)) or original(self, chosen, *given))
     store.move([entries[1]], [place(20.0)])
     lights = store.emitters(1.0)
     assert len(lights) == 2 and sorted(float(each) for each in lights.position[:, 0]) == pytest.approx([4.0, 20.0])
@@ -254,7 +254,7 @@ def test_a_level_a_node_chooses_is_not_a_change_to_what_the_shapes_are_drawn_fro
     from OpenGLContext.scenegraph import lod  # noqa: PLC0415 only this test chooses a level
 
     chain = lod.LOD(level=[basenodes.Group(), basenodes.Group()], range=[10.0])
-    changes = webgpuwatch.Changes()
+    changes = changewatch.Changes()
     changes.watch_path(NodePath([chain]))
     count = changes.generation
     assert chain.show(1) is True
@@ -291,20 +291,20 @@ def test_runs_are_given_the_columns_of_the_entries_where_the_caller_holds_them()
 
 
 def test_a_posed_entry_is_drawn_with_the_moving_runs_and_is_not_an_entry_that_comes_to_rest():
-    store = webgpustore.StaticStore()
+    store = staticstore.StaticStore()
     shape, other = Shape(), Shape()
-    figure = store.hold(shape, Static(bytes(4 * webgpustore.TAIL_FLOATS), Mesh(3, 0, 0)), place(0.0), ('page', 0), posed=True)
-    plain = store.hold(other, Static(bytes(4 * webgpustore.TAIL_FLOATS), Mesh(3, 3, 3)), place(1.0), ('page', 0))
+    figure = store.hold(shape, Static(bytes(4 * staticstore.TAIL_FLOATS), Mesh(3, 0, 0)), place(0.0), ('page', 0), posed=True)
+    plain = store.hold(other, Static(bytes(4 * staticstore.TAIL_FLOATS), Mesh(3, 3, 3)), place(1.0), ('page', 0))
     assert figure.dynamic and figure.posed and store.posed_entries() == [figure]
     assert store.dynamic_entries() == []
-    assert store._spheres[figure.slot][3] == pytest.approx(1.5 * webgpustore.POSED_REACH)
+    assert store._spheres[figure.slot][3] == pytest.approx(1.5 * staticstore.POSED_REACH)
     runs = store.runs([figure, plain], view(), False)
     assert sorted(run.dynamic for run, _turned in runs) == [False, True]
     store.move([figure], [place(2.0)], frame=1)
     store.begin_frame()
     assert np.allclose(store.before(np.array([figure.slot]))[0], place(2.0)), 'a posed entry is where it was a frame ago'
     assert store.rest(10_000) == 0 and figure.dynamic
-    again = store.hold(shape, Static(bytes(4 * webgpustore.TAIL_FLOATS), Mesh(3, 0, 0)), place(0.0), ('page', 0))
+    again = store.hold(shape, Static(bytes(4 * staticstore.TAIL_FLOATS), Mesh(3, 0, 0)), place(0.0), ('page', 0))
     assert again is figure and not figure.dynamic and not figure.posed and store.posed_entries() == []
 
 
@@ -315,8 +315,8 @@ def test_the_place_of_an_entry_is_the_path_to_the_last_transform_of_its_path_and
     outer = basenodes.Transform(translation=(1.0, 2.0, 3.0), children=[turned])
     root = basenodes.Group(children=[outer])
     path = NodePath([root]) + outer + turned + inner + shape     # each path made from its parent, as a walk makes them
-    store = webgpustore.StaticStore()
-    entry = store.hold(Shape(), Static(bytes(4 * webgpustore.TAIL_FLOATS), Mesh(3, 0, 0)), path.transformMatrix(), ('page', 0), path)
+    store = staticstore.StaticStore()
+    entry = store.hold(Shape(), Static(bytes(4 * staticstore.TAIL_FLOATS), Mesh(3, 0, 0)), path.transformMatrix(), ('page', 0), path)
     place = entry.placing
     assert list(place.path()) == [root, outer, turned]
     assert place.path().transformMatrix() is path.transformMatrix() is place.matrix is entry.matrix
@@ -335,7 +335,7 @@ def test_a_shape_that_comes_to_rest_or_starts_to_move_between_two_askings_gives_
     store.move([entries[4]], [place(40.0)], frame=2)
     lights = store.emitters(1.0, live=entries, token=1)
     assert sorted(float(each) for each in lights.position[:, 0]) == pytest.approx([20.0, 40.0])
-    assert store.rest(2 + webgpustore.REST_FRAMES + 1) == 2
+    assert store.rest(2 + staticstore.REST_FRAMES + 1) == 2
     lights = store.emitters(1.0, live=entries, token=1)
     assert sorted(float(each) for each in lights.position[:, 0]) == pytest.approx([20.0, 40.0])
 
@@ -343,7 +343,7 @@ def test_a_shape_that_comes_to_rest_or_starts_to_move_between_two_askings_gives_
 def test_the_ray_parts_of_a_frame_are_the_entries_that_stand_still_by_their_count_and_the_proxies_together():
     from types import SimpleNamespace
 
-    from OpenGLContext.passes import devicerayscene
+    from OpenGLContext.passes.device import rayscene
 
     store, found = held(4)
     entries = [entry for _shape, entry in found]
@@ -352,11 +352,11 @@ def test_the_ray_parts_of_a_frame_are_the_entries_that_stand_still_by_their_coun
         entry.static.mapping = entry.static.resources = None
     store.move([entries[2]], [place(9.0)])
     stand_in = SimpleNamespace(mesh=Mesh(3, 0, 0), casts=True, tail=b'', mapping=None, resources=None)
-    others = devicerayscene._OthersKey()
-    parts = devicerayscene._ray_parts(entries, [], [(stand_in, place(2.0))], True, others)
+    others = rayscene._OthersKey()
+    parts = rayscene._ray_parts(entries, [], [(stand_in, place(2.0))], True, others)
     assert parts.keys == [(entries[0], entries[0].serial, 0.0), (entries[1], entries[1].serial, 0.0), others]
     # Which casters glow is read at the frame's lamp threshold, so another threshold is another part.
-    brighter = devicerayscene._ray_parts(entries, [], [(stand_in, place(2.0))], True, others, threshold=0.5)
+    brighter = rayscene._ray_parts(entries, [], [(stand_in, place(2.0))], True, others, threshold=0.5)
     assert brighter.keys[:2] == [(entries[0], entries[0].serial, 0.5), (entries[1], entries[1].serial, 0.5)]
     assert [mesh for mesh, _world, *_rest in parts.casters(parts.keys[0])] == [entries[0].static.mesh]
     assert list(parts.casters(parts.keys[1])) == []
@@ -370,11 +370,11 @@ def siblings(count=3):
     """A store with ``count`` shapes under one transform, the transform, its path, and the shapes and their paths."""
     outer = basenodes.Transform(translation=(1.0, 2.0, 3.0))
     top = NodePath([basenodes.Group()]) + outer
-    store, shapes, paths = webgpustore.StaticStore(), [], []
+    store, shapes, paths = staticstore.StaticStore(), [], []
     for _number in range(count):
         shape = basenodes.Shape()
         path = top + shape
-        store.hold(shape, Static(bytes(4 * webgpustore.TAIL_FLOATS), Mesh(3, 0, 0)), path.transformMatrix(), ('page', 0), path)
+        store.hold(shape, Static(bytes(4 * staticstore.TAIL_FLOATS), Mesh(3, 0, 0)), path.transformMatrix(), ('page', 0), path)
         shapes.append(shape)
         paths.append(path)
     return store, outer, top, shapes, paths
@@ -392,7 +392,7 @@ def test_the_shapes_under_one_transform_are_at_one_place_and_move_together():
     assert all(entry.matrix is top.transformMatrix() and entry.dynamic for entry in entries)
     assert np.array_equal(store.worlds_at(slots), np.repeat(top.transformMatrix()[None], 3, axis=0))
     assert np.array_equal(store.before(slots), np.repeat(np.asarray(before)[None], 3, axis=0))
-    assert store.rest(4 + webgpustore.REST_FRAMES + 1) == 3 and not any(entry.dynamic for entry in entries)
+    assert store.rest(4 + staticstore.REST_FRAMES + 1) == 3 and not any(entry.dynamic for entry in entries)
 
 
 def test_a_place_whose_matrix_is_the_one_it_has_is_not_placed_again():
@@ -408,12 +408,12 @@ def test_a_shape_held_at_a_place_that_is_moving_moves_with_the_rest():
     store.place(store.under([outer]), 1)
     late = basenodes.Shape()
     path = top + late
-    entry = store.hold(late, Static(bytes(4 * webgpustore.TAIL_FLOATS), Mesh(3, 0, 0)), path.transformMatrix(), ('page', 0), path)
+    entry = store.hold(late, Static(bytes(4 * staticstore.TAIL_FLOATS), Mesh(3, 0, 0)), path.transformMatrix(), ('page', 0), path)
     assert not entry.dynamic
     outer.translation = (6.0, 0.0, 0.0)
     store.place(store.under([outer]), 2)
     assert entry.dynamic and np.array_equal(store.worlds_at(np.array([entry.slot]))[0], top.transformMatrix())
-    assert store.rest(2 + webgpustore.REST_FRAMES + 1) == len(shapes) + 1
+    assert store.rest(2 + staticstore.REST_FRAMES + 1) == len(shapes) + 1
 
 
 def test_a_shape_held_anew_where_its_place_has_gone_takes_the_others_there():
@@ -450,14 +450,14 @@ def assembly(parts=5):
     top = basenodes.Transform(translation=(1.0, 0.0, 3.0), rotation=(0.0, 1.0, 0.0, 0.4))
     body = basenodes.Transform(translation=(0.0, 0.5, 0.0), scale=(1.5, 1.0, 0.7))
     root = NodePath([top]) + [body]
-    store, entries, paths = webgpustore.StaticStore(), [], []
+    store, entries, paths = staticstore.StaticStore(), [], []
     shapes = [Shape() for _ in range(parts + 1)]
     for number in range(parts):
         hinge = basenodes.Transform(rotation=(1.0, 0.0, 0.0, 0.1 * number))
         paths.append(root + [hinge] + [basenodes.Transform(translation=(number, 0.2, -1.0), rotation=(0.0, 0.0, 1.0, 0.3))])
     paths.append(paths[0] + [basenodes.Transform(translation=(0.0, 2.0, 0.0))])
     for number, (shape, path) in enumerate(zip(shapes, paths, strict=True)):
-        entries.append(store.hold(shape, Static(bytes(4 * webgpustore.TAIL_FLOATS), Mesh(3, 0, 0)), path.transformMatrix(), ('page', number), path))
+        entries.append(store.hold(shape, Static(bytes(4 * staticstore.TAIL_FLOATS), Mesh(3, 0, 0)), path.transformMatrix(), ('page', number), path))
     return store, entries, paths, top, body, shapes
 
 

@@ -239,7 +239,7 @@ cascades are fitted to the camera and are drawn again where the fit changes. The
 climbing for the next 600 frames, and no more than two, since a WebGPU device does not report its video memory. ``shadowCascades`` (or
 ``OPENGLCONTEXT_SHADOW_CASCADES``) pins the count, up to four, as it does on GL. A skinned caster's pose is part of the key as on GL (``skin_version``). A clipped
 or waving caster, and a layer node that does not say what its draws are made from (``NodeDrawer.shadow_key``), are drawn
-in every frame. ``WebGPUPass.shadow_passes_drawn`` is the number of depth passes the last frame encoded.
+in every frame. ``DevicePass.shadow_passes_drawn`` is the number of depth passes the last frame encoded.
 
 A Vulkan frame whose shadows are traced (``shadowing.method='rays'``, :ref:`vulkan-ray-shadows`) draws maps for the shapes rays do not meet and for no others,
 and keeps them by a narrower key: a point or spot light has maps where one of those shapes is within its range, a map whose frustum holds none is a cleared

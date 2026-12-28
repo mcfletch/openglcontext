@@ -284,16 +284,16 @@ ignore = [
 "os.rename".msg = "os.rename refuses an existing target on Windows; use os.replace, or OpenGLContext.atomicfiles"
 "os._exit".msg = "exit through OpenGLContext.processexit.flush_and_exit, which flushes what was written first"
 "os.environ".msg = "read through OpenGLContext.renderoptions (env_flag, env_number, env_choice, env_text, their _once forms, environment()); pin one with renderoptions.set_env or default_env"
-"wgpu.gpu.enumerate_adapters_sync".msg = "find adapters through OpenGLContext.renderapi.webgpu.glbackend, whose OpenGL ones can be dropped with a GLX context current"
-"wgpu.gpu.request_adapter_sync".msg = "find an adapter through OpenGLContext.renderapi.webgpu.glbackend, whose OpenGL ones can be dropped with a GLX context current"
+"wgpu.gpu.enumerate_adapters_sync".msg = "find adapters through OpenGLContext.backends.webgpu.glbackend, whose OpenGL ones can be dropped with a GLX context current"
+"wgpu.gpu.request_adapter_sync".msg = "find an adapter through OpenGLContext.backends.webgpu.glbackend, whose OpenGL ones can be dropped with a GLX context current"
 "os.getenv".msg = "read through OpenGLContext.renderoptions (env_flag, env_number, env_choice, env_text, their _once forms)"
 
 [tool.ruff.lint.per-file-ignores]
 # BLE001 holds for the render path, where a handler that catches everything hides
-# the defect that raised: passes, render, backends and renderapi.  Each handler
+# the defect that raised: passes, render and backends.  Each handler
 # that stays there gives its reason, and calls
 # OpenGLContext.strictfailures.reraise_if_strict unless its errors are expected.
-"!OpenGLContext/{passes,render,backends,renderapi}/**" = ["BLE001"]
+"!OpenGLContext/{passes,render,backends}/**" = ["BLE001"]
 # The modules that implement a replacement use the raw form, and the tests,
 # the scripts and the documentation build are programs that clean up after
 # themselves and end their own processes.
@@ -616,7 +616,6 @@ OGC151 = [
 # tests/unit/test_backend_boundary.py fails when they and the tree disagree.
 "OpenGLContext/backends/**" = ["OGC171"]
 # BEGIN graphics-api imports
-"OpenGLContext/renderapi/webgpu/device.py" = ["OGC171"]
 "OpenGLContext/testing/esreadback.py" = ["OGC171"]
 # END graphics-api imports
 

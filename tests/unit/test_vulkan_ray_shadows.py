@@ -10,7 +10,7 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
-from OpenGLContext.passes import webgpurayshadows  # noqa: E402 after the skip
+from OpenGLContext.passes.device import rayshadows  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.basenodes import (  # noqa: E402 after the skip
     Appearance, Box, Coordinate, DirectionalLight, IndexedFaceSet, NavigationInfo, Normal, PixelTexture, PointLight, Shape,
     Transform, Viewpoint,
@@ -119,7 +119,7 @@ def static_card(size=1.0):
 
 
 def test_a_held_shape_that_moves_every_frame_is_placed_from_columns_and_makes_no_placement_object(monkeypatch):
-    from OpenGLContext.passes import webgpurays
+    from OpenGLContext.passes.device import rayrecords
 
     mover = Transform(translation=(0.0, 2.0, 0.0), children=[Shape(geometry=static_card(), appearance=white())])
     children = [*scene(sun())[:-1], mover]
@@ -135,8 +135,8 @@ def test_a_held_shape_that_moves_every_frame_is_placed_from_columns_and_makes_no
         for _ in range(2):
             drawn_image(context)
         made = []
-        real = webgpurays.RayPlacement
-        monkeypatch.setattr(webgpurays, 'RayPlacement', lambda *given, **named: made.append(len(given[0].positions)) or real(*given, **named))
+        real = rayrecords.RayPlacement
+        monkeypatch.setattr(rayrecords, 'RayPlacement', lambda *given, **named: made.append(len(given[0].positions)) or real(*given, **named))
         pictures = []
         for z in (2.0, 3.0, 4.0):
             mover.translation = (0.0, 2.0, z)
@@ -202,7 +202,7 @@ def test_a_figure_and_a_solid_both_cast():
 
 
 def test_with_nothing_but_what_rays_meet_no_map_is_drawn():
-    from OpenGLContext.passes.renderpass import webgpu_pass
+    from OpenGLContext.passes.renderpass import device_pass
 
     reason = vulkan_unavailable(prefer='software')
     if reason:
@@ -211,13 +211,13 @@ def test_with_nothing_but_what_rays_meet_no_map_is_drawn():
         drawn_image(context)
         if not context.windowsystem.device.ray_queries:
             pytest.skip('no ray queries')
-        assert not webgpu_pass(context).prepare(context).layer_draws
+        assert not device_pass(context).prepare(context).layer_draws
 
 
 def test_a_layer_node_that_casts_nothing_puts_no_mesh_in_a_map():
     """No layer node reads the maps, so a grid drawn with a scene leaves what rays meet to the rays."""
     from OpenGLContext.multiview.grid import Grid
-    from OpenGLContext.passes.renderpass import webgpu_pass
+    from OpenGLContext.passes.renderpass import device_pass
 
     reason = vulkan_unavailable(prefer='software')
     if reason:
@@ -226,7 +226,7 @@ def test_a_layer_node_that_casts_nothing_puts_no_mesh_in_a_map():
         drawn_image(context)
         if not context.windowsystem.device.ray_queries:
             pytest.skip('no ray queries')
-        assert not webgpu_pass(context).prepare(context).layer_draws
+        assert not device_pass(context).prepare(context).layer_draws
 
 
 def lit_pipelines(context, monkeypatch):
@@ -309,8 +309,8 @@ def lamps(count):
 
 def traced_pictures(children, monkeypatch, **definition):
     """The traced picture of ``children`` with the shadow pass, and with each surface tracing for itself, and the two textures of the pass's mask."""
-    from OpenGLContext.passes.renderpass import webgpu_pass
-    from OpenGLContext.passes.webgpupass import WebGPUPass
+    from OpenGLContext.passes.renderpass import device_pass
+    from OpenGLContext.passes.device.devicepass import DevicePass
 
     reason = vulkan_unavailable(prefer='software')
     if reason:
@@ -318,14 +318,14 @@ def traced_pictures(children, monkeypatch, **definition):
     found = []
     for ahead in (True, False):
         if not ahead:
-            monkeypatch.setattr(WebGPUPass, 'prepasses', lambda *given: False)
+            monkeypatch.setattr(DevicePass, 'prepasses', lambda *given: False)
         with scene_context(children(), size=SIZE, api='vulkan', software=True, ibl='off', **merged({'shadowing': {'method': 'rays'}}, definition)) as context:
             for _ in range(3):
                 picture = drawn_image(context)
             device = context.windowsystem.device
             if not device.ray_queries:
                 pytest.skip('no ray queries')
-            passed = webgpu_pass(context)
+            passed = device_pass(context)
             if ahead:
                 assert passed._shadow_mask is not None and passed._shadow_mask.texture is not None and passed._shadow_mask.second is not None
                 mask = device.read_texture(passed._shadow_mask.texture), device.read_texture(passed._shadow_mask.second)
@@ -344,16 +344,16 @@ def test_the_shadow_pass_draws_what_each_surface_tracing_draws(monkeypatch):
 
 def mask_reads(monkeypatch):
     """Whether each frame drawn from here on had the shadow pass read the surfaces' normals, and whether its surfaces traced rays themselves."""
-    from OpenGLContext.passes.webgpupass import WebGPUPass
+    from OpenGLContext.passes.device.devicepass import DevicePass
 
     found = []
-    kept = WebGPUPass.encode_prepass
+    kept = DevicePass.encode_prepass
 
     def encode(self, *given):
         found.append((self.mask_reads_normals, self.traced_past_mask))
         return kept(self, *given)
 
-    monkeypatch.setattr(WebGPUPass, 'encode_prepass', encode)
+    monkeypatch.setattr(DevicePass, 'encode_prepass', encode)
     return found
 
 
@@ -361,7 +361,7 @@ def mask_reads(monkeypatch):
 def test_the_shadow_pass_traces_every_light_with_a_ray_of_its_own(from_depth, monkeypatch):
     """The lights past those traced from the depth (``shadowing.maskLights``) are traced from the normals the prepass writes, and are
     in the second texture of the mask: the surfaces that read it trace none."""
-    assert webgpurayshadows.OWN_RAYS <= webgpurayshadows.MASKED_LIGHTS
+    assert rayshadows.OWN_RAYS <= rayshadows.MASKED_LIGHTS
     found = mask_reads(monkeypatch)
     ahead, inline, (first, second) = traced_pictures(lambda: [*scene(sun()), *lamps(7)], monkeypatch, shadowing={'maskLights': from_depth})
     assert found and set(found) == {(from_depth < 8, False)}
@@ -371,7 +371,7 @@ def test_the_shadow_pass_traces_every_light_with_a_ray_of_its_own(from_depth, mo
 
 
 def test_a_frame_of_four_lights_or_fewer_writes_no_normals_in_its_prepass(monkeypatch):
-    assert webgpurayshadows.MASK_LIGHTS == 4
+    assert rayshadows.MASK_LIGHTS == 4
     found = mask_reads(monkeypatch)
     _ahead, _inline, (_first, second) = traced_pictures(lambda: [*scene(sun()), *lamps(3)], monkeypatch)
     assert found and set(found) == {(False, False)}
@@ -451,10 +451,10 @@ def test_a_surface_that_discards_shows_what_is_behind_it_when_shadows_are_traced
 
 @pytest.mark.parametrize('ahead', [True, False], ids=['shadow pass', 'traced by the surface'])
 def test_a_surface_seen_from_behind_traces_from_the_side_it_is_seen_from(ahead, monkeypatch):
-    from OpenGLContext.passes.webgpupass import WebGPUPass
+    from OpenGLContext.passes.device.devicepass import DevicePass
     from tests.helpers.shadow_back_faces import seen_from_behind
 
     if not ahead:
-        monkeypatch.setattr(WebGPUPass, 'prepasses', lambda *given: False)
+        monkeypatch.setattr(DevicePass, 'prepasses', lambda *given: False)
     shaded, lit, _picture = drawn(children=seen_from_behind(), shadowing={'method': 'rays'})
     assert lit > 100 and shaded < 0.6 * lit, (shaded, lit)

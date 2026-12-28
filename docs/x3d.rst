@@ -1727,7 +1727,7 @@ one does. Where the depth buffer cannot be copied the volume is drawn over
 the opaque geometry inside it, and the failure is logged once.
 
 A context of ``api='webgpu'`` draws the same volumes through
-``shaders/volume.wgsl`` (``OpenGLContext.passes.webgpuvolume``), written
+``shaders/volume.wgsl`` (``OpenGLContext.passes.device.volumedrawer``), written
 from the same plan as the GLSL: every node, style and pick above is drawn
 and picked there, the rays stopping at the opaque geometry in the frame's
 depth buffer, which the volume's pass holds read-only in place of a copy.

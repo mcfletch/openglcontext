@@ -1,4 +1,4 @@
-// The words at the start of a light grid's buffer (passes/webgpulightgrid.py writes them), before the cells' masks.
+// The words at the start of a light grid's buffer (passes/device/raylightgrid.py writes them), before the cells' masks.
 #ifndef OGLC_LIGHT_GRID
 #define OGLC_LIGHT_GRID
 

@@ -44,7 +44,7 @@ SHIFTS = VertexLayout(4, (SHIFT,), VertexStep.INSTANCE)
 
 
 def webgpu_unavailable():
-    from OpenGLContext.renderapi.webgpu import device as webgpudevice
+    from OpenGLContext.backends.webgpu import device as webgpudevice
 
     try:
         webgpudevice.WebGPUDevice.create(prefer='software').close()

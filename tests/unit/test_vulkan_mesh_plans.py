@@ -7,11 +7,11 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
-from OpenGLContext.passes.devicemotion import DeviceMotion  # noqa: E402 after the skip
+from OpenGLContext.passes.device.motionstage import DeviceMotion  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan import encoders as vulkan_encoders  # noqa: E402 after the skip
-from OpenGLContext.passes.devicepipelines import GROUP_FRAMES, DevicePipelines  # noqa: E402 after the skip
-from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
-from OpenGLContext.passes.webgpupass import WebGPUPass  # noqa: E402 after the skip
+from OpenGLContext.passes.device.drawpipelines import GROUP_FRAMES, DevicePipelines  # noqa: E402 after the skip
+from OpenGLContext.passes.renderpass import device_pass  # noqa: E402 after the skip
+from OpenGLContext.passes.device.devicepass import DevicePass  # noqa: E402 after the skip
 from OpenGLContext.scenegraph import basenodes  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
 from tests.helpers import scenes  # noqa: E402 after the skip
@@ -61,7 +61,7 @@ def test_a_still_scene_has_its_plans_made_once():
     with scene_context(scene(), size=SIZE, api='vulkan', software=True, ibl='off') as context:
         for _ in range(3):
             drawn_image(context)
-        pool = webgpu_pass(context)
+        pool = device_pass(context)
         held = dict(pool.recorder.groups.plans)
         drawn_image(context)
         assert set(pool.recorder.groups.plans) == set(held)
@@ -69,13 +69,13 @@ def test_a_still_scene_has_its_plans_made_once():
 
 
 def test_plans_of_draws_no_frame_has_made_lately_are_let_go_and_made_again_by_the_next_that_draws_them():
-    from OpenGLContext.passes import webgpupass
+    from OpenGLContext.passes.device import devicepass
 
     with scene_context(scene(), size=SIZE, api='vulkan', software=True, ibl='off') as context:
         for _ in range(3):
             drawn_image(context)
         before = drawn_image(context).astype(int)
-        pool = webgpu_pass(context)
+        pool = device_pass(context)
         made = [key for key in pool.recorder.groups.plans if key[0] == 'mesh']
         assert made
         pool.frame_state.frames += GROUP_FRAMES + 1
@@ -88,12 +88,12 @@ def test_plans_of_draws_no_frame_has_made_lately_are_let_go_and_made_again_by_th
 
 def test_a_draw_names_its_static_and_does_not_hold_it():
     """A draw a pass keeps (a shadow map's casters are compared with the next frame's) must not keep a shape's mesh alive: a mesh that changed is let go."""
-    from OpenGLContext.passes.devicedraw import Static
+    from OpenGLContext.passes.device.framedraws import Static
 
     with scene_context(scene(), size=SIZE, api='vulkan', software=True, ibl='off') as context:
         for _ in range(3):
             drawn_image(context)
-        planned = webgpu_pass(context).prepare(context)
+        planned = device_pass(context).prepare(context)
         draws = [each for each in planned.draws if each.kind == 'mesh']
         # A run of the static store (the skinned bars') is kept by its key.
         assert draws and all(each.token is not None for each in draws if each.run_key is None)
@@ -113,13 +113,13 @@ def test_the_native_loop_holds_a_device_while_it_lives():
 
 
 def test_the_draws_of_a_crowd_name_their_static_and_do_not_hold_it():
-    from OpenGLContext.passes.devicedraw import Static
+    from OpenGLContext.passes.device.framedraws import Static
     from tests.helpers.vulkan_settled_with_crowds import crowd, statics
 
     with scene_context([scenes.sun(), *statics(4), *crowd()], size=SIZE, api='vulkan', software=True, ibl='off') as context:
         for _ in range(3):
             drawn_image(context)
-        pool = webgpu_pass(context)
+        pool = device_pass(context)
         for fresh in (False, True):
             if fresh:
                 pool.crowds.rows.forget()
@@ -135,7 +135,7 @@ def test_the_draws_of_a_shadow_map_have_plans_of_their_own(monkeypatch):
     monkeypatch.setattr(DevicePipelines, 'make_mesh_plan', lambda self, device, of, draw, state, palette: kinds.append(draw.kind) or real(self, device, of, draw, state, palette))
     with scene_context(scene(), size=SIZE, api='vulkan', software=True, ibl='off', shadows=True) as context:
         drawn_image(context)
-        assert webgpu_pass(context).shadow_passes_drawn > 0
+        assert device_pass(context).shadow_passes_drawn > 0
     assert 'shadow' in kinds and 'mesh' in kinds
 
 
@@ -178,12 +178,12 @@ def test_the_draws_of_shapes_that_moved_are_recorded_with_the_plans_of_their_sta
 
 def test_the_plans_of_a_still_scene_are_the_same_objects_after_the_bind_groups_are_pruned():
     """Letting go of groups nothing asked for does not make a set of casters again while its groups are in use."""
-    from OpenGLContext.passes import webgpupass
+    from OpenGLContext.passes.device import devicepass
 
     with scene_context(scene(), size=SIZE, api='vulkan', software=True, ibl='off', shadows=True) as context:
         for _ in range(3):
             drawn_image(context)
-        pool = webgpu_pass(context)
+        pool = device_pass(context)
         table = pool.recorder.groups
         held = dict(table.plans)
         sets = [pool.shadows._steady_casters[3].resolved] if pool.shadows._steady_casters is not None else []
@@ -238,7 +238,7 @@ def moving_picture():
             drawn_image(context)
         image = drawn_image(context).astype(int)
         assert not context.windowsystem.device.messages
-        pool = webgpu_pass(context)
+        pool = device_pass(context)
         assert 'motion' in pool.report().stages
     return image
 

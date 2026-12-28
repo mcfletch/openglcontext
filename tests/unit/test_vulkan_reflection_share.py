@@ -9,7 +9,7 @@ import pytest
 pytest.importorskip('OpenGL.vk')
 
 from OpenGLContext import renderoptions  # noqa: E402 after the skip
-from OpenGLContext.passes import webgpudebug  # noqa: E402 after the skip
+from OpenGLContext.passes.device import debugtargets  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
 from tests.helpers import vulkan_ray_reflections as reflections  # noqa: E402 after the skip
@@ -33,7 +33,7 @@ def first_samples(share):
         if not (device.ray_queries and device.texture_table_size):
             pytest.skip('%s offers no ray queries over a texture table' % (device.description,))
         drawn_image(context)
-        samples = webgpudebug.read(context, 'reflections.traced').astype(float)
+        samples = debugtargets.read(context, 'reflections.traced').astype(float)
         picture = reflections.settled(context, 40)
         return samples, picture
 

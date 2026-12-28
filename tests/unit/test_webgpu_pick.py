@@ -8,7 +8,7 @@ depth under the pointer.  The same points are picked on both and the answers com
 import numpy as np
 import pytest
 
-from OpenGLContext.passes.devicestatics import DeviceStatics  # noqa: E402 after the skip
+from OpenGLContext.passes.device.shapestatics import DeviceStatics  # noqa: E402 after the skip
 from OpenGLContext.events.mouseevents import MouseButtonEvent
 from OpenGLContext.testing.scenes import scene_context
 from tests.helpers import scenes
@@ -71,7 +71,7 @@ class TestResolving:
     def test_a_frame_with_no_event_makes_no_pick_target(self):
         with scene_context(scenes.pick_row(), size=SIZE, api='webgpu', ibl='off') as context:
             context.OnDraw(force=1)
-            assert 'pick' not in context._webgpuPass.report().stages
+            assert 'pick' not in context._devicePass.report().stages
 
     def test_the_pick_target_is_kept_while_the_frame_is_the_same_size(self):
         found = {}
@@ -88,8 +88,8 @@ class TestResolving:
                 context.addPickEvent(event)
                 context.OnDraw(force=1)
                 context.flushPendingPicks()
-                held = held or context._webgpuPass.picks.target
-                assert context._webgpuPass.picks.target is held
+                held = held or context._devicePass.picks.target
+                assert context._devicePass.picks.target is held
         assert held is not None and held.size == SIZE and found['paths']
 
     def test_moves_that_no_handler_hears_are_not_resolved(self):
@@ -100,16 +100,16 @@ class TestResolving:
             move.buttons, move.modifiers, move.pickPoint = (0,), (0, 0, 0), (48, 48)
             context.addPickEvent(move)
             context.OnDraw(force=1)
-            assert 'pick' not in context._webgpuPass.report().stages
+            assert 'pick' not in context._devicePass.report().stages
             assert not context.getPickEvents()
 
     def test_a_projection_is_trimmed_where_every_shape_has_bounds_and_is_not_where_one_has_none(self, monkeypatch):
-        from OpenGLContext.passes.webgpupass import WebGPUPass
+        from OpenGLContext.passes.device.devicepass import DevicePass
 
         def projection(**_):
             with scene_context(scenes.pick_row(), size=SIZE, api='webgpu', ibl='off') as context:
                 context.OnDraw(force=1)
-                return np.asarray(context._webgpuPass._projection)
+                return np.asarray(context._devicePass._projection)
 
         trimmed = projection()
         monkeypatch.setattr(DeviceStatics, 'volume_of', lambda self, shape: None)
@@ -120,30 +120,30 @@ class TestResolving:
 
 class TestThePlainParts:
     def test_the_first_row_of_a_target_is_the_top_of_the_view(self):
-        from OpenGLContext.passes import webgpupick
+        from OpenGLContext.passes.device import picktargets
 
-        assert [webgpupick.row_of(y, 96) for y in (0, 1, 95)] == [95, 94, 0]
+        assert [picktargets.row_of(y, 96) for y in (0, 1, 95)] == [95, 94, 0]
 
     def test_an_event_gives_its_pixel_as_integers(self):
-        from OpenGLContext.passes import webgpupick
+        from OpenGLContext.passes.device import picktargets
 
         class Event:
             def getPickPoint(self):
                 return (10.7, 3.2)
 
-        assert webgpupick.pick_point(Event()) == (10, 3)
+        assert picktargets.pick_point(Event()) == (10, 3)
 
     def test_an_id_names_a_place_in_the_table_from_one_and_zero_is_nothing(self):
-        from OpenGLContext.passes import webgpupick
+        from OpenGLContext.passes.device import picktargets
 
-        picks = webgpupick.resolve([None] * 4, [(1, 0.5), (2, 0.25), (0, 0.9), (7, 0.3)], ['a', 'b'])
+        picks = picktargets.resolve([None] * 4, [(1, 0.5), (2, 0.25), (0, 0.9), (7, 0.3)], ['a', 'b'])
         assert [p.path for p in picks] == ['a', 'b', [], []], 'an id past the table finds nothing'
         assert [p.depth for p in picks] == [0.5, 0.25, 0.9, 0.3], 'the depth is the nearest surface drawn there'
 
     def test_a_pixel_nothing_was_drawn_at_is_at_the_far_depth(self):
-        from OpenGLContext.passes import webgpupick
+        from OpenGLContext.passes.device import picktargets
 
-        assert webgpupick.resolve([None], [(0, 0.0)], [])[0] == webgpupick.Pick([], 1.0)
+        assert picktargets.resolve([None], [(0, 0.0)], [])[0] == picktargets.Pick([], 1.0)
 
 
 class TestWithoutWaiting:
@@ -185,12 +185,12 @@ class TestWithoutWaiting:
         assert found and found[0].getObjectPaths()[0]
 
     def test_a_pick_that_the_gpu_has_not_finished_is_not_delivered_by_the_frame(self, context, monkeypatch):
-        from OpenGLContext.passes import webgpupick
+        from OpenGLContext.passes.device import picktargets
 
-        monkeypatch.setattr(webgpupick.PickRead, 'ready', lambda self: False)
+        monkeypatch.setattr(picktargets.PickRead, 'ready', lambda self: False)
         found = self.click(context)
         context.OnDraw(force=1)
-        pass_ = context._webgpuPass
+        pass_ = context._devicePass
         assert not found and pass_.report().picks_in_flight == 1
         context.OnDraw(force=1)
         assert not found, 'a later frame does not deliver it while the GPU is not done'
@@ -201,19 +201,19 @@ class TestWithoutWaiting:
         found = self.click(context)
         context.OnDraw(force=1)
         for _ in range(200):
-            if not context._webgpuPass.picks.batches:
+            if not context._devicePass.picks.batches:
                 break
             context.OnDraw(force=1)
         context.DoEventCascade()
-        assert found and not context._webgpuPass.report().picks_in_flight
+        assert found and not context._devicePass.report().picks_in_flight
 
     def test_the_event_is_answered_with_the_camera_of_the_frame_it_was_taken_in(self, context, monkeypatch):
-        from OpenGLContext.passes import webgpupick
+        from OpenGLContext.passes.device import picktargets
 
-        monkeypatch.setattr(webgpupick.PickRead, 'ready', lambda self: False)
+        monkeypatch.setattr(picktargets.PickRead, 'ready', lambda self: False)
         found = self.click(context)
         context.OnDraw(force=1)
-        taken = np.asarray(context._webgpuPass.picks.batches[0].model_view).copy()
+        taken = np.asarray(context._devicePass.picks.batches[0].model_view).copy()
         context.platform.position = (0, 0, 20)
         context.triggerRedraw(1)
         context.OnDraw(force=1)
@@ -221,9 +221,9 @@ class TestWithoutWaiting:
         assert np.allclose(np.asarray(found[0].modelViewMatrix), taken)
 
     def test_the_context_is_asked_for_another_frame_while_a_pick_is_in_flight(self, context, monkeypatch):
-        from OpenGLContext.passes import webgpupick
+        from OpenGLContext.passes.device import picktargets
 
-        monkeypatch.setattr(webgpupick.PickRead, 'ready', lambda self: False)
+        monkeypatch.setattr(picktargets.PickRead, 'ready', lambda self: False)
         asked = []
         monkeypatch.setattr(context, 'triggerRedraw', lambda force=0: asked.append(force))
         self.click(context)
@@ -232,27 +232,27 @@ class TestWithoutWaiting:
         context.flushPendingPicks()
 
     def test_past_the_most_in_flight_the_oldest_is_waited_for(self, context, monkeypatch):
-        from OpenGLContext.passes import webgpupick
+        from OpenGLContext.passes.device import picktargets
 
-        monkeypatch.setattr(webgpupick.PickRead, 'ready', lambda self: False)
+        monkeypatch.setattr(picktargets.PickRead, 'ready', lambda self: False)
         found = self.listen(context)
-        for index in range(context._webgpuPass.picks.MAX_PICKS_IN_FLIGHT + 2):
+        for index in range(context._devicePass.picks.MAX_PICKS_IN_FLIGHT + 2):
             event = MouseButtonEvent()
             event.button, event.state, event.modifiers, event.pickPoint = 0, 1, (0, 0, 0), (10 + index, 48)
             context.addPickEvent(event)
             context.OnDraw(force=1)
-        assert context._webgpuPass.report().picks_in_flight == context._webgpuPass.picks.MAX_PICKS_IN_FLIGHT
+        assert context._devicePass.report().picks_in_flight == context._devicePass.picks.MAX_PICKS_IN_FLIGHT
         context.flushPendingPicks()
-        assert len(found) == context._webgpuPass.picks.MAX_PICKS_IN_FLIGHT + 2
+        assert len(found) == context._devicePass.picks.MAX_PICKS_IN_FLIGHT + 2
 
     def test_a_pick_in_flight_when_the_device_is_lost_is_answered_with_no_surface(self, context, monkeypatch):
-        from OpenGLContext.passes import webgpupick
+        from OpenGLContext.passes.device import picktargets
         from tests.helpers.webgpu_device_loss import lose
 
-        monkeypatch.setattr(webgpupick.PickRead, 'ready', lambda self: False)
+        monkeypatch.setattr(picktargets.PickRead, 'ready', lambda self: False)
         found = self.click(context)
         context.OnDraw(force=1)
-        pass_ = context._webgpuPass
+        pass_ = context._devicePass
         assert not found and pass_.report().picks_in_flight == 1
         lose(context.windowsystem.device)
         context.OnDraw(force=1)
@@ -263,6 +263,6 @@ class TestWithoutWaiting:
     def test_a_point_outside_the_targets_needs_no_copy(self, context):
         found = self.click(context, (500, 500))
         context.OnDraw(force=1)
-        assert not context._webgpuPass.report().picks_in_flight, 'nothing was copied, so there was nothing to wait for'
+        assert not context._devicePass.report().picks_in_flight, 'nothing was copied, so there was nothing to wait for'
         context.flushPendingPicks()
         assert found[0].getObjectPaths() == [[]]

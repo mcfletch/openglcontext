@@ -205,13 +205,13 @@ GL_PRELUDE_STAGES = (
 LEAD_STAGE = 'frame start > prepareViews'
 #: The same for the Vulkan device pass.
 VULKAN_STAGES = (
-    'OpenGLContext.passes.webgpupass:WebGPUPass.draw_frame', 'OpenGLContext.passes.webgpupass:WebGPUPass.prepare',
-    'OpenGLContext.passes.webgpupass:WebGPUPass.prepare_part', 'OpenGLContext.passes.webgpupass:WebGPUPass.level_walk',
-    'OpenGLContext.passes.deviceshadows:DeviceShadows.plan_shadows', 'OpenGLContext.passes.deviceshapes:DeviceShapes.shape_draws',
-    'OpenGLContext.passes.devicenodes:DeviceNodes.node_draws', 'OpenGLContext.passes.deviceshapes:DeviceShapes.collapse',
-    'OpenGLContext.passes.webgpupass:WebGPUPass.upload_rays', 'OpenGLContext.passes.webgpupass:WebGPUPass.encode_prepass',
-    'OpenGLContext.passes.webgpupass:WebGPUPass.encode_lit_gbuffer', 'OpenGLContext.passes.devicescreen:DeviceScreen.encode_screen_space',
-    'OpenGLContext.passes.devicescreen:DeviceScreen.encode_fog', 'OpenGLContext.passes.devicebloom:DeviceBloom.encode_bloom',
+    'OpenGLContext.passes.device.devicepass:DevicePass.draw_frame', 'OpenGLContext.passes.device.devicepass:DevicePass.prepare',
+    'OpenGLContext.passes.device.devicepass:DevicePass.prepare_part', 'OpenGLContext.passes.device.devicepass:DevicePass.level_walk',
+    'OpenGLContext.passes.device.shadowstage:DeviceShadows.plan_shadows', 'OpenGLContext.passes.device.shapestage:DeviceShapes.shape_draws',
+    'OpenGLContext.passes.device.nodestage:DeviceNodes.node_draws', 'OpenGLContext.passes.device.shapestage:DeviceShapes.collapse',
+    'OpenGLContext.passes.device.devicepass:DevicePass.upload_rays', 'OpenGLContext.passes.device.devicepass:DevicePass.encode_prepass',
+    'OpenGLContext.passes.device.devicepass:DevicePass.encode_lit_gbuffer', 'OpenGLContext.passes.device.screenstage:DeviceScreen.encode_screen_space',
+    'OpenGLContext.passes.device.screenstage:DeviceScreen.encode_fog', 'OpenGLContext.passes.device.bloomstage:DeviceBloom.encode_bloom',
 )
 #: The most draws of a frame that ``--draws`` stamps.
 DRAW_STAMPS = 4096
@@ -220,9 +220,9 @@ DRAW_STAMPS = 4096
 FRAGMENT_INVOCATIONS, SAMPLES_PASSED = 0x82F4, 0x8914
 #: The Vulkan pass's encoders that record whole passes, which ``--passes`` stamps.
 VULKAN_ENCODERS = (
-    'webgpupass:WebGPUPass.encode_prepass', 'webgpupass:WebGPUPass.encode_lit_gbuffer', 'devicescreen:DeviceScreen.encode_gbuffer',
-    'devicemotion:DeviceMotion.encode_motion', 'devicescreen:DeviceScreen.encode_fog', 'devicescreen:DeviceScreen.encode_water',
-    'devicebloom:DeviceBloom.encode_bloom',
+    'devicepass:DevicePass.encode_prepass', 'devicepass:DevicePass.encode_lit_gbuffer', 'screenstage:DeviceScreen.encode_gbuffer',
+    'motionstage:DeviceMotion.encode_motion', 'screenstage:DeviceScreen.encode_fog', 'screenstage:DeviceScreen.encode_water',
+    'bloomstage:DeviceBloom.encode_bloom',
 )
 
 
@@ -1117,27 +1117,27 @@ def _vulkan_hooks(stamped: bool, gpu: list[float], passes: dict[str, list[float]
     import importlib
     import inspect
 
-    from OpenGLContext.passes import webgpupass, webgpuquality
-    from OpenGLContext.passes import webgpuscreenpass as screen
+    from OpenGLContext.passes.device import devicepass, qualitypacer
+    from OpenGLContext.passes.device import fullscreenpass as screen
 
     armed = [False]
     holder: dict[str, Any] = {}
     timers: dict[str, Any] = {}
     last: dict[str, Any] = {}
-    reading = webgpuquality.QualityPacer.reading
+    reading = qualitypacer.QualityPacer.reading
 
     def read(self: Any) -> Any:
         found = reading(self)
         if found is not None and armed[0]:
             gpu.append(found.gpu_milliseconds)
         return found
-    webgpuquality.QualityPacer.reading = read  # type: ignore[method-assign]  # the bench swaps the method on the class
-    begun = webgpupass.WebGPUPass.draw_frame
+    qualitypacer.QualityPacer.reading = read  # type: ignore[method-assign]  # the bench swaps the method on the class
+    begun = devicepass.DevicePass.draw_frame
 
     def draw_frame(self: Any, context: Any, device: Any) -> Any:
         holder['device'] = device
         return begun(self, context, device)
-    webgpupass.WebGPUPass.draw_frame = draw_frame  # type: ignore[method-assign]  # the bench swaps the method on the class
+    devicepass.DevicePass.draw_frame = draw_frame  # type: ignore[method-assign]  # the bench swaps the method on the class
 
     def stamp_around(label: str, frame: Any, call: Any) -> Any:
         device = holder.get('device')

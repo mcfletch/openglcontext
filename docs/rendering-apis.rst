@@ -49,7 +49,7 @@ The scenegraph and the render passes are written once. They draw through the
 protocols of ``OpenGLContext.render``, which import no graphics API, and the
 context's backend answers them. A backend is the code of one API: the ``gl``,
 ``gles`` and ``webgpu`` packages of ``OpenGLContext.backends`` each import their
-own binding, and ``common`` holds the pure Python that ``gl`` and ``gles`` share.
+own binding, and ``common`` holds the pure Python that they share.
 A window system makes the surface and the device or context the API draws into.
 
 .. mermaid::
@@ -60,13 +60,12 @@ A window system makes the surface and the device or context the API draws into.
        ctx["Context<br/>context.backend, context.windowsystem"]
        render["render/<br/>protocols, enums, RenderCapabilities,<br/>Backend, Activation, the api registry"]
        subgraph backends["backends/"]
-           common["common/<br/>kits for the GL family, no API import"]
+           common["common/<br/>kits for the GL family, pipelines and<br/>render passes of a device, no API import"]
            gl["gl/<br/>imports OpenGL.GL"]
            gles["gles/<br/>imports OpenGL.GLES3"]
-           wgpub["webgpu/<br/>backend object, draws, pipelines, targets"]
+           wgpub["webgpu/<br/>WebGPUBackend, WebGPUDevice, imports wgpu"]
            windowing["windowing/<br/>EGL, GLX, WGL, CGL, GLUT, Tk"]
        end
-       rapi["renderapi/webgpu/<br/>WebGPUDevice, imports wgpu"]
        ws["windowsystem/<br/>glfw, glut, pygame, tk, wx, egl, wgl,<br/>webgpu, webgpu-glfw"]
        driver["Drivers<br/>OpenGL, OpenGL ES, Vulkan, Metal, Direct3D 12"]
        app --> sg
@@ -75,15 +74,15 @@ A window system makes the surface and the device or context the API draws into.
        ctx --> render
        ctx --> ws
        render -. "current(), for_api()" .-> backends
-       sg -. "WebGPU pass modules" .-> wgpub
+       sg -. "passes/device" .-> common
        gl --> common
        gles --> common
        gl --> driver
        gles --> driver
        ws --> windowing
        windowing --> driver
-       ws --> rapi
-       rapi --> driver
+       ws --> wgpub
+       wgpub --> driver
 
 An API outside the engine fills the same places from its own distribution: its
 backend class and its window system, registered by name
@@ -470,7 +469,7 @@ Limits that matter when choosing:
   objects of its own and has no renderer yet is skipped.
 - The compute skeleton (``OPENGLCONTEXT_GPU_SKELETON``) runs on desktop OpenGL,
   OpenGL ES 3.1 and WebGPU. On WebGPU it is three WGSL compute dispatches
-  (``character/webgpuskeleton.py``) that write the joint palettes into the
+  (``character/deviceskeleton.py``) that write the joint palettes into the
   device's storage buffer. A device that allows fewer than ten storage buffers
   to a compute stage blends clips on the CPU and composes on the device.
 - WebGPU lines are one pixel wide.

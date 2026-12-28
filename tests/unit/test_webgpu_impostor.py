@@ -2,7 +2,7 @@
 import numpy as np
 import pytest
 
-from OpenGLContext.passes import webgpustate
+from OpenGLContext.passes.device import statetable
 from OpenGLContext.render import slang
 from OpenGLContext.scenegraph import basenodes, octahedral
 from OpenGLContext.testing.scenes import drawn_image, scene_context
@@ -13,20 +13,20 @@ SIZE = (48, 48)
 
 class TestTheCardOfADraw:
     def test_a_material_that_is_not_an_impostor_has_none(self):
-        assert webgpustate.card_row(basenodes.PhysicalMaterial(), 256) is None
+        assert statetable.card_row(basenodes.PhysicalMaterial(), 256) is None
 
     def test_the_card_is_the_views_the_layout_and_half_a_texel(self):
         material = basenodes.PhysicalMaterial(octahedralViews=8, octahedralHemi=False)
-        assert webgpustate.card_row(material, 256).tolist() == [8.0, 0.0, 0.5 / 256, 0.0]
-        assert webgpustate.card_row(basenodes.PhysicalMaterial(octahedralViews=4), 64).tolist() == [4.0, 1.0, 0.5 / 64, 0.0]
+        assert statetable.card_row(material, 256).tolist() == [8.0, 0.0, 0.5 / 256, 0.0]
+        assert statetable.card_row(basenodes.PhysicalMaterial(octahedralViews=4), 64).tolist() == [4.0, 1.0, 0.5 / 64, 0.0]
 
     def test_the_card_is_the_last_vector_of_a_state(self):
-        row = webgpustate.card_row(basenodes.PhysicalMaterial(octahedralViews=4), 64)
-        block = np.frombuffer(webgpustate.pack_state(card=row), dtype=np.float32).reshape(-1, 4)
+        row = statetable.card_row(basenodes.PhysicalMaterial(octahedralViews=4), 64)
+        block = np.frombuffer(statetable.pack_state(card=row), dtype=np.float32).reshape(-1, 4)
         assert block[-1].tolist() == row.tolist() and not block[:-1].any()
 
     def test_the_card_is_a_bit_of_the_features(self):
-        assert webgpustate.shader_features(1, False, False, False, carded=True) == webgpustate.READS_STATE | webgpustate.CARDS
+        assert statetable.shader_features(1, False, False, False, carded=True) == statetable.READS_STATE | statetable.CARDS
 
     def test_the_fold_of_the_shader_is_the_one_of_the_python(self):
         source = (slang.SLANG_DIR / '_lit_vertex.slang').read_text(encoding='utf-8')

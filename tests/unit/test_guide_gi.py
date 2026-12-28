@@ -66,10 +66,10 @@ def test_four_times_the_rays_halve_the_spread() -> None:
 # -- the cache's blend -----------------------------------------------------------------------------------------------------------------------
 
 def test_the_weight_matches_the_one_the_engine_writes_into_the_block_of_the_pass() -> None:
-    from OpenGLContext.passes import webgpuraygi
+    from OpenGLContext.passes.device import raybounce
     for age in (0, 1, 2, 5, 8, 9, 10, 40):
-        packed = np.frombuffer(webgpuraygi.gi_block(1, 1.0, blend=blend.blend_weight(age)), np.float32).reshape(6, 4)
-        assert packed[2, 3] == pytest.approx(max(webgpuraygi.CACHE_BLEND, 1.0 / (age + 1)))
+        packed = np.frombuffer(raybounce.gi_block(1, 1.0, blend=blend.blend_weight(age)), np.float32).reshape(6, 4)
+        assert packed[2, 3] == pytest.approx(max(raybounce.CACHE_BLEND, 1.0 / (age + 1)))
 
 
 def test_the_first_frames_are_an_even_average_and_the_floor_is_the_constant() -> None:
@@ -116,7 +116,7 @@ def test_bounces_that_feed_back_settle_to_the_geometric_sum(albedo: float) -> No
 
 
 def test_the_bounces_of_albedo_06_are_less_than_95_per_cent_gathered_after_50_frames_and_all_gathered_after_the_frames_the_engine_waits() -> None:
-    from OpenGLContext.passes.webgpuraygi import BOUNCE_FRAMES
+    from OpenGLContext.passes.device.raybounce import BOUNCE_FRAMES
     series = blend.bounce_series(0.6, 1.0, BOUNCE_FRAMES)
     assert series[BOUNCE_FRAMES - 1] / 2.5 > 0.99
     assert series[49] / 2.5 < 0.95
@@ -125,8 +125,8 @@ def test_the_bounces_of_albedo_06_are_less_than_95_per_cent_gathered_after_50_fr
 # -- the filter ------------------------------------------------------------------------------------------------------------------------------
 
 def test_the_filter_takes_the_strides_and_the_weights_of_the_engine() -> None:
-    from OpenGLContext.passes import webgpuraygi
-    assert filtering.STRIDES == webgpuraygi.STRIDES == (1, 3, 7)
+    from OpenGLContext.passes.device import raybounce
+    assert filtering.STRIDES == raybounce.STRIDES == (1, 3, 7)
     weights = filtering.spatial_weights()
     assert weights.shape == (5, 5) and weights[2, 2] == 1.0
     assert weights[2, 3] == pytest.approx(np.exp(-1.0 / 3.0))

@@ -1,11 +1,11 @@
 // What every part of the lit surface's module reads (pbr_lit.slang): the pipeline's constants, the frame, object, mapping,
 // state, shadow and environment bindings, and the matrix arithmetic over them.  The host packs these structs in
-// passes/webgpuscene.py, webgpumaterial.py, webgpustate.py, webgpushadow.py, webgpuzones.py and webgpumirrors.py.
+// passes/device/framescene.py, materialextensions.py, statetable.py, shadowlayers.py, framezones.py and mirroratlas.py.
 #ifndef OGLC_LIT_FRAME
 #define OGLC_LIT_FRAME
 #include "_frame.slang"
 
-// What a draw's fragment stage reads of its state (webgpustate.shader_features), set for each pipeline from the draws it serves: a
+// What a draw's fragment stage reads of its state (statetable.shader_features), set for each pipeline from the draws it serves: a
 // state read, the clip planes, the zones, the mirror, the water's wave and the octahedral impostor's card.  A bit that is clear compiles its code out of the stage.
 [[vk::constant_id(0)]] const uint FEATURES = 15u;
 static const uint FEATURE_STATE = 1u;
@@ -16,7 +16,7 @@ static const uint FEATURE_WAVES = 16u;
 static const uint FEATURE_CARDS = 32u;
 
 // Bits of FEATURES that take the code of a material's parts out of the fragment stage of draws whose material has none of them
-// (webgpumaterial.omissions reads them from the draw's Mapping block).  A clear bit keeps the code, so a pipeline that sets none of them
+// (materialextensions.omissions reads them from the draw's Mapping block).  A clear bit keeps the code, so a pipeline that sets none of them
 // shades every material.
 static const uint OMIT_COAT = 64u;
 static const uint OMIT_SHEEN = 128u;
@@ -31,7 +31,7 @@ bool omitted(uint bit) {
     return (FEATURES & bit) != 0u;
 }
 
-// Set for the pipelines of the G-buffer pass (passes/webgpugbuffer.py): the fragment skips the lights, since the pass keeps only the
+// Set for the pipelines of the G-buffer pass (passes/device/gbuffertargets.py): the fragment skips the lights, since the pass keeps only the
 // environment's terms and the surface.  2 for one of a frame whose reflections are traced, which weighs the reflection of a
 // surface lit by no environment as well.
 [[vk::constant_id(1)]] const uint GBUFFER_ONLY = 0u;
@@ -114,7 +114,7 @@ struct MirrorState {
 // The block also holds the draw's glass: x the transmission factor (0 for a draw that
 // transmits nothing), y the index of refraction, z the volume's thickness in the draw's own
 // units, w the dispersion; and the volume's attenuation colour with its distance in w (0 for
-// no absorption).  Then come the material extensions (webgpumaterial.pack_extension).
+// no absorption).  Then come the material extensions (materialextensions.pack_extension).
 struct Mapping {
     // five bits for each of 24 channels, six to a word, in the channel order of texturemapping.CHANNELS
     uint4 codes;
@@ -143,7 +143,7 @@ struct Mapping {
     float4 hatch;
     // KHR_materials_volume_scatter: rgb the multiscatter colour, w the distance the light scatters over
     float4 scatter;
-    // The texture layers (webgpulayers.plan_layers): x: how many layers the chain has, 0 for none
+    // The texture layers (layerplan.plan_layers): x: how many layers the chain has, 0 for none
     uint4 layer_count;
     // each layer: x the kind (bits 0 and 1: 1 a 2D texture, 2 a cube map, 3 a 3D texture, 0 left out), the coordinate
     // (bits 2 to 4), the coordinate set (bit 5) and the generator (bits 6 to 9); y the colour mode (bits 0 to 4) and the
@@ -167,7 +167,7 @@ struct Mapping {
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<Frame> frame;
-// The frame's lights, every view's after the last's (webgpulights.py), and the tile lists of the views that have them.
+// The frame's lights, every view's after the last's (lighttiles.py), and the tile lists of the views that have them.
 [[vk::binding(4, 0)]] StructuredBuffer<Light> light_list;
 [[vk::binding(5, 0)]] StructuredBuffer<uint> tile_lists;
 
@@ -190,7 +190,7 @@ struct Mapping {
 // each instance, read at the instance's index (the draw's first instance plus the instance's place in it).
 [[vk::binding(14, 1)]] StructuredBuffer<Object> instances;
 // A shadow caster drawn instanced: its model-view in the light's view and, in the first float of `joint`, the first joint of its range of the
-// palette plus one (0 where it is not posed), one record for each instance (webgpuscene.caster_views).
+// palette plus one (0 where it is not posed), one record for each instance (framescene.caster_views).
 struct CasterView {
     float4x4 view;
     float4 joint;
@@ -203,21 +203,21 @@ struct CasterView {
 // floats each, and its corner indices.
 [[vk::binding(18, 1)]] StructuredBuffer<float> wire_vertices;
 [[vk::binding(19, 1)]] StructuredBuffer<uint> wire_indices;
-// The joints and weights of each vertex of a skinned mesh drawn as lines or points, 8 floats each (webgpuskin.skin_vertex_data).
+// The joints and weights of each vertex of a skinned mesh drawn as lines or points, 8 floats each (jointpalette.skin_vertex_data).
 [[vk::binding(35, 1)]] StructuredBuffer<float> wire_skin;
-// The joint matrices of every skinned mesh (webgpuskin.py).
+// The joint matrices of every skinned mesh (jointpalette.py).
 [[vk::binding(30, 1)]] StructuredBuffer<float4x4> joint_palette;
-// What a few draws have that the rest do not (webgpustate.py): the table of states `Object.scope.y` indexes; the state at 0 is the
+// What a few draws have that the rest do not (statetable.py): the table of states `Object.scope.y` indexes; the state at 0 is the
 // zero one, which a draw with none reads.
 [[vk::binding(31, 1)]] StructuredBuffer<DrawState> draw_states;
-// The zones that reach a draw (webgpuzones.py), up to 4 layers, which `DrawState.grid_direction.w` indexes; index 0 is none.
+// The zones that reach a draw (framezones.py), up to 4 layers, which `DrawState.grid_direction.w` indexes; index 0 is none.
 [[vk::binding(32, 1)]] StructuredBuffer<ZoneState> zone_states;
-// The mirror a draw reads (webgpumirrors.py), which `DrawState.grid_ambient.w` indexes; index 0 is none.
+// The mirror a draw reads (mirroratlas.py), which `DrawState.grid_ambient.w` indexes; index 0 is none.
 [[vk::binding(33, 1)]] StructuredBuffer<MirrorState> mirror_states;
 #if TABLE
-// With TABLE 1 (Vulkan: passes/webgpumaptable.py) the maps of a lit draw are textures of one table, and each draw
+// With TABLE 1 (Vulkan: passes/device/maptables.py) the maps of a lit draw are textures of one table, and each draw
 // reads the places of its six maps from the row of `table_materials` that `Object.scope.y` names.  Its place in the table of states
-// is `Object.scope.x` (webgpustate.state_scope), a draw of the table being in the scope of every light.  Draws that differ only
+// is `Object.scope.x` (statetable.state_scope), a draw of the table being in the scope of every light.  Draws that differ only
 // in their maps are then one multi-draw.  The table is the last bind group of the pipeline: after the rays' where they are traced.
 #define MAP_TABLE_SIZE 2048
 #if RAY_SHADOWS
@@ -248,7 +248,7 @@ struct TableMaterial {
 [[vk::binding(29, 1)]] Texture3D<float4> layer_volume;
 #endif
 
-// The shadow maps (webgpushadow.pack_shadows) and what reads them.
+// The shadow maps (shadowlayers.pack_shadows) and what reads them.
 #include "_shadows_block.slang"
 
 [[vk::binding(0, 2)]] ConstantBuffer<Shadows> shadows;
@@ -257,7 +257,7 @@ struct TableMaterial {
 // The faces of the point lights' cubes, six layers to a cube.
 [[vk::binding(3, 2)]] DepthTextureCubeArray shadow_cubes;
 
-// The environment probe (webgpuibl.py): the irradiance over pi, the specular map with a mip level for each of
+// The environment probe (environmentprobe.py): the irradiance over pi, the specular map with a mip level for each of
 // 5 roughnesses, and the split-sum scale and bias at (view cosine, roughness).
 [[vk::binding(0, 3)]] TextureCubeArray<float4> irradiance_map;
 [[vk::binding(1, 3)]] TextureCubeArray<float4> prefilter_map;
@@ -267,15 +267,15 @@ struct TableMaterial {
 [[vk::binding(4, 3)]] Texture2D<float4> backdrop_map;
 // The pictures of the texture projectors, a layer each.
 [[vk::binding(5, 3)]] Texture2DArray<float4> projector_images;
-// The light the scattering draws took in and their distance (webgpuscatter.py), and the offsets it is read at: for each of 55
+// The light the scattering draws took in and their distance (scattertargets.py), and the offsets it is read at: for each of 55
 // samples the angle, the radius and 1 over the probability, then the least radius in x.  For glass that does not scatter, the
-// eye-space point of the nearest back face of the frame's glass, 1 in w where one was drawn (webgpuglass.BackFaces).
+// eye-space point of the nearest back face of the frame's glass, 1 in w where one was drawn (glassdraws.BackFaces).
 [[vk::binding(6, 3)]] Texture2D<float4> scatter_buffer;
 struct ScatterSamples {
     float4 taps[56];
 };
 [[vk::binding(7, 3)]] ConstantBuffer<ScatterSamples> scatter_samples;
-// The atlas of planar reflections (webgpumirrors.py): the scene mirrored in each mirror's plane, in linear HDR, alpha 1 where there
+// The atlas of planar reflections (mirroratlas.py): the scene mirrored in each mirror's plane, in linear HDR, alpha 1 where there
 // was something to mirror, a tile for each mirror view.  A one texel stand-in where the frame has none.
 [[vk::binding(8, 3)]] Texture2D<float4> planar_atlas;
 

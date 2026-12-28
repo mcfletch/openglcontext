@@ -1,4 +1,4 @@
-// The shadow of the lights that have no ray of their own (passes/webgpurayshadows.py), as the lit surface and the sampled shadow pass
+// The shadow of the lights that have no ray of their own (passes/device/rayshadows.py), as the lit surface and the sampled shadow pass
 // (rt_shadow_sampled.slang) trace it.  A module declares `ray_scene`, `ray_shadows` and `frame`, and includes _ray_shadow.slang and
 // _light_walk.slang, and then includes this.
 #ifndef OGLC_SAMPLED_CHOICE

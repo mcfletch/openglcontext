@@ -1,4 +1,4 @@
-"""Which shadow maps a frame draws where its shadows are traced (``webgpushadow.map_policy``).
+"""Which shadow maps a frame draws where its shadows are traced (``shadowlayers.map_policy``).
 
 A traced frame's maps hold the shapes rays do not meet.  A light takes a map where one of them is within its reach, a map whose frustum
 holds none is a cleared depth that is drawn once, and the plan is fitted to those shapes alone.
@@ -6,7 +6,8 @@ holds none is a cleared depth that is drawn once, and the plan is fitted to thos
 import numpy as np
 import pytest
 
-from OpenGLContext.passes import shadowmath, webgpuscene, webgpushadow
+from OpenGLContext.passes import shadowmath
+from OpenGLContext.passes.device import framescene, shadowlayers
 from OpenGLContext.scenegraph import basenodes
 from tests.helpers import scenes
 from OpenGLContext.rendersettings import merged
@@ -28,11 +29,11 @@ def view_back_by(distance=8.0):
 
 def plan_of(lights, boxes, needed=True, **settings):
     """The plan for ``lights`` (nodes at the origin of the world) over casters at ``boxes``, from a camera 8 units back."""
-    walked = webgpuscene.walk(list(lights))
+    walked = framescene.walk(list(lights))
     view = view_back_by()
     lamps = [(node, path, np.dot(np.asarray(path.transformMatrix()), view)) for node, path in walked.lights]
-    arrays = webgpushadow.box_arrays([np.asarray(boxes)])
-    return webgpushadow.plan_shadows(lamps, (), view, PROJECTION, arrays=arrays, needed=arrays[1] if needed else None, **settings)
+    arrays = shadowlayers.box_arrays([np.asarray(boxes)])
+    return shadowlayers.plan_shadows(lamps, (), view, PROJECTION, arrays=arrays, needed=arrays[1] if needed else None, **settings)
 
 
 def lamp(x, y=3.0, z=0.0, **settings):
@@ -41,16 +42,16 @@ def lamp(x, y=3.0, z=0.0, **settings):
 
 class TestThePolicy:
     def test_a_frame_whose_shadows_are_traced_draws_the_maps_of_what_is_within_reach(self):
-        assert webgpushadow.map_policy(traced=True, node_casters=False).reach_only
+        assert shadowlayers.map_policy(traced=True, node_casters=False).reach_only
 
     def test_a_frame_whose_shadows_are_maps_draws_every_light_from_every_caster(self):
-        assert not webgpushadow.map_policy(traced=False, node_casters=False).reach_only
+        assert not shadowlayers.map_policy(traced=False, node_casters=False).reach_only
 
     def test_layer_nodes_that_cast_have_no_boxes_to_test_and_keep_every_map(self):
-        assert not webgpushadow.map_policy(traced=True, node_casters=True).reach_only
+        assert not shadowlayers.map_policy(traced=True, node_casters=True).reach_only
 
     def test_a_frame_with_shadows_off_has_none(self):
-        assert not webgpushadow.map_policy(traced=True, node_casters=False, shadows=False).reach_only
+        assert not shadowlayers.map_policy(traced=True, node_casters=False, shadows=False).reach_only
 
 
 class TestWhatALightReaches:
@@ -60,58 +61,58 @@ class TestWhatALightReaches:
         assert radius is not None
         near = box((0.0, 0.0, radius - 2.0))
         far = box((0.0, 0.0, radius + 20.0))
-        assert webgpushadow.light_reaches_casters(light, (0, 0, 0), near.reshape(1, 8, 3))
-        assert not webgpushadow.light_reaches_casters(light, (0, 0, 0), far.reshape(1, 8, 3))
+        assert shadowlayers.light_reaches_casters(light, (0, 0, 0), near.reshape(1, 8, 3))
+        assert not shadowlayers.light_reaches_casters(light, (0, 0, 0), far.reshape(1, 8, 3))
 
     def test_one_box_in_reach_among_many_out_of_it_is_reached(self):
         light = lamp(0.0)
         radius = light.effectiveRange()
         boxes = np.stack([box((0.0, 0.0, radius + 50.0)), box((1.0, 0.0, 0.0)), box((radius + 99.0, 0.0, 0.0))])
-        assert webgpushadow.light_reaches_casters(light, (0, 0, 0), boxes)
+        assert shadowlayers.light_reaches_casters(light, (0, 0, 0), boxes)
 
     def test_the_distance_is_to_the_nearest_face_of_a_box_and_not_to_its_middle(self):
         light = lamp(0.0)
         radius = light.effectiveRange()
         wide = box((radius + 2.0, 0.0, 0.0), half=5.0)
-        assert webgpushadow.light_reaches_casters(light, (0, 0, 0), wide.reshape(1, 8, 3))
+        assert shadowlayers.light_reaches_casters(light, (0, 0, 0), wide.reshape(1, 8, 3))
 
     def test_the_boxes_in_reach_are_those_the_sphere_touches(self):
         light = lamp(0.0)
         radius = light.effectiveRange()
         boxes = np.stack([box((0.0, 0.0, radius + 50.0)), box((1.0, 0.0, 0.0)), box((radius + 99.0, 0.0, 0.0)), box((0.0, 2.0, 0.0))])
-        found = webgpushadow.boxes_in_reach(light, (0, 0, 0), boxes)
+        found = shadowlayers.boxes_in_reach(light, (0, 0, 0), boxes)
         assert np.array_equal(found, boxes[[1, 3]])
 
     def test_a_light_with_no_range_reaches_everything(self):
         light = basenodes.PointLight(location=(0, 3, 0))
-        assert webgpushadow.light_reaches_casters(light, (0, 0, 0), box((900.0, 0.0, 0.0)).reshape(1, 8, 3))
+        assert shadowlayers.light_reaches_casters(light, (0, 0, 0), box((900.0, 0.0, 0.0)).reshape(1, 8, 3))
 
     def test_a_directional_light_reaches_everything(self):
         sun = basenodes.DirectionalLight(direction=(-1, -1, -1))
-        assert webgpushadow.light_reaches_casters(sun, (0, 0, 0), box((900.0, 0.0, 0.0)).reshape(1, 8, 3))
+        assert shadowlayers.light_reaches_casters(sun, (0, 0, 0), box((900.0, 0.0, 0.0)).reshape(1, 8, 3))
 
     def test_no_casters_are_reached_by_none_of_them_and_a_light_that_cannot_tell_keeps_its_map(self):
         class Unsure:
             def effectiveRange(self):
                 return None
 
-        assert webgpushadow.light_reaches_casters(Unsure(), (0, 0, 0), box((900.0, 0.0, 0.0)).reshape(1, 8, 3))
+        assert shadowlayers.light_reaches_casters(Unsure(), (0, 0, 0), box((900.0, 0.0, 0.0)).reshape(1, 8, 3))
 
 
 class TestBoxArrays:
     def test_the_points_are_the_corners_and_the_boxes_are_the_boxes(self):
         boxes = np.stack([box((0, 0, 0)), box((4, 0, 0))])
-        points, held = webgpushadow.box_arrays([boxes])
+        points, held = shadowlayers.box_arrays([boxes])
         assert held.shape == (2, 8, 3) and points.shape == (16, 3)
         assert np.array_equal(points, boxes.reshape(-1, 3))
 
     def test_sets_are_joined_and_empty_ones_are_left_out(self):
-        points, held = webgpushadow.box_arrays([np.zeros((0, 8, 3)), np.stack([box((0, 0, 0))]), np.stack([box((4, 0, 0)), box((8, 0, 0))])])
+        points, held = shadowlayers.box_arrays([np.zeros((0, 8, 3)), np.stack([box((0, 0, 0))]), np.stack([box((4, 0, 0)), box((8, 0, 0))])])
         assert held.shape == (3, 8, 3) and points.shape == (24, 3)
 
     def test_no_boxes_is_none(self):
-        assert webgpushadow.box_arrays([]) is None
-        assert webgpushadow.box_arrays([np.zeros((0, 8, 3))]) is None
+        assert shadowlayers.box_arrays([]) is None
+        assert shadowlayers.box_arrays([np.zeros((0, 8, 3))]) is None
 
 
 class TestTheMapsOfALight:
@@ -131,7 +132,7 @@ class TestTheMapsOfALight:
         assert [slot.light_index for slot in plan.slots] == [1, 2]
 
     def test_without_the_casters_the_first_lights_have_the_slots(self):
-        slots = webgpushadow.MAX_SHADOW_LIGHTS
+        slots = shadowlayers.MAX_SHADOW_LIGHTS
         lights = [lamp(0.0, 3.0, 400.0), *(lamp(0.25 * at - 1.0) for at in range(slots))]
         assert [slot.light_index for slot in plan_of(lights, [box((0, 0, 0))], needed=False).slots] == list(range(slots))
         assert [slot.light_index for slot in plan_of(lights, [box((0, 0, 0))]).slots] == list(range(1, slots + 1))
@@ -140,7 +141,7 @@ class TestTheMapsOfALight:
         up = basenodes.SpotLight(location=(0, 5, 0), direction=(0, 1, 0), cutOffAngle=0.5, beamWidth=0.3, intensity=1.0)
         down = basenodes.SpotLight(location=(0, 5, 0), direction=(0, -1, 0), cutOffAngle=0.5, beamWidth=0.3, intensity=1.0)
         plan = plan_of([up, down], [box((0.0, 0.0, 0.0))])
-        assert [(slot.light_index, slot.kind) for slot in plan.slots] == [(1, webgpushadow.KIND_SPOT)]
+        assert [(slot.light_index, slot.kind) for slot in plan.slots] == [(1, shadowlayers.KIND_SPOT)]
         assert [layer.empty for layer in plan.layers] == [False]
 
     def test_a_directional_light_has_empty_cascades_where_no_caster_is(self):
@@ -159,13 +160,13 @@ class TestTheMapsOfALight:
     def test_the_cube_is_fitted_to_the_casters_it_holds_and_not_to_the_scene(self):
         near = box((0.0, 0.0, 0.0))
         far = box((300.0, 0.0, 0.0))
-        everything = webgpushadow.box_arrays([np.stack([near, far])])
-        only = webgpushadow.box_arrays([np.stack([near])])
-        walked = webgpuscene.walk([lamp(0.0, 5.0)])
+        everything = shadowlayers.box_arrays([np.stack([near, far])])
+        only = shadowlayers.box_arrays([np.stack([near])])
+        walked = framescene.walk([lamp(0.0, 5.0)])
         view = view_back_by()
         lamps = [(node, path, np.dot(np.asarray(path.transformMatrix()), view)) for node, path in walked.lights]
-        wide = webgpushadow.plan_shadows(lamps, (), view, PROJECTION, arrays=everything).slots[0]
-        tight = webgpushadow.plan_shadows(lamps, (), view, PROJECTION, arrays=only, needed=only[1]).slots[0]
+        wide = shadowlayers.plan_shadows(lamps, (), view, PROJECTION, arrays=everything).slots[0]
+        tight = shadowlayers.plan_shadows(lamps, (), view, PROJECTION, arrays=only, needed=only[1]).slots[0]
         assert tight.far < wide.far / 10.0
 
     def test_casters_beyond_a_lights_range_neither_fit_its_planes_nor_fill_its_maps(self):
@@ -187,26 +188,26 @@ class TestManyFrustaAtOnce:
     def test_each_row_is_the_answer_for_that_map(self):
         plan = plan_of([lamp(0.0, 5.0)], [box((0.0, 0.0, 0.0))], needed=False)
         boxes = np.stack([box((0.0, 0.0, 0.0)), box((6.0, 5.0, 0.0)), box((0.0, 20.0, 0.0)), box((-9.0, 5.0, 3.0))])
-        together = webgpushadow.inside_frusta(boxes, [face.view for face in plan.faces], [face.projection for face in plan.faces])
+        together = shadowlayers.inside_frusta(boxes, [face.view for face in plan.faces], [face.projection for face in plan.faces])
         assert together.shape == (6, 4)
         for row, face in zip(together, plan.faces, strict=True):
-            assert np.array_equal(row, webgpushadow.inside_frustum(boxes, face.view, face.projection))
+            assert np.array_equal(row, shadowlayers.inside_frustum(boxes, face.view, face.projection))
         assert together.any(axis=1).sum() >= 3
 
     def test_no_boxes_and_no_maps_are_empty_answers(self):
-        assert webgpushadow.inside_frusta(np.zeros((0, 8, 3)), [np.eye(4)], [np.eye(4)]).shape == (1, 0)
+        assert shadowlayers.inside_frusta(np.zeros((0, 8, 3)), [np.eye(4)], [np.eye(4)]).shape == (1, 0)
 
 
 class TestThePlanesOfAMap:
     def test_snapped_planes_enclose_the_ones_asked_for(self):
         for near, far in [(0.3, 12.0), (1.0, 2.0), (0.05, 400.0), (7.77, 7.78)]:
-            snapped_near, snapped_far = webgpushadow.snap_planes(near, far)
+            snapped_near, snapped_far = shadowlayers.snap_planes(near, far)
             assert snapped_near <= near and snapped_far >= far
             assert snapped_near > near / 2 ** 0.25 / 1.0001 and snapped_far < far * 2 ** 0.25 * 1.0001
 
     def test_planes_already_on_a_step_stay(self):
-        near, far = webgpushadow.snap_planes(0.37, 51.0)
-        assert webgpushadow.snap_planes(near, far) == (near, far)
+        near, far = shadowlayers.snap_planes(0.37, 51.0)
+        assert shadowlayers.snap_planes(near, far) == (near, far)
 
     def test_a_small_move_of_a_caster_leaves_the_planes_of_a_traced_cube_as_they_were(self):
         light = lamp(0.0, 5.0, intensity=40.0)
@@ -225,13 +226,13 @@ class TestThePlanesOfAMap:
 class TestThePlanesAreHeld:
     def test_the_planes_of_the_frame_before_are_kept_while_they_hold_the_casters(self):
         light = lamp(0.0, 5.0, intensity=40.0)
-        walked = webgpuscene.walk([light])
+        walked = framescene.walk([light])
         view = view_back_by()
         lamps = [(node, path, np.dot(np.asarray(path.transformMatrix()), view)) for node, path in walked.lights]
 
         def planned(boxes, previous=None):
-            arrays = webgpushadow.box_arrays([np.asarray(boxes)])
-            return webgpushadow.plan_shadows(lamps, (), view, PROJECTION, arrays=arrays, needed=arrays[1], previous=previous)
+            arrays = shadowlayers.box_arrays([np.asarray(boxes)])
+            return shadowlayers.plan_shadows(lamps, (), view, PROJECTION, arrays=arrays, needed=arrays[1], previous=previous)
 
         first = planned([box((0.0, 0.0, 0.0)), box((6.0, 0.0, 0.0))])
         # the near caster moves off and the far one back: both inside the planes the light had
@@ -244,13 +245,13 @@ class TestThePlanesAreHeld:
 
     def test_the_views_of_a_cube_are_kept_while_its_light_stays_where_it_was(self):
         light = lamp(0.0, 5.0, intensity=40.0)
-        walked = webgpuscene.walk([light])
+        walked = framescene.walk([light])
         view = view_back_by()
         lamps = [(node, path, np.dot(np.asarray(path.transformMatrix()), view)) for node, path in walked.lights]
-        arrays = webgpushadow.box_arrays([np.stack([box((0.0, 0.0, 0.0)), box((6.0, 0.0, 0.0))])])
+        arrays = shadowlayers.box_arrays([np.stack([box((0.0, 0.0, 0.0)), box((6.0, 0.0, 0.0))])])
 
         def planned(previous=None):
-            return webgpushadow.plan_shadows(lamps, (), view, PROJECTION, arrays=arrays, needed=arrays[1], previous=previous)
+            return shadowlayers.plan_shadows(lamps, (), view, PROJECTION, arrays=arrays, needed=arrays[1], previous=previous)
 
         first = planned()
         again = planned(first)
@@ -262,8 +263,8 @@ class TestThePlanesAreHeld:
 
     def test_planes_far_wider_than_the_casters_are_not_held(self):
         held = (0.1, 4000.0)
-        assert webgpushadow.snap_planes(3.0, 40.0, held)[1] < 100.0
-        assert webgpushadow.snap_planes(3.0, 40.0, (2.9, 41.0)) == (2.9, 41.0)
+        assert shadowlayers.snap_planes(3.0, 40.0, held)[1] < 100.0
+        assert shadowlayers.snap_planes(3.0, 40.0, (2.9, 41.0)) == (2.9, 41.0)
 
 
 class TestTheKeysOfTheMaps:
@@ -274,23 +275,23 @@ class TestTheKeysOfTheMaps:
 
     def test_every_map_that_holds_nothing_has_the_same_key_whatever_its_view(self):
         plan = self.plan()
-        keys = webgpushadow.map_keys(plan, object(), (64, 64))
+        keys = shadowlayers.map_keys(plan, object(), (64, 64))
         empty = [key for key, face in zip(keys, plan.faces, strict=True) if face.empty]
-        assert len(empty) == 4 and len(set(empty)) == 1 and empty[0][0] is webgpushadow.EMPTY
+        assert len(empty) == 4 and len(set(empty)) == 1 and empty[0][0] is shadowlayers.EMPTY
 
     def test_the_maps_that_hold_casters_are_drawn_again_where_the_casters_are_another_set(self):
         plan = self.plan()
         one, other = object(), object()
-        first = webgpushadow.map_keys(plan, one, (64, 64))
-        second = webgpushadow.map_keys(plan, other, (64, 64))
+        first = shadowlayers.map_keys(plan, one, (64, 64))
+        second = shadowlayers.map_keys(plan, other, (64, 64))
         assert [a != b for a, b in zip(first, second, strict=True)] == [not face.empty for face in plan.faces]
 
     def test_a_map_that_sees_none_of_what_moves_is_kept_while_the_steady_casters_are(self):
         plan = self.plan()
         steady = object()
         moving = np.stack([box((0.0, 0.0, 0.0))])
-        first = webgpushadow.map_keys(plan, object(), (64, 64), steady, moving)
-        second = webgpushadow.map_keys(plan, object(), (64, 64), steady, moving)
+        first = shadowlayers.map_keys(plan, object(), (64, 64), steady, moving)
+        second = shadowlayers.map_keys(plan, object(), (64, 64), steady, moving)
         seen = [(a == b) for a, b in zip(first, second, strict=True)]
         assert seen.count(False) == 1, 'the face that sees the moving box is the only one drawn again'
 
@@ -298,29 +299,29 @@ class TestTheKeysOfTheMaps:
         plan = self.plan()
         steady = object()
         moving = np.stack([box((0.0, 0.0, 0.0))])
-        first = webgpushadow.map_keys(plan, object(), (64, 64), steady, moving)
-        second = webgpushadow.map_keys(plan, object(), (64, 64), steady, np.stack([box((0.0, 0.0, 0.0))]))
+        first = shadowlayers.map_keys(plan, object(), (64, 64), steady, moving)
+        second = shadowlayers.map_keys(plan, object(), (64, 64), steady, np.stack([box((0.0, 0.0, 0.0))]))
         face = [index for index, each in enumerate(plan.faces) if not each.empty]
         assert sorted(first[i] != second[i] for i in face) == [False, True], 'the other face holds the steady casters alone'
 
     def test_new_steady_casters_draw_every_map_that_holds_any_again(self):
         plan = self.plan()
         casters = object()
-        first = webgpushadow.map_keys(plan, casters, (64, 64), object(), np.zeros((0, 8, 3)))
-        second = webgpushadow.map_keys(plan, casters, (64, 64), object(), np.zeros((0, 8, 3)))
+        first = shadowlayers.map_keys(plan, casters, (64, 64), object(), np.zeros((0, 8, 3)))
+        second = shadowlayers.map_keys(plan, casters, (64, 64), object(), np.zeros((0, 8, 3)))
         assert [a != b for a, b in zip(first, second, strict=True)] == [not face.empty for face in plan.faces]
 
     def test_the_size_of_the_target_is_part_of_the_key(self):
         plan = self.plan()
         casters = object()
-        assert webgpushadow.map_keys(plan, casters, (64, 64)) != webgpushadow.map_keys(plan, casters, (128, 128))
+        assert shadowlayers.map_keys(plan, casters, (64, 64)) != shadowlayers.map_keys(plan, casters, (128, 128))
 
 
 @pytest.mark.parametrize('empty', [False, True])
 def test_the_packed_block_has_the_slots_of_the_plan(empty):
     plan = plan_of([lamp(0.0, 3.0, 400.0), lamp(1.0)], [box((0.0, 0.0, 0.0))], needed=empty)
-    block = webgpushadow.pack_shadows(plan, view_back_by())
-    assert len(block) == webgpushadow.SHADOWS_BYTES
+    block = shadowlayers.pack_shadows(plan, view_back_by())
+    assert len(block) == shadowlayers.SHADOWS_BYTES
     assert np.frombuffer(block, np.float32, 1)[0] == len(plan.slots)
 
 
@@ -349,7 +350,7 @@ class Frames:
         from OpenGLContext.testing.scenes import drawn_image
 
         drawn_image(self.context)
-        shadow_pass = self.context._webgpuPass
+        shadow_pass = self.context._devicePass
         return shadow_pass.shadow_passes_drawn
 
     def close(self):
@@ -468,9 +469,9 @@ class TestWhatAMapDoesNotShadow:
 def test_the_store_casters_a_traced_frame_maps_are_kept_with_the_list_they_were_chosen_from():
     from types import SimpleNamespace
 
-    from OpenGLContext.passes.webgpupass import WebGPUPass
+    from OpenGLContext.passes.device.devicepass import DevicePass
 
-    made = WebGPUPass(object())
+    made = DevicePass(object())
     casters = [SimpleNamespace(rays=True, proxied=False, posed_rays=False), SimpleNamespace(rays=False, proxied=False, posed_rays=False),
                SimpleNamespace(rays=False, proxied=True, posed_rays=False), SimpleNamespace(rays=False, proxied=False, posed_rays=True)]
     first = made.shadows.stored_map_casters(casters, True)

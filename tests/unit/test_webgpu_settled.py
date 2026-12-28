@@ -4,8 +4,8 @@ import random
 
 import pytest
 
-from OpenGLContext.passes import devicedraw
-from OpenGLContext.passes.devicedraw import Settled, same_pairs
+from OpenGLContext.passes.device import framedraws
+from OpenGLContext.passes.device.framedraws import Settled, same_pairs
 
 
 class Thing:
@@ -138,8 +138,8 @@ def test_what_arrived_and_what_left_are_what_comparing_every_shape_and_path_find
 
 def test_a_patch_opens_the_shapes_that_changed_and_not_the_others(monkeypatch):
     opened = [0]
-    original = devicedraw._is_in
-    monkeypatch.setattr(devicedraw, '_is_in', lambda *a: opened.__setitem__(0, opened[0] + 1) or original(*a))
+    original = framedraws._is_in
+    monkeypatch.setattr(framedraws, '_is_in', lambda *a: opened.__setitem__(0, opened[0] + 1) or original(*a))
     base = settled(count=2000, loose=200)
     assert base.patched([*base.shapes[10:], *((Thing('t'), Thing('q')) for _ in range(10))], None, 3) is not None
     assert opened[0] <= 40

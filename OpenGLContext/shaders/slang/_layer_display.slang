@@ -1,5 +1,5 @@
 // The display and fog of a layer node (terrain, vegetation, particles, splats): the frame's exposure,
-// tone curve and fog as the node's own uniform block holds them (passes/webgpunodes.display_block), and
+// tone curve and fog as the node's own uniform block holds them (passes/device/nodedrawers.display_block), and
 // the order the GL layer shaders finish a colour in.
 #ifndef OGLC_LAYER_DISPLAY
 #define OGLC_LAYER_DISPLAY

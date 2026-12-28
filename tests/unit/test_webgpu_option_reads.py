@@ -4,15 +4,15 @@ import types
 import pytest
 
 from OpenGLContext import renderoptions
-from OpenGLContext.passes.deviceshadows import DeviceShadows
-from OpenGLContext.passes.devicestate import FrameState
-from OpenGLContext.passes.webgpupass import WebGPUPass
+from OpenGLContext.passes.device.shadowstage import DeviceShadows
+from OpenGLContext.passes.device.sharedstate import FrameState
+from OpenGLContext.passes.device.devicepass import DevicePass
 
 
 @pytest.fixture
 def pass_():
     renderoptions.reset_env_cache()
-    made = WebGPUPass.__new__(WebGPUPass)
+    made = DevicePass.__new__(DevicePass)
     made.context = types.SimpleNamespace()
     made.frame_state = FrameState(made.context)
     counted = types.SimpleNamespace(count=lambda *arguments, **keywords: 1)  # the frame rate's count, not read

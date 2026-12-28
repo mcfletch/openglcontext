@@ -4,13 +4,13 @@ import numpy as np
 import pytest
 
 from OpenGLContext import entropy
-from OpenGLContext.character import webgpuskeleton
+from OpenGLContext.character import deviceskeleton
 from OpenGLContext.character.animationlod import PoseSchedule
 from OpenGLContext.character.crowd import Crowd
 from OpenGLContext.character.population import Population
 from OpenGLContext.character.routes import Route
 from OpenGLContext.loaders.gltf import parse_gltf
-from OpenGLContext.passes.renderpass import webgpu_pass
+from OpenGLContext.passes.renderpass import device_pass
 from OpenGLContext.scenegraph.basenodes import DirectionalLight, Transform
 from OpenGLContext.testing.glcontext import vulkan_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
@@ -64,7 +64,7 @@ def cast(document, rider=False):
 def palettes(context, models):
     """Each mesh's joint matrices as the device's palette holds them, in the order of the models."""
     context.windowsystem.device.wait_idle()
-    palette = webgpu_pass(context).skin_palette()
+    palette = device_pass(context).skin_palette()
     stored = np.frombuffer(bytes(palette.buffer.read(palette.used * MATRIX_BYTES)), dtype='<f4').reshape(-1, 4, 4)
     found = []
     for model in models:
@@ -191,13 +191,13 @@ def two_builds(document, other_build):
 def dispatches(monkeypatch):
     """The passes of every set of dispatches a device's skeletons make from here on."""
     made = []
-    real = webgpuskeleton.WebGPUSkeleton._dispatch
+    real = deviceskeleton.DeviceSkeleton._dispatch
 
     def counting(self, *passes, **named):
         made.append([each[0] for each in passes])
         return real(self, *passes, **named)
 
-    monkeypatch.setattr(webgpuskeleton.WebGPUSkeleton, '_dispatch', counting)
+    monkeypatch.setattr(deviceskeleton.DeviceSkeleton, '_dispatch', counting)
     return made
 
 

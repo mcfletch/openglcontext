@@ -48,7 +48,7 @@ def drawn(size: int = 64, software: bool = True, frames: int = 3, **options: Any
     ``options`` are ``ContextDefinition`` fields (``bloom``, ``toneMapping``, ``exposure``).  ``bloom.glow`` is left out of the answer with ``bloom`` off.
     ``output`` is ``uint8``; ``bloom.glow`` is linear light as ``float32``.  ``software`` draws on the CPU rasteriser.
     """
-    from OpenGLContext.passes import webgpudebug
+    from OpenGLContext.passes.device import debugtargets
     from OpenGLContext.testing.scenes import drawn_image, scene_context
 
     found: dict[str, np.ndarray] = {}
@@ -57,8 +57,8 @@ def drawn(size: int = 64, software: bool = True, frames: int = 3, **options: Any
         for _ in range(frames):
             drawn_image(context)
         for name in ('output', 'bloom.glow'):
-            if name in webgpudebug.names(context):
-                found[name] = np.asarray(webgpudebug.read(context, name))
+            if name in debugtargets.names(context):
+                found[name] = np.asarray(debugtargets.read(context, name))
     return found
 
 

@@ -1,4 +1,4 @@
-// The uniform block of the ambient occlusion passes (passes/webgpuambientocclusion.block). A module includes this after _gbuffer_view.slang.
+// The uniform block of the ambient occlusion passes (passes/device/screenocclusion.block). A module includes this after _gbuffer_view.slang.
 #ifndef OGLC_AO
 #define OGLC_AO
 

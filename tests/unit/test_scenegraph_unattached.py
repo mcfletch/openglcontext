@@ -11,7 +11,8 @@ import pytest
 from OpenGLContext.loaders.tiles3d import gltf_uploader
 from OpenGLContext.loaders.tiles3d.sample import build_sample_tileset
 from OpenGLContext.loaders.tiles3d.tileset import build_runtime_tileset
-from OpenGLContext.passes import reflection, webgpuscene
+from OpenGLContext.passes import reflection
+from OpenGLContext.passes.device import framescene
 from OpenGLContext.scenegraph import basenodes, lod, unattached
 
 
@@ -37,7 +38,7 @@ def _model():
 def scene():
     """A walk of a scene with a shape and a light, made once."""
     nodes = [basenodes.Transform(children=[basenodes.Shape(geometry=basenodes.Box())]), basenodes.PointLight()]
-    walk = webgpuscene.SceneWalk()
+    walk = framescene.SceneWalk()
     walk.walked(nodes)
     return walk, nodes
 

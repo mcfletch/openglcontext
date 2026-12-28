@@ -1,4 +1,4 @@
-// Reflections traced by ray query, at half resolution, one ray a pixel (passes/webgpurayreflections.py), in place of the
+// Reflections traced by ray query, at half resolution, one ray a pixel (passes/device/rayreflections.py), in place of the
 // trace of ssr_trace.slang: the ray is the same GGX visible-normal sample, and it is traced against the frame's ray
 // scene.  A hit that was on the screen a frame ago takes the colour the frame before gave it.  Any other hit is shaded
 // here, from the material of the placement the ray met (HitRecord) and the textures of the table: emission, the
@@ -54,7 +54,7 @@ static const float INV_PI = 0.31830988618379;
 // A reflection of a light is as sharp as the surface is smooth, so a hit shades more of its lights than the bounce light does.
 #define SELECT_TOP 3
 #define SELECT_PICKS 2
-// A hit weighs the lights of its cell of the light grid (passes/webgpulightgrid.py).
+// A hit weighs the lights of its cell of the light grid (passes/device/raylightgrid.py).
 #define HIT_LIGHT_GRID
 #include "_rt_scene_hit.slang"
 

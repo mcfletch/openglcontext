@@ -1,5 +1,5 @@
 // A full-screen pass: the colour of a texture, multiplied by a tint the host writes into a uniform block.
-// Group 0 holds the block, group 1 the texture the pass reads (passes/webgpuscreenpass.py binds them in this order).
+// Group 0 holds the block, group 1 the texture the pass reads (passes/device/fullscreenpass.py binds them in this order).
 // A module in the engine's own directory includes shaders/slang/_fullscreen.slang for the vertex entry below; the compiler
 // finds includes beside the module only, so this one carries its own copy.
 

@@ -33,7 +33,7 @@ def _backdrop_format(api, bloom):
         if api == 'gl':
             buffers = renderpass.FLAT._transmission_backdrops.buffers  # noqa: SLF001 the pass's own backdrops, which this test is about
             return [buffer.tex.format for buffer in buffers.values()]
-        return [context._webgpuPass._backdrop.texture.format]  # noqa: SLF001 likewise
+        return [context._devicePass._backdrop.texture.format]  # noqa: SLF001 likewise
 
 
 @pytest.mark.parametrize('api', ['gl', 'webgpu'])

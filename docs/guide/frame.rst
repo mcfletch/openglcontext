@@ -5,8 +5,8 @@ The frame
 
 .. rst-class:: introduction
 
-A frame of ``api='vulkan'`` is a sequence of render and compute passes that ``WebGPUPass.draw_frame``
-(``OpenGLContext/passes/webgpupass.py``) records into one command buffer and submits once. The diagram and the table below list the passes of
+A frame of ``api='vulkan'`` is a sequence of render and compute passes that ``DevicePass.draw_frame``
+(``OpenGLContext/passes/device/devicepass.py``) records into one command buffer and submits once. The diagram and the table below list the passes of
 one recorded frame in the order they run, with what each reads and writes and the chapter that describes it.
 
 The frame in one diagram
@@ -63,12 +63,12 @@ What runs in a frame
 
 The end of the frame, from the water to the fog, is:
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpupass.py
+.. literalinclude:: ../../OpenGLContext/passes/device/devicepass.py
    :language: python
    :start-at: self.screen.encode_water(device, frame, planned, target, depth,
    :end-before: picks = self.picks.pick_targets(device, target.width, target.height)
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpupass.py, WebGPUPass.draw_frame
+   :caption: OpenGLContext/passes/device/devicepass.py, DevicePass.draw_frame
 
 ``encode_screen_space`` records the corrections in the order reflections, bounce light, occlusion, and each reads the colour the one before wrote.
 The order matters: the occlusion's apply removes occlusion from the ambient light that the reflections' and the bounce light's passes leave
@@ -94,18 +94,18 @@ Each ``FramePass`` of ``frame.passes`` has its attachments, its commands, ``read
 beside the commands, with two limits: a texture reached through a texture table is not listed, and neither is a buffer.
 
 ``frame.carried()`` holds the textures the frame reads before it writes them, which are the ones that keep something of the frame before: the finished
-colour the reflections shade with (``WebGPUFrameHistory``), and which probes of the traced bounce light see each other. Any other texture there is a pass recorded ahead of the
+colour the reflections shade with (``ColorHistory``), and which probes of the traced bounce light see each other. Any other texture there is a pass recorded ahead of the
 one that draws what it reads. ``frame.lives()`` gives the first and last step that uses each target.
 ``tests/unit/test_frame_list_options.py`` holds both for five sets of options.
 
 A bind group is counted as in use when it is set, before the list is recorded (``Frame.hold``), so a device that rewrites a group in place leaves that one as it is.
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpupass.py
+.. literalinclude:: ../../OpenGLContext/passes/device/devicepass.py
    :language: python
    :start-at: shown = None
    :end-at: self.encode_overlay(context, frame, system.color)
    :dedent: 4
-   :caption: OpenGLContext/passes/webgpupass.py, WebGPUPass.draw_frame (the resolve, the bloom and the overlay, in the block of a frame with a bloom chain)
+   :caption: OpenGLContext/passes/device/devicepass.py, DevicePass.draw_frame (the resolve, the bloom and the overlay, in the block of a frame with a bloom chain)
 
 What the passes keep between them
 ---------------------------------
@@ -187,7 +187,7 @@ A pass writes a texture or buffer that a later pass reads. The textures that mat
      - the frame as shown
      - composite and overlay
 
-Each is a name of :data:`~OpenGLContext.passes.webgpudebug.TARGETS`, and :ref:`frame-debug-targets` says how to read one back.
+Each is a name of :data:`~OpenGLContext.passes.device.debugtargets.TARGETS`, and :ref:`frame-debug-targets` says how to read one back.
 
 The options that make the frame
 -------------------------------

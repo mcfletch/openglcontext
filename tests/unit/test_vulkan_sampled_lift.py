@@ -10,7 +10,7 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
-from OpenGLContext.passes import webgpurayshadows  # noqa: E402 after the skip
+from OpenGLContext.passes.device import rayshadows  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.basenodes import (  # noqa: E402 after the skip
     Appearance, Box, NavigationInfo, PointLight, Shape, Transform, Viewpoint,
 )
@@ -35,7 +35,7 @@ def test_a_ground_far_from_the_eye_is_not_in_the_shadow_of_itself_under_a_sample
     reason = vulkan_unavailable(prefer='software')
     if reason:
         pytest.skip(reason)
-    monkeypatch.setattr(webgpurayshadows, 'OWN_RAYS', 0)
+    monkeypatch.setattr(rayshadows, 'OWN_RAYS', 0)
     with scene_context(ground_far_away(), size=SIZE, api='vulkan', software=True, ibl='off', shadowing={'method': 'rays'}, quality={'temporalAA': 'off'}, lights={'sampleFrom': 1}) as context:
         if not context.windowsystem.device.ray_queries:
             pytest.skip('%s offers no ray queries' % (context.windowsystem.device.description,))

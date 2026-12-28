@@ -1,10 +1,10 @@
-// What a ray against the frame's ray scene meets, and the light it sends back (passes/webgpurays.py): the hit's material
+// What a ray against the frame's ray scene meets, and the light it sends back (passes/device/rayrecords.py): the hit's material
 // and vertices, the shading of a hit from the frame's lights and environment, and the colour the frame before gave the hit
 // where it was on the screen.  Shared by rt_reflect.slang and water.slang.
 //
 // The module that includes this declares, before it, `ssr` (_ssr.slang), `previous_colour`, `previous_depth` and `linear_sampler`
 // that `drawn_before` reads, and the includes and constants of rt_reflect.slang up to `_visible_normal.slang`; it declares group 2
-// of the pipeline in the layout of webgpurayreflections._LAYOUT, which this file names the bindings of.
+// of the pipeline in the layout of rayreflections._LAYOUT, which this file names the bindings of.
 #ifndef OGLC_RT_SCENE_HIT
 #define OGLC_RT_SCENE_HIT
 
@@ -37,7 +37,7 @@ struct RayView {
 #include "_environment.slang"
 #include "_ray_shadow.slang"
 
-// The rays' masks (webgpurays.CASTS, SEEN), and the masks the shadow rays of a hit and the rays that find it are traced with: a module whose rays are
+// The rays' masks (rayrecords.CASTS, SEEN), and the masks the shadow rays of a hit and the rays that find it are traced with: a module whose rays are
 // samples of an estimate uses THINNED_CASTS and THINNED_SEEN (_ray_alpha.slang).
 static const uint CASTS = 1u;
 static const uint SEEN = 2u;
@@ -301,7 +301,7 @@ float3 sampled_light_terms(uint count, LitPoint p) {
 }
 
 // The share of the light on the far side of the surface its record describes that passes through it, in each colour channel (diffuse transmission):
-// the factor is the top byte of the record's maps.w and the tint the three below it (webgpurays.transmission_word).
+// the factor is the top byte of the record's maps.w and the tint the three below it (rayrecords.transmission_word).
 float3 hit_transmission(HitRecord record) {
     uint passes = record.maps.w;
     return float3(float((passes >> 16u) & 255u), float((passes >> 8u) & 255u), float(passes & 255u)) * (float(passes >> 24u) / (255.0 * 255.0));

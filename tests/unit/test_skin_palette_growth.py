@@ -4,7 +4,7 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
-from OpenGLContext.passes import webgpuskin  # noqa: E402 after the skip
+from OpenGLContext.passes.device import jointpalette  # noqa: E402 after the skip
 
 
 class Owner:
@@ -18,13 +18,13 @@ def device(open_vulkan_device):
 
 
 def test_a_palette_made_larger_submits_the_open_batch_before_the_copy_of_the_ranges_it_filled_and_does_not_count_the_copy(device, monkeypatch):
-    palette = webgpuskin.SkinPalette(device, capacity=4)
+    palette = jointpalette.SkinPalette(device, capacity=4)
     first, second = Owner(), Owner()
     palette.reserve(first, 4)
     order = []
     submit = device.submit
     monkeypatch.setattr(device, 'submit', lambda frame, **keywords: order.append(('submit', keywords.get('counted', True))) or submit(frame, **keywords))
-    monkeypatch.setitem(webgpuskin.OPEN_BATCHES, device, lambda: order.append('batch'))
+    monkeypatch.setitem(jointpalette.OPEN_BATCHES, device, lambda: order.append('batch'))
     old = palette.buffer
     palette.reserve(second, 4)
     assert palette.buffer is not old
@@ -32,16 +32,16 @@ def test_a_palette_made_larger_submits_the_open_batch_before_the_copy_of_the_ran
 
 
 def test_a_palette_with_no_batch_open_grows_as_it_did(device, monkeypatch):
-    palette = webgpuskin.SkinPalette(device, capacity=4)
+    palette = jointpalette.SkinPalette(device, capacity=4)
     held = [Owner(), Owner()]
     for each in held:
         palette.reserve(each, 4)
     assert palette.capacity == 8
-    assert not webgpuskin.OPEN_BATCHES
+    assert not jointpalette.OPEN_BATCHES
 
 
 def test_the_palette_counts_where_poses_are_written(device):
-    palette = webgpuskin.SkinPalette(device, capacity=4)
+    palette = jointpalette.SkinPalette(device, capacity=4)
     first, second = Owner(), Owner()
     one = palette.place(first, [np.eye(4)] * 2, 1)
     before = palette.serial

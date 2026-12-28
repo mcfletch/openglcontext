@@ -6,7 +6,7 @@ Rendering guide
 .. rst-class:: introduction
 
 This guide describes how the engine draws a frame with ``api='vulkan'``. ``api='webgpu'`` draws with the same pass,
-``WebGPUPass`` in ``OpenGLContext/passes/webgpupass.py``.
+``DevicePass`` in ``OpenGLContext/passes/device/devicepass.py``.
 
 Each chapter covers one family of passes: the problem they solve and the mathematics behind it, the textures, buffers and shaders they
 use, with excerpts from the source, the measured cost, the alternatives (the engine's OpenGL passes and techniques the engine does not

@@ -48,7 +48,7 @@ The modules
    * - ``passes/glzones.py``
      - ``Zones``, which a GL pass holds as ``zoneStage``: the probe captures
        and the image-based lights uploaded into them.
-   * - ``passes/webgpuzones.py``
+   * - ``passes/device/framezones.py``
      - The WebGPU pass's side, over the same arithmetic: placing zones, the
        layers and light mask each draw is given, the nodes hidden from the
        camera, and the layers of the probe (:ref:`webgpu-zones`).

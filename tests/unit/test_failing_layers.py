@@ -15,7 +15,7 @@ from OpenGLContext.testing.layers import check_failing_layer
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from OpenGLContext.passes import renderpass
 from OpenGLContext.passes.bloom import BloomPass
-from OpenGLContext.passes.renderpass import webgpu_pass
+from OpenGLContext.passes.renderpass import device_pass
 from tests.helpers.pbr_zones import CaptureProbe, CapturingPass
 from tests.helpers.failing_layers import _mirror_room
 
@@ -86,7 +86,7 @@ def test_a_shape_that_cannot_be_built_is_tried_once_and_again_when_it_is_edited(
         pytest.skip(refused)
     with scene_context([basenodes.Transform(translation=(0, 0, -5), children=[])], api='webgpu', software=True) as context:
         context.OnDraw(force=1)
-        passing = webgpu_pass(context)
+        passing = device_pass(context)
         shape = basenodes.Shape(geometry=basenodes.Box(), appearance=basenodes.Appearance(
             material=PhysicalMaterial(baseColor=(1, 0, 0), emissiveColor=(1, 0, 0))))
         context.getSceneGraph().children[0].children = [shape]

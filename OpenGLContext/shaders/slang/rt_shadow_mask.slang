@@ -1,4 +1,4 @@
-// The shadows of a view traced after its prepass and ahead of its colour passes (passes/webgpurayshadows.py): a ray from
+// The shadows of a view traced after its prepass and ahead of its colour passes (passes/device/rayshadows.py): a ray from
 // each surface the prepass drew to each light that has a ray of its own and reaches it, a channel a light in the order of their bits, the
 // first four in the first target and the next four in the second.
 // The first lights (RayShadows.reach.z of them) are traced from the depth alone: a surface's normal is its triangle's, from the depth about

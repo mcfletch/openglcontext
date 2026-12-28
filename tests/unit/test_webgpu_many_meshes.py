@@ -6,8 +6,8 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
-from OpenGLContext.passes import devicedraw  # noqa: E402 after the skip
-from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
+from OpenGLContext.passes.device import framedraws  # noqa: E402 after the skip
+from OpenGLContext.passes.renderpass import device_pass  # noqa: E402 after the skip
 from OpenGLContext.scenegraph import basenodes  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.pbrmesh import PBRMesh  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial  # noqa: E402 after the skip
@@ -102,25 +102,25 @@ def test_every_mesh_of_a_scene_of_many_is_drawn(static):
 def test_the_frames_before_the_scene_is_prepared_draw_what_is_ready(monkeypatch, static):
     """The pass makes the statics of the shapes it has not drawn before a few to a frame (in the loading slices as in the frames after them); a picture taken after two frames has some of the meshes."""
     for prefix in ('STATIC', 'LOADING'):
-        monkeypatch.setattr(devicedraw, prefix + '_SECONDS', 0.0)
-    monkeypatch.setattr(devicedraw, 'STATIC_FREE', 8)
-    monkeypatch.setattr(devicedraw, 'LOADING_FREE', 8)
+        monkeypatch.setattr(framedraws, prefix + '_SECONDS', 0.0)
+    monkeypatch.setattr(framedraws, 'STATIC_FREE', 8)
+    monkeypatch.setattr(framedraws, 'LOADING_FREE', 8)
     with scene_context(grid(static), size=SIZE, api='vulkan', software=True, ibl='off') as context:
         drawn_image(context)
         early = missing(drawn_image(context))
         assert 0 < len(early) < SIDE * SIDE
         assert context.shapesPreparing() > 0
         assert missing(settled_image(context)) == []
-        planned = webgpu_pass(context).prepare(context)
+        planned = device_pass(context).prepare(context)
         # A static shape is drawn from the pass's stored records, a moving one from a draw of the frame.
         assert len(planned.draws_of_shapes) + len(planned.stored_by_shape) == SIDE * SIDE
 
 
 def test_a_settled_image_that_the_context_never_finishes_wanting_is_an_error(monkeypatch):
     for prefix in ('STATIC', 'LOADING'):
-        monkeypatch.setattr(devicedraw, prefix + '_SECONDS', 0.0)
-    monkeypatch.setattr(devicedraw, 'STATIC_FREE', 2)
-    monkeypatch.setattr(devicedraw, 'LOADING_FREE', 2)
+        monkeypatch.setattr(framedraws, prefix + '_SECONDS', 0.0)
+    monkeypatch.setattr(framedraws, 'STATIC_FREE', 2)
+    monkeypatch.setattr(framedraws, 'LOADING_FREE', 2)
     with scene_context(grid(False), size=SIZE, api='vulkan', software=True, ibl='off') as context:
         with pytest.raises(AssertionError, match='still wanted frames after 3'):
             settled_image(context, limit=3)

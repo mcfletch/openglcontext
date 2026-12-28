@@ -1,5 +1,5 @@
 // The depth of the opaque surfaces as the colour of a texture, with its rows counted from the bottom, which the next frame's water reads to
-// tell whether a point it finds in the ray scene was on the screen (passes/webgpuwater.py).
+// tell whether a point it finds in the ray scene was on the screen (passes/device/tracedwater.py).
 //
 // spirv only
 

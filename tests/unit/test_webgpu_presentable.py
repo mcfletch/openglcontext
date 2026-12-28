@@ -10,8 +10,8 @@ from types import SimpleNamespace
 import pytest
 
 from OpenGLContext.render.device import DeviceUnavailable
-from OpenGLContext.renderapi.webgpu import presentable
-from OpenGLContext.renderapi.webgpu.presentable import NotPresentable, presentable_adapters, require_presentable
+from OpenGLContext.backends.webgpu import presentable
+from OpenGLContext.backends.webgpu.presentable import NotPresentable, presentable_adapters, require_presentable
 
 
 def adapter(device, backend, kind, vendor=1, ident=0):

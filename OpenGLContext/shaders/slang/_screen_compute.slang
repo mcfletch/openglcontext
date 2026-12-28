@@ -1,4 +1,4 @@
-// A pass run as a compute dispatch over the texels of the textures it writes (passes/webgpuscreenpass.ComputeScreenPass), a thread a texel in
+// A pass run as a compute dispatch over the texels of the textures it writes (passes/device/fullscreenpass.ComputeScreenPass), a thread a texel in
 // groups of 8 by 8.  The module declares the textures it writes at bindings 1 on of group 0, with their formats, and each entry begins
 //
 //     [shader("compute")]

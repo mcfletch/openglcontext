@@ -50,7 +50,7 @@ struct LightSelection {
 };
 
 // The frame block's `light_info.w` holds the frame's number in its 24 low bits and, in the 8 above them, the length of a walk past which it
-// is selected from (webgpulights.SELECT_FROM), 0 for never.
+// is selected from (lighttiles.SELECT_FROM), 0 for never.
 LightSelection begin_selection(uint2 pixel, uint light_info_w) {
     LightSelection s = {};
     s.seed = select_hash(pixel.x + select_hash(pixel.y + select_hash(light_info_w & 0xFFFFFFu)));

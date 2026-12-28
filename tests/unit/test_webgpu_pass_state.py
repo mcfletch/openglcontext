@@ -8,10 +8,10 @@ import weakref
 import numpy as np
 import pytest
 
-from OpenGLContext.passes.deviceenvironment import AdaptedIbl  # noqa: E402 after the skip
-from OpenGLContext.passes import webgpupass
-from OpenGLContext.passes.devicestate import FrameState
-from OpenGLContext.passes.webgpuquality import QualityPacer
+from OpenGLContext.passes.device.environmentstage import AdaptedIbl  # noqa: E402 after the skip
+from OpenGLContext.passes.device import devicepass
+from OpenGLContext.passes.device.sharedstate import FrameState
+from OpenGLContext.passes.device.qualitypacer import QualityPacer
 from OpenGLContext.passes.renderstats import RenderStats
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.unit import webgpu_mirror_scenes as mirror_scenes
@@ -35,7 +35,7 @@ def differences(held, fresh, path, depth=0):
         return []
     if inspect.ismethod(held):
         return []  # a request of the pass that a part holds
-    if depth and isinstance(held, (webgpupass.WebGPUPass, FrameState, RenderStats, AdaptedIbl, QualityPacer)):
+    if depth and isinstance(held, (devicepass.DevicePass, FrameState, RenderStats, AdaptedIbl, QualityPacer)):
         return []  # what the parts share: the pass, whose attributes are compared from the top, and the state it keeps between devices
     if type(held) is not type(fresh):
         return ['%s is a %s, a new pass has a %s' % (path, type(held).__name__, type(fresh).__name__)]
@@ -80,10 +80,10 @@ class TestForgettingTheDevice:
         with scene_context(SCENES[name](), size=SIZE, api='webgpu') as context:
             drawn_image(context)
             drawn_image(context)
-            held = context._webgpuPass
-            fresh = webgpupass.WebGPUPass(context)
+            held = context._devicePass
+            fresh = devicepass.DevicePass(context)
             held._forget(context.windowsystem.device)
-            skipped = set(webgpupass.WebGPUPass.PERSISTENT)
+            skipped = set(devicepass.DevicePass.PERSISTENT)
             found = [each for name_ in vars(fresh) if name_ not in skipped
                      for each in differences(getattr(held, name_), getattr(fresh, name_), name_)]
             assert not found, '\n'.join(found)
@@ -93,27 +93,27 @@ class TestForgettingTheDevice:
     def test_a_pass_that_forgot_draws_the_frame_it_drew(self):
         with scene_context(scenes.sun_and_spot_shadows(), size=SIZE, api='webgpu') as context:
             before = drawn_image(context)
-            context._webgpuPass._forget(context.windowsystem.device)
+            context._devicePass._forget(context.windowsystem.device)
             assert np.array_equal(drawn_image(context), before)
 
     def test_what_a_pass_keeps_between_devices_is_the_context_the_counters_and_the_controllers(self):
         with scene_context(scenes.sun_and_spot_shadows(), size=SIZE, api='webgpu') as context:
             drawn_image(context)
-            held = context._webgpuPass
-            kept = {name: getattr(held, name) for name in webgpupass.WebGPUPass.PERSISTENT}
+            held = context._devicePass
+            kept = {name: getattr(held, name) for name in devicepass.DevicePass.PERSISTENT}
             held._forget(context.windowsystem.device)
             assert all(getattr(held, name) is value for name, value in kept.items())
 
 
 class TestANewAttributeCannotBeMissed:
     def test_the_constructor_sets_only_what_a_new_device_leaves(self, monkeypatch):
-        monkeypatch.setattr(webgpupass.WebGPUPass, '_reset_device_state', lambda self: None)
-        assert set(vars(webgpupass.WebGPUPass(object()))) == set(webgpupass.WebGPUPass.PERSISTENT)
+        monkeypatch.setattr(devicepass.DevicePass, '_reset_device_state', lambda self: None)
+        assert set(vars(devicepass.DevicePass(object()))) == set(devicepass.DevicePass.PERSISTENT)
 
     def test_every_other_attribute_is_set_where_a_new_device_sets_it_again(self):
-        made = webgpupass.WebGPUPass(object())
-        again = object.__new__(webgpupass.WebGPUPass)
-        kept = {name: getattr(made, name) for name in webgpupass.WebGPUPass.PERSISTENT}
+        made = devicepass.DevicePass(object())
+        again = object.__new__(devicepass.DevicePass)
+        kept = {name: getattr(made, name) for name in devicepass.DevicePass.PERSISTENT}
         vars(again).update(kept)
         again._reset_device_state()
         assert set(vars(again)) == set(vars(made))
@@ -124,7 +124,7 @@ class TestPicksInFlightWhenTheDeviceChanges:
     """Their texels went with the device, so each event is answered with no surface, and the staging memory is given back without a wait."""
 
     def test_forgetting_answers_them(self, monkeypatch):
-        from OpenGLContext.passes import devicepicks, webgpupick
+        from OpenGLContext.passes.device import pickstage, picktargets
 
         answered, released = [], []
 
@@ -132,11 +132,11 @@ class TestPicksInFlightWhenTheDeviceChanges:
             def release(self):
                 released.append(True)
 
-        monkeypatch.setattr(devicepicks.DevicePicks, 'deliver_batch', lambda self, batch: answered.append(batch.read.result()))
-        made = webgpupass.WebGPUPass(object())
-        batch = devicepicks._PickBatch([object(), object()], Read(), [(1, 1), (2, 2)], [], np.eye(4), np.eye(4), (0, 0, 8, 8))
+        monkeypatch.setattr(pickstage.DevicePicks, 'deliver_batch', lambda self, batch: answered.append(batch.read.result()))
+        made = devicepass.DevicePass(object())
+        batch = pickstage._PickBatch([object(), object()], Read(), [(1, 1), (2, 2)], [], np.eye(4), np.eye(4), (0, 0, 8, 8))
         made.picks.batches = [batch]
         made._forget(object())
         assert released == [True]
-        assert answered == [[(webgpupick.NOTHING, webgpupick.FAR)] * 2]
+        assert answered == [[(picktargets.NOTHING, picktargets.FAR)] * 2]
         assert made.picks.batches == []

@@ -48,7 +48,7 @@ def scene() -> list:
 
 def trace_mask(size: int = 64, software: bool = True, frames: int = 3) -> Optional[tuple[np.ndarray, np.ndarray]]:
     """The frame's ``shadow-mask`` as a ``(size, size, 4)`` uint8 array and the picture, or None where the device has no ray queries."""
-    from OpenGLContext.passes import webgpudebug
+    from OpenGLContext.passes.device import debugtargets
     from OpenGLContext.testing.scenes import drawn_image, scene_context
 
     with scene_context(scene(), size=(size, size), api='vulkan', software=software, ibl='off', shadowing={'method': 'rays'}) as context:
@@ -57,7 +57,7 @@ def trace_mask(size: int = 64, software: bool = True, frames: int = 3) -> Option
         picture = drawn_image(context)
         for _ in range(frames - 1):
             picture = drawn_image(context)
-        return np.asarray(webgpudebug.read(context, 'shadow-mask')), picture
+        return np.asarray(debugtargets.read(context, 'shadow-mask')), picture
 
 
 def pass_name(record: Any) -> str:

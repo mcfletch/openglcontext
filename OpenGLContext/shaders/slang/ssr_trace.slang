@@ -1,4 +1,4 @@
-// Screen-space reflections at half resolution, one ray a pixel: ssr_trace.frag in Slang (passes/webgpureflections.py).
+// Screen-space reflections at half resolution, one ray a pixel: ssr_trace.frag in Slang (passes/device/screenreflections.py).
 // The ray is a GGX visible-normal sample (Heitz 2018) reflected about the surface, traced through the nearest-depth
 // pyramid (Uludag, GPU Pro 5), and the colour is the previous frame's, taken where the hit was a frame ago. The output is
 // the radiance multiplied by the coverage in rgb, and the coverage in alpha: 1 for a hit, 0 for a miss, fading over the edge

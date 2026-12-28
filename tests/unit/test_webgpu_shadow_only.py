@@ -4,7 +4,7 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
-from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
+from OpenGLContext.passes.renderpass import device_pass  # noqa: E402 after the skip
 from OpenGLContext.scenegraph import basenodes  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
@@ -55,6 +55,6 @@ def test_a_shape_that_is_not_shadow_only_hides_what_is_behind_it():
 def test_a_shadow_only_shape_is_still_a_caster():
     with scene_context(stacked(True), size=SIZE, api='vulkan', software=True, ibl='off', shadows=True) as context:
         drawn(context)
-        planned = webgpu_pass(context).prepare(context)
+        planned = device_pass(context).prepare(context)
         meshes = {id(each.mesh) for each in planned.casters}
         assert len(planned.casters) == 2 and len(meshes) == 2

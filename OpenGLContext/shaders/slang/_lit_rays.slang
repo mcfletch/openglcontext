@@ -1,4 +1,4 @@
-// Shadows traced by ray query (passes/webgpurayshadows.py): a ray from the surface to each light that casts, against the
+// Shadows traced by ray query (passes/device/rayshadows.py): a ray from the surface to each light that casts, against the
 // frame's shadow casters, in the world.  The surfaces of a view's prepass read the mask the shadow pass traced ahead of
 // them (rt_shadow_mask.slang) in place of tracing, and trace only the lights past those it holds (PAST_MASK).
 #ifndef OGLC_LIT_RAYS

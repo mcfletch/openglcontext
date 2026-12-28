@@ -9,7 +9,8 @@ import math
 import numpy as np
 import pytest
 
-from OpenGLContext.passes import pbrpass, webgpumaterial as material
+from OpenGLContext.passes import pbrpass
+from OpenGLContext.passes.device import materialextensions as material
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 
@@ -142,12 +143,12 @@ class TestOmissions:
 
     @staticmethod
     def mapping_of(extension=None, glass=None, layers=None):
-        from OpenGLContext.passes import webgpulayers, webgpuscene
+        from OpenGLContext.passes.device import layerplan, framescene
         from OpenGLContext.scenegraph import texturemapping
 
-        return webgpuscene.mapping_bytes(
-            texturemapping.IDENTITY, webgpuscene.NO_GLASS if glass is None else glass,
-            material.NO_EXTENSION if extension is None else extension, webgpulayers.NO_LAYERS if layers is None else layers)
+        return framescene.mapping_bytes(
+            texturemapping.IDENTITY, framescene.NO_GLASS if glass is None else glass,
+            material.NO_EXTENSION if extension is None else extension, layerplan.NO_LAYERS if layers is None else layers)
 
     @staticmethod
     def kept(found):
@@ -171,9 +172,9 @@ class TestOmissions:
         assert self.kept(found) == {'translucency'}
 
     def test_glass_keeps_the_transmission_part(self):
-        from OpenGLContext.passes import webgpuscene
+        from OpenGLContext.passes.device import framescene
 
-        found = material.omissions(self.mapping_of(glass=webgpuscene.pack_glass(transmission=0.8)))
+        found = material.omissions(self.mapping_of(glass=framescene.pack_glass(transmission=0.8)))
         assert self.kept(found) == {'transmission'}
 
     def test_an_extension_map_keeps_the_extension_maps(self):
@@ -193,9 +194,9 @@ class TestOmissions:
         assert self.kept(material.omissions(self.mapping_of(unfilled))) == {'document'}
 
     def test_a_texture_chain_keeps_the_document_part(self):
-        from OpenGLContext.passes import webgpulayers
+        from OpenGLContext.passes.device import layerplan
 
-        layers = bytearray(self.mapping_of()[material.LAYERS_OFFSET:material.LAYERS_OFFSET + webgpulayers.LAYER_BYTES])
+        layers = bytearray(self.mapping_of()[material.LAYERS_OFFSET:material.LAYERS_OFFSET + layerplan.LAYER_BYTES])
         layers[:4] = np.array([2], np.uint32).tobytes()
         found = material.omissions(self.mapping_of(layers=bytes(layers)))
         assert self.kept(found) == {'document'}

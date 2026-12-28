@@ -4,7 +4,7 @@
 ``gles`` is OpenGL ES 3 and imports ``OpenGL.GLES3`` only, so a platform that has ES and
 no desktop library runs it.  ``vulkan`` is Vulkan 1.3 through ``OpenGL.vk``, with its own
 device (:mod:`OpenGLContext.backends.vulkan.device`).  ``webgpu`` is WebGPU, whose device is in
-:mod:`OpenGLContext.renderapi.webgpu`.  ``common`` is pure Python they share, and ``windowing``
+:mod:`OpenGLContext.backends.webgpu`.  ``common`` is pure Python they share, and ``windowing``
 holds the window-system libraries PyOpenGL binds.
 A backend imports its own API binding and ``common``, and never another backend.
 

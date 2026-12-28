@@ -4,10 +4,10 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
-from OpenGLContext.passes.devicestored import DeviceStored  # noqa: E402 after the skip
-from OpenGLContext.passes import devicestatics, webgpupass  # noqa: E402 after the skip
-from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
-from OpenGLContext.passes.webgpustore import StaticStore  # noqa: E402 after the skip
+from OpenGLContext.passes.device.storedstage import DeviceStored  # noqa: E402 after the skip
+from OpenGLContext.passes.device import shapestatics, devicepass  # noqa: E402 after the skip
+from OpenGLContext.passes.renderpass import device_pass  # noqa: E402 after the skip
+from OpenGLContext.passes.device.staticstore import StaticStore  # noqa: E402 after the skip
 from OpenGLContext.scenegraph import basenodes  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
@@ -87,7 +87,7 @@ class TestAShapeWhoseLookIsSetEveryFrame:
                         transform.matrix = moved
                     found.append(drawn_image(context).astype(int))
                 if held:
-                    assert len(webgpu_pass(context).last_view.stored) == COUNT - 2, 'both are drawn by themselves'
+                    assert len(device_pass(context).last_view.stored) == COUNT - 2, 'both are drawn by themselves'
             return found
         held, alone = pictures(True), pictures(False)
         for one, other in zip(held, alone, strict=True):
@@ -101,11 +101,11 @@ class TestAShapeWhoseLookIsSetEveryFrame:
         monkeypatch.setattr(StaticStore, 'find', lambda self, *given: asked.append(1) or real(self, *given))
         with scene(children) as context:
             settle(context)
-            assert len(webgpu_pass(context).last_view.stored) == COUNT
+            assert len(device_pass(context).last_view.stored) == COUNT
             for frame in range(12):
                 pulse(materials, frame)
                 drawn_image(context)
-            assert len(webgpu_pass(context).last_view.stored) == COUNT - 2
+            assert len(device_pass(context).last_view.stored) == COUNT - 2
             asked.clear()
             for frame in range(12, 24):
                 pulse(materials, frame)
@@ -113,16 +113,16 @@ class TestAShapeWhoseLookIsSetEveryFrame:
         assert len(asked) <= 2 * 12, 'only the two shapes that change are asked of the store'
 
     def test_it_goes_back_into_the_store_when_it_is_left_alone(self, monkeypatch):
-        monkeypatch.setattr(devicestatics, 'RESTLESS_FRAMES', 10)
+        monkeypatch.setattr(shapestatics, 'RESTLESS_FRAMES', 10)
         children, materials = field()
         with scene(children) as context:
             settle(context)
             for frame in range(12):
                 pulse(materials, frame)
                 drawn_image(context)
-            assert len(webgpu_pass(context).last_view.stored) == COUNT - 2
+            assert len(device_pass(context).last_view.stored) == COUNT - 2
             settle(context, 30)
-            assert len(webgpu_pass(context).last_view.stored) == COUNT
+            assert len(device_pass(context).last_view.stored) == COUNT
 
     def test_a_look_set_once_stays_in_the_store_and_is_drawn(self):
         children, materials = field()
@@ -131,7 +131,7 @@ class TestAShapeWhoseLookIsSetEveryFrame:
             before = drawn_image(context).astype(int)
             materials[0].baseColor = (0.0, 0.1, 0.9)
             after = drawn_image(context).astype(int)
-            assert len(webgpu_pass(context).last_view.stored) == COUNT
+            assert len(device_pass(context).last_view.stored) == COUNT
         assert np.abs(after - before).max() > 40
 
 
@@ -141,7 +141,7 @@ class TestTheFramesCounts:
         children, _materials = field(alpha)
         with scene(children) as context:
             settle(context)
-            stats = webgpu_pass(context).stats
-            assert len(webgpu_pass(context).last_view.stored) == COUNT
+            stats = device_pass(context).stats
+            assert len(device_pass(context).last_view.stored) == COUNT
             assert stats.shapes == stats.instances + stats.draws - stats.instanceGroups == COUNT
             assert stats.instanceGroups == (1 if not alpha else 2)

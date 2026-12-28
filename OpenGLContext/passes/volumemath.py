@@ -2,7 +2,7 @@
 
 The box a volume is drawn as, the constants of the march, and the members of the uniform block a plan's program reads
 (:func:`block_fields`).  :mod:`OpenGLContext.passes.volumepass` draws the march through GL and
-:mod:`OpenGLContext.passes.webgpuvolume` through WebGPU.
+:mod:`OpenGLContext.passes.device.volumedrawer` through WebGPU.
 """
 from __future__ import annotations
 

@@ -2,7 +2,7 @@
 import numpy as np
 import pytest
 
-from OpenGLContext.passes import devicedraw
+from OpenGLContext.passes.device import framedraws
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.lightprobegrid import LightProbeGrid
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
@@ -53,7 +53,7 @@ def test_no_sunlight_reaches_the_probes_of_a_closed_room(api, scene_context):
 def test_probes_are_not_left_lit_by_a_room_that_was_still_being_built(api, scene_context, monkeypatch):
     """A device pass makes a scene's shapes over several frames. With one shape made a frame, the walls arrive one by one."""
     for name in ('LOADING_SECONDS', 'STATIC_SECONDS', 'STATIC_FREE_SECONDS'):
-        monkeypatch.setattr(devicedraw, name, 0.0)
+        monkeypatch.setattr(framedraws, name, 0.0)
     with scene_context(two_rooms(), size=SIZE, api=api, shadowCascades=3,
                        environment={'OPENGLCONTEXT_RENDERER': 'pbr', 'OPENGLCONTEXT_IBL': 'off'}) as context:
         for _ in range(40):

@@ -48,7 +48,7 @@ def machine(monkeypatch):
     """
     from OpenGLContext.backends.vulkan import adapters
     from OpenGLContext.backends.vulkan import device as vulkan
-    from OpenGLContext.renderapi.webgpu import device as webgpu
+    from OpenGLContext.backends.webgpu import device as webgpu
 
     found = SimpleNamespace(
         vulkan=[(object(), Properties())],

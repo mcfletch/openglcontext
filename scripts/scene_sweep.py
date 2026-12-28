@@ -563,12 +563,12 @@ class GpuClock:
         self._timer: Any = None
         if api == 'vulkan':
             try:
-                from OpenGLContext.passes import webgpuquality
+                from OpenGLContext.passes.device import qualitypacer
             except ImportError:
                 return
             self._timer = context.windowsystem.device.create_timer()
             clock = self
-            started, stopped = webgpuquality.QualityPacer.start, webgpuquality.QualityPacer.stop
+            started, stopped = qualitypacer.QualityPacer.start, qualitypacer.QualityPacer.stop
 
             def start(pacer: Any, frame: Any) -> None:
                 started(pacer, frame)
@@ -583,7 +583,7 @@ class GpuClock:
                     frame.stamp(clock._timer, 1)
                     frame.resolve(clock._timer, None)
 
-            webgpuquality.QualityPacer.start, webgpuquality.QualityPacer.stop = start, stop  # type: ignore[method-assign,assignment]  # the sweep swaps the methods on the class
+            qualitypacer.QualityPacer.start, qualitypacer.QualityPacer.stop = start, stop  # type: ignore[method-assign,assignment]  # the sweep swaps the methods on the class
         else:
             from OpenGL import GL
             self._gl = GL

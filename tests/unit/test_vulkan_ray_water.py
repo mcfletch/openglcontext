@@ -14,9 +14,9 @@ pytest.importorskip('OpenGL.vk')
 
 from OpenGLContext import renderoptions  # noqa: E402 after the skip
 from OpenGLContext.debug.passlog import PassLog  # noqa: E402 after the skip
-from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
-from OpenGLContext.passes import webgpuwater  # noqa: E402 after the skip
-from OpenGLContext.passes.webgpuwater import pipeline_flags  # noqa: E402 after the skip
+from OpenGLContext.passes.renderpass import device_pass  # noqa: E402 after the skip
+from OpenGLContext.passes.device import tracedwater  # noqa: E402 after the skip
+from OpenGLContext.passes.device.tracedwater import pipeline_flags  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.basenodes import (  # noqa: E402 after the skip
     Appearance, Box, DirectionalLight, NavigationInfo, PointLight, Shape, Transform, UnlitMaterial, Viewpoint,
 )
@@ -97,7 +97,7 @@ def drawn(children, frames=3, size=SIZE, **definition):
 def plan_of(children, **definition):
     with opened(children, **definition) as context:
         settled(context, 1)
-        return webgpu_pass(context).prepare(context)
+        return device_pass(context).prepare(context)
 
 
 def test_the_sheet_reflects_a_panel_that_is_out_of_view():
@@ -159,9 +159,9 @@ def test_moving_water_validates_over_frames():
 def test_a_sheet_is_a_water_draw_only_where_a_wave_moves_a_mesh():
     plan = plan_of(scene())
     (draw,) = plan.water_draws
-    assert webgpuwater.eligible(draw)
-    sheet = webgpuwater.sheet_of(draw)
-    assert len(sheet.block) == webgpuwater.SHEET_BYTES
+    assert tracedwater.eligible(draw)
+    sheet = tracedwater.sheet_of(draw)
+    assert len(sheet.block) == tracedwater.SHEET_BYTES
 
 
 def test_the_option_is_off_by_default():
@@ -176,7 +176,7 @@ def test_a_device_with_no_ray_queries_draws_the_blended_sheet_and_says_so_once(c
     caplog.set_level(logging.INFO)
     with opened(scene(), api='webgpu') as context:
         picture = settled(context)
-        assert not webgpu_pass(context).prepare(context).water_draws
+        assert not device_pass(context).prepare(context).water_draws
     assert picture[50:60, 20:44].mean() > 0
     assert caplog.text.count('water.traced is off') == 1
 
@@ -187,10 +187,10 @@ def test_switching_the_option_off_draws_the_sheet_blended_again():
         if not (device.ray_queries and device.texture_table_size):
             pytest.skip('no ray queries')
         settled(context)
-        assert webgpu_pass(context).prepare(context).water_draws
+        assert device_pass(context).prepare(context).water_draws
         context.contextDefinition.water.traced = False
         settled(context)
-        assert not webgpu_pass(context).prepare(context).water_draws
+        assert not device_pass(context).prepare(context).water_draws
 
 
 def overhead(style, depth=0.6):
@@ -242,19 +242,19 @@ def test_the_bind_groups_of_the_sheet_are_kept_by_the_pipeline_they_were_made_fo
     """An address is reused once its object is collected, so a group made for a pipeline that is gone must not answer for the next."""
     with opened(scene(depth=1.0)) as context:
         settled(context)
-        water = webgpu_pass(context).screen.water
+        water = device_pass(context).screen.water
         pipelines = list(water._pipelines.values())
         assert pipelines and all(any(key[0] is each for key in water._groups) for each in pipelines)
 
 
 def flags_of(children, **definition):
-    """The ``SHEET_FLAGS`` (:func:`~OpenGLContext.passes.webgpuwater.pipeline_flags`) of the pipelines the sheets of a drawn frame use."""
+    """The ``SHEET_FLAGS`` (:func:`~OpenGLContext.passes.device.tracedwater.pipeline_flags`) of the pipelines the sheets of a drawn frame use."""
     with opened(children, **definition) as context:
         device = context.windowsystem.device
         if not (device.ray_queries and device.texture_table_size):
             pytest.skip('%s offers no ray queries over a texture table' % (device.description,))
         settled(context)
-        return {key[4] for key in webgpu_pass(context).screen.water._pipelines}
+        return {key[4] for key in device_pass(context).screen.water._pipelines}
 
 
 def covered_bed(caustics):
@@ -320,21 +320,21 @@ def lamps(count, seed=11):
 
 def test_water_lit_by_many_lamps_is_what_every_lamp_gives_it(monkeypatch):
     """With more lights than ``TILED_FROM`` the sheet reads its tile's list, which holds every lamp that reaches the tile."""
-    from OpenGLContext.passes import webgpulights
+    from OpenGLContext.passes.device import lighttiles
     children = scene(*lamps(40), depth=6.0)
     tiled = drawn(children)
-    monkeypatch.setattr(webgpulights, 'TILED_FROM', 10 ** 6)
+    monkeypatch.setattr(lighttiles, 'TILED_FROM', 10 ** 6)
     untiled = drawn(scene(*lamps(40), depth=6.0))
     assert np.abs(tiled - untiled).max() < 3.0, np.abs(tiled - untiled).max()
 
 
 def test_water_is_lit_by_the_lights_of_its_tile_and_no_others(monkeypatch):
     """Lamps that reach no tile light the lit surfaces nowhere, and the sheet takes no light from them either."""
-    from OpenGLContext.passes import webgpulights
+    from OpenGLContext.passes.device import lighttiles
     shown = drawn(scene(*lamps(40), depth=6.0))
     none = drawn(scene(depth=6.0))
     assert shown[24:44, 16:48].max() > none[24:44, 16:48].max() + 30
-    monkeypatch.setattr(webgpulights, 'reaches', lambda rows: np.zeros(len(rows)))
+    monkeypatch.setattr(lighttiles, 'reaches', lambda rows: np.zeros(len(rows)))
     out_of_reach = drawn(scene(*lamps(40), depth=6.0))
     assert out_of_reach[24:44, 16:48].max() < none[24:44, 16:48].max() + 5, (out_of_reach[24:44, 16:48].max(), none[24:44, 16:48].max())
 
@@ -364,7 +364,7 @@ def test_a_style_with_a_body_and_films_packs_them_in_the_sheets_block():
     style = BREEZE.varied(name='canal', bodyVisibility=2.5, bodyColor=(0.1, 0.08, 0.02), bodyAbsorption=(0.7, 0.5, 1.0), oil=0.4, litter=0.3, scum=0.2)
     mesh = water_surface(-10, 10, -10, 10, level=0.0, resolution=9, style=style, on_gpu=True)
     draw = SimpleNamespace(wave=mesh, block=bytes(512), world=None, cull='none', front_face='ccw', mesh=object())
-    sheet = webgpuwater.sheet_of(draw)
+    sheet = tracedwater.sheet_of(draw)
     rows = np.frombuffer(sheet.block[128:128 + 9 * 16], np.float32).reshape(9, 4)
     assert np.allclose(rows[4], (0.1, 0.08, 0.02, 2.5))
     assert np.allclose(rows[7, :3], (0.7, 0.5, 1.0))
@@ -376,10 +376,10 @@ def test_a_style_with_no_body_takes_the_medium_and_clear_water_absorption():
     from OpenGLContext.scenegraph.water import medium
     mesh = water_surface(-10, 10, -10, 10, level=0.0, resolution=9, style=BREEZE, on_gpu=True)
     draw = SimpleNamespace(wave=mesh, block=bytes(512), world=None, cull='none', front_face='ccw', mesh=object())
-    rows = np.frombuffer(webgpuwater.sheet_of(draw).block[128:128 + 9 * 16], np.float32).reshape(9, 4)
+    rows = np.frombuffer(tracedwater.sheet_of(draw).block[128:128 + 9 * 16], np.float32).reshape(9, 4)
     held = medium.MEDIA[medium.WATER]
     assert np.allclose(rows[4], (*held.color, held.visibility))
-    assert np.allclose(rows[7, :3], webgpuwater.CLEAR_ABSORPTION)
+    assert np.allclose(rows[7, :3], tracedwater.CLEAR_ABSORPTION)
     assert np.allclose(rows[8], 0.0)
 
 
@@ -434,13 +434,13 @@ def occluding_bed(**definition):
 
 
 def corrected_frame(children, **definition):
-    """The picture of a drawn frame, top row first, and the surface classes of its G-buffer (``webgpugbuffer``), top row first, or None where it has none."""
+    """The picture of a drawn frame, top row first, and the surface classes of its G-buffer (``gbuffertargets``), top row first, or None where it has none."""
     with opened(children, **definition) as context:
         device = context.windowsystem.device
         if not (device.ray_queries and device.texture_table_size):
             pytest.skip('%s offers no ray queries over a texture table' % (device.description,))
         picture = settled(context)
-        textures = webgpu_pass(context).screen.gbuffer_textures
+        textures = device_pass(context).screen.gbuffer_textures
         if textures is None:
             return picture, None
         return picture, np.rint(device.read_texture(textures.surface)[..., 2].astype(float)).astype(int)

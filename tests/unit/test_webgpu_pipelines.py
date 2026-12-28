@@ -1,7 +1,7 @@
 """Pipeline descriptions made from the shared pipeline state, with no device."""
 import pytest
 
-from OpenGLContext.backends.webgpu import pipelines
+from OpenGLContext.backends.common import pipelines
 from OpenGLContext.render.device import (
     BlendFactor, BlendOperation, BlendState, CompareFunction, CullMode, DepthState, DeviceUnavailable, FrontFace,
     PrimitiveTopology, ShaderStage, TextureFormat,

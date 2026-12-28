@@ -1,5 +1,5 @@
-// The frame's block as every shader that lights reads it (webgpuscene.pack_frame), the zones' environment layers
-// (webgpuzones.py), what a punctual light gives a point, the sRGB decode and the analytic sky.  It declares no binding.
+// The frame's block as every shader that lights reads it (framescene.pack_frame), the zones' environment layers
+// (framezones.py), what a punctual light gives a point, the sRGB decode and the analytic sky.  It declares no binding.
 #ifndef OGLC_FRAME
 #define OGLC_FRAME
 #include "_light.slang"
@@ -40,7 +40,7 @@ struct Frame {
     float4 target_size;
     // the colour a view is cleared to (ViewStyle.background), which `fill_fragment` draws over the view's area
     float4 fill;
-    // The weather (passes/webgpuweather.py; _weather.slang): x the wetness, y the puddles, z the rain, w the clock in seconds; then
+    // The weather (passes/device/weatherblock.py; _weather.slang): x the wetness, y the puddles, z the rain, w the clock in seconds; then
     // x the puddles' frequency a metre, yz the wind, w 1 where the frame has weather.
     float4 weather[2];
     // The rows of the turn from a world direction to the direction the scene's environment is read in: the inverse of the

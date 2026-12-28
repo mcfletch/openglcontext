@@ -4,7 +4,7 @@ from unittest.mock import MagicMock
 import numpy as np
 from PIL import Image
 
-from OpenGLContext.passes import webgpunodes, webgpuvegetation
+from OpenGLContext.passes.device import nodedrawers, vegetationdrawer
 from OpenGLContext.scenegraph.cutout import bled_png, bleed_colour
 
 
@@ -45,8 +45,8 @@ def test_an_encoded_picture_is_bled_to_png(tmp_path):
 def test_a_vegetation_picture_on_a_graphics_device_is_bled(tmp_path, monkeypatch):
     """Vulkan and WebGPU upload the texels OpenGL does, so their mipmaps keep the leaf's colour."""
     uploaded = []
-    monkeypatch.setattr(webgpunodes, 'write_pictures', lambda device, texture, pictures, levels: uploaded.extend(pictures))
+    monkeypatch.setattr(nodedrawers, 'write_pictures', lambda device, texture, pictures, levels: uploaded.extend(pictures))
     path = tmp_path / 'leaf.png'
     _leaf(path)
-    webgpuvegetation._Texture(MagicMock(), str(path))  # noqa: SLF001 the drawer's upload, with no device
+    vegetationdrawer._Texture(MagicMock(), str(path))  # noqa: SLF001 the drawer's upload, with no device
     assert (uploaded[0][0, 0] == (40, 120, 20, 0)).all()

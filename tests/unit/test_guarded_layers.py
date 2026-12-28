@@ -5,7 +5,8 @@ import numpy as np
 import pytest
 
 from OpenGLContext.audio import scene as audioscene
-from OpenGLContext.passes import _flat, mirrorprobe, mirrorprobetextures, probegridpass, selectionbuffers, shadowmap, webgpuoverlay, webgpuprobegrid
+from OpenGLContext.passes import _flat, mirrorprobe, mirrorprobetextures, probegridpass, selectionbuffers, shadowmap
+from OpenGLContext.passes.device import overlayrenderer, probegridbuffers
 from vrml.vrml97 import nodetypes
 from OpenGLContext.testing.layers import check_failing_layer
 
@@ -32,20 +33,20 @@ def test_probe_grid_textures():
 
 
 def test_probe_grid_buffer():
-    buffers, node = webgpuprobegrid.GridBuffers(SimpleNamespace()), _grid()
+    buffers, node = probegridbuffers.GridBuffers(SimpleNamespace()), _grid()
     check_failing_layer(lambda: buffers.ensure(node), buffers.device, 'create_buffer')
     assert buffers.ensure(node) is False
 
 
 def test_overlay_program():
     device = SimpleNamespace(api='webgpu', create_sampler=None)
-    overlay = webgpuoverlay.WebGPUOverlayRenderer(16, device)
+    overlay = overlayrenderer.DeviceOverlayRenderer(16, device)
     check_failing_layer(overlay._buildProgram, device, 'create_sampler')
 
 
 def test_overlay_font():
-    overlay = webgpuoverlay.WebGPUOverlayRenderer(16, SimpleNamespace(api='webgpu'))
-    check_failing_layer(overlay._buildFont, webgpuoverlay, 'WebGPUFont')
+    overlay = overlayrenderer.DeviceOverlayRenderer(16, SimpleNamespace(api='webgpu'))
+    check_failing_layer(overlay._buildFont, overlayrenderer, 'DeviceFont')
 
 
 def test_mirror_probe_pictures(monkeypatch):

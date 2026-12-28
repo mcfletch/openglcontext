@@ -26,7 +26,7 @@ def report_loss(reason='Unknown', message='the GPU was reset'):
 
 
 def make():
-    from OpenGLContext.renderapi.webgpu import device as webgpudevice
+    from OpenGLContext.backends.webgpu import device as webgpudevice
 
     reason = webgpu_unavailable()
     if reason:
@@ -83,7 +83,7 @@ class TestTheDeviceHearsOfTheLoss:
 
         _api = pytest.importorskip('wgpu.backends.wgpu_native._api')
 
-        from OpenGLContext.renderapi.webgpu import device as webgpudevice
+        from OpenGLContext.backends.webgpu import device as webgpudevice
 
         source = inspect.getsource(_api)
         assert 'logger.error("DEVICE LOST!")' in source
@@ -122,14 +122,14 @@ class TestADirect3DRemoval:
         assert device.lost is None
 
     def test_a_loss_on_warp_says_what_draws_instead(self):
-        from OpenGLContext.renderapi.webgpu.device import loss_advice
+        from OpenGLContext.backends.webgpu.device import loss_advice
 
         advice = loss_advice('D3D12', software=True)
         assert 'WARP' in advice and 'Microsoft.Direct3D.WARP' in advice
 
     @pytest.mark.parametrize('backend, software', [('D3D12', False), ('Vulkan', True), ('Vulkan', False)])
     def test_a_loss_elsewhere_carries_no_advice(self, backend, software):
-        from OpenGLContext.renderapi.webgpu.device import loss_advice
+        from OpenGLContext.backends.webgpu.device import loss_advice
 
         assert loss_advice(backend, software) == ''
 
@@ -190,7 +190,7 @@ class TestTheRecordsWgpuLogs:
     CODE = """
 import contextlib, logging, sys
 logging.basicConfig(level=logging.ERROR, stream=sys.stdout, format='%(name)s|%(message)r')
-from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
+from OpenGLContext.backends.webgpu.device import WebGPUDevice
 device = WebGPUDevice.create(prefer='software')
 device.wgpu.destroy()
 with contextlib.suppress(Exception):
@@ -242,10 +242,10 @@ class TestTheOffscreenWindowSystemAfterALoss:
     def test_the_pass_starts_its_resources_again_on_the_new_device(self):
         with scene_context(scene(), size=(32, 32), api='webgpu', ibl='off') as context:
             context.OnDraw(force=1)
-            webgpu_pass = context._webgpuPass
+            device_pass = context._devicePass
             lose(context.windowsystem.device)
             context.OnDraw(force=1)
-            assert webgpu_pass.frame_state.device is context.windowsystem.device
+            assert device_pass.frame_state.device is context.windowsystem.device
 
     def test_a_frame_that_fails_as_the_device_is_lost_is_skipped_and_the_next_is_drawn(self):
         with scene_context(scene(), size=(32, 32), api='webgpu', ibl='off') as context:
@@ -274,7 +274,7 @@ class TestTheOffscreenWindowSystemAfterALoss:
                 context.OnDraw(force=1)
 
     def test_where_no_device_can_be_made_the_window_system_closes_and_the_frame_is_skipped(self, monkeypatch):
-        from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
+        from OpenGLContext.backends.webgpu.device import WebGPUDevice
 
         with scene_context(scene(), size=(32, 32), api='webgpu', ibl='off') as context:
             context.OnDraw(force=1)

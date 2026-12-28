@@ -1,7 +1,7 @@
 """Draws a tiny scene on a Vulkan context and prints what the last frame left in its depth, G-buffer normal and motion targets.
 
 The scene is a sphere and a small box in front of a wall, seen from the front.  The box slides sideways a little each frame, so the motion pass
-draws it and nothing else.  ``draw`` returns what ``OpenGLContext.passes.webgpudebug`` reads back: the passes of the last frame, the normals
+draws it and nothing else.  ``draw`` returns what ``OpenGLContext.passes.device.debugtargets`` reads back: the passes of the last frame, the normals
 decoded from their octahedral codes, the depth the prepass wrote and the motion texture.
 
 With ``rays`` (the default) the frame traces its shadows and occlusion; without it the frame asks for ``occlusion.method='screen'`` alone.  Either
@@ -19,7 +19,8 @@ from typing import Any, Optional
 import numpy as np
 
 from OpenGLContext.debug.passlog import PassLog
-from OpenGLContext.passes import normalcoding, renderpass, webgpudebug
+from OpenGLContext.passes import normalcoding, renderpass
+from OpenGLContext.passes.device import debugtargets
 from OpenGLContext.scenegraph.basenodes import (
     Appearance, Box, DirectionalLight, NavigationInfo, Shape, Sphere, Transform, Viewpoint,
 )
@@ -88,17 +89,17 @@ def draw(size: tuple[int, int] = (64, 64), software: bool = True, rays: bool = T
             x -= step
             mover.translation = (x, -1.5, 1.5)
             drawn_image(context)
-        found = webgpudebug.names(context)
-        codes = webgpudebug.read(context, 'gbuffer.normal')[..., :2].astype(np.float64)
+        found = debugtargets.names(context)
+        codes = debugtargets.read(context, 'gbuffer.normal')[..., :2].astype(np.float64)
         shape = codes.shape[:2]
         normals = normalcoding.decode(codes.reshape(-1, 2)).reshape(shape + (3,))
-        surface_class = np.rint(webgpudebug.read(context, 'gbuffer.surface')[..., 2] * 255.0).astype(np.int64)
+        surface_class = np.rint(debugtargets.read(context, 'gbuffer.surface')[..., 2] * 255.0).astype(np.int64)
         normals[surface_class == 0] = 0.0
         return Capture(
             passes=[(each.name, each.size, each.format, each.extra_colors, each.depth) for each in log.last_frame()],
             targets=found, normals=normals, surface_class=surface_class,
-            depth=webgpudebug.read(context, 'scene-depth')[..., 0],
-            motion=webgpudebug.read(context, 'motion') if 'motion' in found else None)
+            depth=debugtargets.read(context, 'scene-depth')[..., 0],
+            motion=debugtargets.read(context, 'motion') if 'motion' in found else None)
 
 
 def draw_counts(count: int = 64, instanced: bool = True, size: tuple[int, int] = (64, 64), software: bool = True) -> dict[str, int]:
@@ -115,7 +116,7 @@ def draw_counts(count: int = 64, instanced: bool = True, size: tuple[int, int] =
     with scene_context(nodes, size=size, api='vulkan', software=software, instancing=instanced) as context:
         for _ in range(8):
             drawn_image(context)
-        stats = renderpass.webgpu_pass(context).stats
+        stats = renderpass.device_pass(context).stats
         return {'shapes': stats.shapes, 'draws': stats.draws, 'instance groups': stats.instanceGroups, 'instances': stats.instances}
 
 

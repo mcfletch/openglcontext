@@ -1,11 +1,11 @@
-"""The table of textures the static store's draws read their maps from (``passes/webgpumaptable.py``)."""
+"""The table of textures the static store's draws read their maps from (``passes/device/maptables.py``)."""
 import gc
 
 import numpy as np
 import pytest
 
-from OpenGLContext.passes import webgpumaptable
-from OpenGLContext.passes.webgpumaptable import MAP_TABLE_SIZE, ROW_BYTES, MapTable, with_row
+from OpenGLContext.passes.device import maptables
+from OpenGLContext.passes.device.maptables import MAP_TABLE_SIZE, ROW_BYTES, MapTable, with_row
 from OpenGLContext.render.device import BufferBinding, TextureTableBinding
 
 
@@ -159,4 +159,4 @@ def test_the_slang_module_declares_the_size_of_the_table():
     from OpenGLContext.render import slang
 
     text = (slang.SLANG_DIR / '_lit_frame.slang').read_text(encoding='utf-8')
-    assert '#define MAP_TABLE_SIZE %d' % webgpumaptable.MAP_TABLE_SIZE in text
+    assert '#define MAP_TABLE_SIZE %d' % maptables.MAP_TABLE_SIZE in text

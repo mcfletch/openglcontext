@@ -4,7 +4,7 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
-from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
+from OpenGLContext.passes.renderpass import device_pass  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
 from tests.unit import webgpu_mirror_scenes as scenes  # noqa: E402 after the skip
 
@@ -20,7 +20,7 @@ def drawn(frames=8, **definition):
             pytest.skip('no ray queries')
         for _ in range(frames):
             image = drawn_image(context)
-        views = [len(webgpu_pass(context).prepare(context).generated_plans) for _ in range(4)]
+        views = [len(device_pass(context).prepare(context).generated_plans) for _ in range(4)]
         assert not context.windowsystem.device.messages
     return image.astype(int), views
 
@@ -47,8 +47,8 @@ def test_a_mirror_is_given_its_view_again_once_reflections_are_no_longer_traced(
             pytest.skip('no ray queries')
         for _ in range(4):
             drawn_image(context)
-        assert not any(len(webgpu_pass(context).prepare(context).generated_plans) for _ in range(2))
+        assert not any(len(device_pass(context).prepare(context).generated_plans) for _ in range(2))
         context.contextDefinition.reflections.method = 'off'
         for _ in range(4):
             drawn_image(context)
-        assert any(len(webgpu_pass(context).prepare(context).generated_plans) for _ in range(4))
+        assert any(len(device_pass(context).prepare(context).generated_plans) for _ in range(4))

@@ -25,7 +25,7 @@ def test_every_recorded_pass_is_in_the_catalogue(recording):
 
 def test_a_pass_the_catalogue_does_not_name_is_refused():
     with pytest.raises(KeyError, match='no entry for newpass:fragment'):
-        framegraph.entry_for({'program': 'newpass:fragment', 'recorder': 'webgpuscreenpass.run'})
+        framegraph.entry_for({'program': 'newpass:fragment', 'recorder': 'fullscreenpass.run'})
 
 
 def test_each_catalogue_name_belongs_to_one_entry_and_each_group_and_resource_is_known():
@@ -41,7 +41,7 @@ def test_each_catalogue_name_belongs_to_one_entry_and_each_group_and_resource_is
 def test_each_program_of_the_catalogue_is_a_slang_module_with_that_entry():
     for entry in framegraph.CATALOGUE:
         for name in entry.names:
-            if ':' in name and not name.startswith('webgpupass.'):
+            if ':' in name and not name.startswith('devicepass.'):
                 module, point = name.split(':')
                 # an entry may be in a file the module includes
                 text = ''.join(path.read_text() for path in [SLANG / (module + '.slang'), *SLANG.glob('_*.slang')])
@@ -109,5 +109,5 @@ def test_a_frame_with_the_options_on_records_only_catalogued_passes(monkeypatch)
 
 @pytest.mark.parametrize('extra_colors, clears, entry', [(0, True, 'lit'), (0, False, 'blended'), (1, True, 'blended')])
 def test_a_colour_pass_is_the_lit_pass_where_it_opens_the_picture_and_the_blended_one_over_it(extra_colors, clears, entry):
-    record = {'program': '', 'recorder': 'webgpupass.encode_step', 'extra_colors': extra_colors, 'clears': clears}
+    record = {'program': '', 'recorder': 'devicepass.encode_step', 'extra_colors': extra_colors, 'clears': clears}
     assert framegraph.entry_for(record).id == entry

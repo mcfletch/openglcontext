@@ -1,8 +1,8 @@
-"""The state of a render pass and the textures it reads (``passes/webgpupassstate.py``) are values the pass hands to what it encodes, and nothing the pass object keeps."""
+"""The state of a render pass and the textures it reads (``passes/device/passstates.py``) are values the pass hands to what it encodes, and nothing the pass object keeps."""
 import numpy as np
 import pytest
 
-from OpenGLContext.passes.webgpupassstate import PassReads, PassState
+from OpenGLContext.passes.device.passstates import PassReads, PassState
 from OpenGLContext.testing.glcontext import api_unavailable, vulkan_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.helpers import scenes
@@ -27,7 +27,7 @@ def test_a_pass_keeps_no_state_of_the_passes_it_encodes():
     with scene_context(scenes.sphere_that_scatters(), size=(48, 48), api='webgpu', ibl='off') as context:
         drawn_image(context)
         frames = {'hdr', 'traced', 'mapped', 'weathered'}
-        assert not [name for name in PassState._fields if name not in frames and hasattr(context._webgpuPass, '_' + name)]
+        assert not [name for name in PassState._fields if name not in frames and hasattr(context._devicePass, '_' + name)]
 
 
 def test_a_state_of_the_frame_says_what_the_frame_is_and_what_the_caller_says_of_the_pass():
@@ -36,9 +36,9 @@ def test_a_state_of_the_frame_says_what_the_frame_is_and_what_the_caller_says_of
         pytest.skip(reason)
     with scene_context(scenes.sphere_that_scatters(), size=(48, 48), api='webgpu', ibl='off', bloom=True) as context:
         drawn_image(context)
-        found = context._webgpuPass.pass_state(sighting=True)
+        found = context._devicePass.pass_state(sighting=True)
         assert found.hdr and found.sighting and not found.traced
-        assert not context._webgpuPass.pass_state(hdr=False).hdr
+        assert not context._devicePass.pass_state(hdr=False).hdr
 
 
 def test_a_run_of_stored_shapes_is_drawn_wet_where_the_weather_is_switched_on_after_it_was_first_drawn(monkeypatch):
@@ -74,7 +74,7 @@ def test_the_textures_of_what_a_pass_reads_are_each_named_once():
 
 
 def test_a_glass_pass_reads_the_backdrop_and_the_opaque_pass_before_it_does_not(monkeypatch):
-    from OpenGLContext.passes import devicepipelines
+    from OpenGLContext.passes.device import drawpipelines
     from tests.helpers.scenes import sun
     from OpenGLContext.scenegraph.basenodes import Appearance, Box, Shape, Transform
     from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
@@ -83,8 +83,8 @@ def test_a_glass_pass_reads_the_backdrop_and_the_opaque_pass_before_it_does_not(
     if reason:
         pytest.skip(reason)
     read = []
-    encode = devicepipelines.DevicePipelines.encode
-    monkeypatch.setattr(devicepipelines.DevicePipelines, 'encode', lambda self, device, encoder, draws, slot, reads, *rest, **named: (
+    encode = drawpipelines.DevicePipelines.encode
+    monkeypatch.setattr(drawpipelines.DevicePipelines, 'encode', lambda self, device, encoder, draws, slot, reads, *rest, **named: (
         read.append(([bool(each.glass) for each in draws], reads)), encode(self, device, encoder, draws, slot, reads, *rest, **named))[1])
     glass, solid = (Appearance(material=PhysicalMaterial(baseColor=(0.8, 0.8, 0.8), metallic=0.0, transmission=amount)) for amount in (0.9, 0.0))
     children = [sun(), Shape(geometry=Box(size=(3.0, 3.0, 0.1)), appearance=solid),

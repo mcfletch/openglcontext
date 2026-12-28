@@ -10,10 +10,10 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
-from OpenGLContext.passes.deviceshapes import DeviceShapes  # noqa: E402 after the skip
+from OpenGLContext.passes.device.shapestage import DeviceShapes  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan import acceleration  # noqa: E402 after the skip
-from OpenGLContext.passes import devicedraw, webgpupass  # noqa: E402 after the skip
-from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
+from OpenGLContext.passes.device import framedraws, devicepass  # noqa: E402 after the skip
+from OpenGLContext.passes.renderpass import device_pass  # noqa: E402 after the skip
 from OpenGLContext.passes.temporalaa import TemporalPlan  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.basenodes import (  # noqa: E402 after the skip
     Appearance, Box, DirectionalLight, Fog, NavigationInfo, Shape, Transform, Viewpoint,
@@ -74,7 +74,7 @@ def needs_rays(context):
 
 
 def one_shape_a_frame(monkeypatch):
-    monkeypatch.setattr(DeviceShapes, 'build_budget', lambda self, loading: devicedraw.BuildBudget(0.0, 1))
+    monkeypatch.setattr(DeviceShapes, 'build_budget', lambda self, loading: framedraws.BuildBudget(0.0, 1))
 
 
 def one_structure_a_frame(monkeypatch):
@@ -109,15 +109,15 @@ def test_water_and_a_medium_settle_to_the_same_picture_whatever_arrived_last(mon
 
 def test_a_frame_that_is_read_back_has_every_ray_structure(monkeypatch):
     """A capture's first frame has all its shapes in the ray scene however long their structures take to make."""
-    from OpenGLContext.passes import webgpurays
+    from OpenGLContext.passes.device import rayrecords
 
-    monkeypatch.setattr(webgpurays, 'BUILD_SECONDS', 0.0)
-    monkeypatch.setattr(webgpurays, 'LOADING_BUILD_SECONDS', 0.0)
+    monkeypatch.setattr(rayrecords, 'BUILD_SECONDS', 0.0)
+    monkeypatch.setattr(rayrecords, 'LOADING_BUILD_SECONDS', 0.0)
     with opened() as context:
         needs_rays(context)
         context.captureRun.capturing = True
         drawn_image(context)
-        renderer = webgpu_pass(context)
+        renderer = device_pass(context)
         assert renderer.unmade() == 0
         assert renderer.scene_rays(context.windowsystem.device).scene.pending == 0
 

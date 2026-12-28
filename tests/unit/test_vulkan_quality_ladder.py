@@ -1,4 +1,4 @@
-"""The quality ladder in the Vulkan pass (``quality.adapt``, ``passes/webgpuquality.py``): what a frame is drawn with as the GPU's time moves it.
+"""The quality ladder in the Vulkan pass (``quality.adapt``, ``passes/device/qualitypacer.py``): what a frame is drawn with as the GPU's time moves it.
 
 The frames are drawn on the software Vulkan device, which has no fragment shading rate; the cases of the coarse rung are drawn on a GPU
 and skipped where there is none.  The ladder's own decisions are in ``test_quality_ladder.py``.
@@ -13,8 +13,9 @@ pytest.importorskip('OpenGL.vk')
 from OpenGLContext import renderoptions  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan import encoders as vulkan_encoders  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan import device as vulkan_device  # noqa: E402 after the skip
-from OpenGLContext.passes import fogvolume, qualityladder, temporalaa, webgpuquality  # noqa: E402 after the skip
-from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
+from OpenGLContext.passes import fogvolume, qualityladder, temporalaa  # noqa: E402 after the skip
+from OpenGLContext.passes.device import qualitypacer  # noqa: E402 after the skip
+from OpenGLContext.passes.renderpass import device_pass  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
 from tests.unit import webgpu_light_scenes as scenes  # noqa: E402 after the skip
@@ -23,7 +24,7 @@ from OpenGLContext.rendersettings import merged
 SIZE = (128, 96)
 #: Readings of a GPU far over the target take the ladder to its last rung within this many frames.
 ENOUGH = 3 * qualityladder.DROP_AFTER
-VARIABLES = tuple(webgpuquality.VARIABLES.values()) + ('OPENGLCONTEXT_QUALITY_ADAPT', 'OPENGLCONTEXT_QUALITY_TARGET_MS')
+VARIABLES = tuple(qualitypacer.VARIABLES.values()) + ('OPENGLCONTEXT_QUALITY_ADAPT', 'OPENGLCONTEXT_QUALITY_TARGET_MS')
 
 
 @pytest.fixture(autouse=True)
@@ -64,21 +65,21 @@ def draw(context, frames):
 def readings(monkeypatch):
     """Readings of the test's own in place of the GPU timer's: ``readings(gpu, cpu)`` gives one of those milliseconds each frame."""
     def give(gpu, cpu=1.0, scale=lambda: 1.0):
-        monkeypatch.setattr(webgpuquality.QualityPacer, 'reading',
-                            lambda pacer: None if pacer.rung is None else webgpuquality.Reading(gpu, cpu, pacer.rung, scale()))
+        monkeypatch.setattr(qualitypacer.QualityPacer, 'reading',
+                            lambda pacer: None if pacer.rung is None else qualitypacer.Reading(gpu, cpu, pacer.rung, scale()))
     return give
 
 
 @pytest.fixture
 def no_readings(monkeypatch):
     """The GPU timer's readings are left unread, so the ladder stays where a test puts it."""
-    monkeypatch.setattr(webgpuquality.QualityPacer, 'reading', lambda pacer: None)
+    monkeypatch.setattr(qualitypacer.QualityPacer, 'reading', lambda pacer: None)
 
 
 def used(monkeypatch):
     """The numbers each frame asked the pacer for, a dictionary a frame by the setting's name."""
     seen = []
-    number = webgpuquality.QualityPacer.number
+    number = qualitypacer.QualityPacer.number
     asked = {}
 
     def noting(pacer, context, name):
@@ -87,7 +88,7 @@ def used(monkeypatch):
             seen.append(dict(asked))
         return asked[name]
 
-    monkeypatch.setattr(webgpuquality.QualityPacer, 'number', noting)
+    monkeypatch.setattr(qualitypacer.QualityPacer, 'number', noting)
     return seen
 
 
@@ -112,7 +113,7 @@ class TestTheScaleJoinsTheLadder:
 
     @staticmethod
     def scale(context):
-        held = webgpu_pass(context)
+        held = device_pass(context)
         return held.screen.temporal.driver.plan.effective_scale if held.screen.temporal else 1.0
 
     def test_the_scale_drops_after_the_last_rung_with_no_dynamic_resolution_named(self, readings):
@@ -158,7 +159,7 @@ def glowing(**definition):
 def merge_distances(monkeypatch):
     """The ``lights.mergeDistance`` each frame read from the pacer."""
     seen = []
-    measure = webgpuquality.QualityPacer.measure
+    measure = qualitypacer.QualityPacer.measure
 
     def noting(pacer, context, name):
         found = measure(pacer, context, name)
@@ -166,7 +167,7 @@ def merge_distances(monkeypatch):
             seen.append(found)
         return found
 
-    monkeypatch.setattr(webgpuquality.QualityPacer, 'measure', noting)
+    monkeypatch.setattr(qualitypacer.QualityPacer, 'measure', noting)
     return seen
 
 
@@ -216,7 +217,7 @@ def with_levels():
 class TestTheLastRungDrawsCoarserLevels:
     def drawn(self, readings, monkeypatch, scene, **definition):
         shares = []
-        measure = webgpuquality.QualityPacer.measure
+        measure = qualitypacer.QualityPacer.measure
 
         def noting(pacer, context, name):
             found = measure(pacer, context, name)
@@ -224,7 +225,7 @@ class TestTheLastRungDrawsCoarserLevels:
                 shares.append(found)
             return found
 
-        monkeypatch.setattr(webgpuquality.QualityPacer, 'measure', noting)
+        monkeypatch.setattr(qualitypacer.QualityPacer, 'measure', noting)
         readings(100.0)
         fields = dict(shadowing={'method': 'rays'}, quality={'adapt': 'ladder', 'temporalAA': 'off'}, bloom=False)
         fields = merged(fields, definition)
@@ -279,7 +280,7 @@ class TestWhetherItRuns:
 
     def test_the_gpus_time_reaches_it(self, monkeypatch):
         found = []
-        reading = webgpuquality.QualityPacer.reading
+        reading = qualitypacer.QualityPacer.reading
 
         def noting(pacer):
             answer = reading(pacer)
@@ -287,7 +288,7 @@ class TestWhetherItRuns:
                 found.append(answer)
             return answer
 
-        monkeypatch.setattr(webgpuquality.QualityPacer, 'reading', noting)
+        monkeypatch.setattr(qualitypacer.QualityPacer, 'reading', noting)
         with lit(quality={'adapt': 'ladder'}) as context:
             draw(context, 12)
         assert found and all(each.gpu_milliseconds > 0.0 and each.cpu_milliseconds > 0.0 for each in found), found
@@ -339,7 +340,7 @@ class TestWhatARungChanges:
             draw(context, 4)
             made = pipelines_made(context.windowsystem.device)
             for name in ('shared', 'full', 'shared'):
-                webgpu_pass(context).quality_ladder.governor.ladder.reset(name)
+                device_pass(context).quality_ladder.governor.ladder.reset(name)
                 draw(context, 3)
                 assert context.renderStats.qualityRung == name
         assert not made, [getattr(each, 'label', each) for each in made]
@@ -347,7 +348,7 @@ class TestWhatARungChanges:
     def test_the_application_names_the_frame_time(self, readings):
         readings(100.0)
         with lit(quality={'adapt': 'ladder'}) as context:
-            webgpu_pass(context).quality_ladder.target_milliseconds = 200.0
+            device_pass(context).quality_ladder.target_milliseconds = 200.0
             draw(context, ENOUGH)
             assert context.renderStats.qualityRung == 'full'
 
@@ -372,14 +373,14 @@ class TestWhatARungChanges:
     def test_the_target_set_on_the_pass_outranks_the_definition(self, readings):
         readings(100.0)
         with lit(quality={'adapt': 'ladder', 'target': 200.0}) as context:
-            webgpu_pass(context).quality_ladder.target_milliseconds = 5.0
+            device_pass(context).quality_ladder.target_milliseconds = 5.0
             draw(context, ENOUGH)
             assert context.renderStats.qualityRung != 'full'
 
     def test_resolution_follows_the_ladders_frame_time(self, readings):
         """Dynamic resolution's own target is 15 ms: a reading of 10 ms is over the 5 the application names, and the scale drops."""
         with lit(quality={'adapt': 'ladder', 'temporalAA': 'taau', 'renderScale': 0.75}) as context:
-            held = webgpu_pass(context)
+            held = device_pass(context)
             held.quality_ladder.target_milliseconds = 5.0
             readings(10.0, scale=lambda: held.screen.temporal.driver.plan.effective_scale if held.screen.temporal else 0.75)
             draw(context, 3 * ENOUGH)
@@ -388,7 +389,7 @@ class TestWhatARungChanges:
     def test_a_new_device_keeps_the_frame_time_the_application_named(self, no_readings):
         with lit(quality={'adapt': 'ladder'}) as context:
             draw(context, 2)
-            held = webgpu_pass(context)
+            held = device_pass(context)
             held.quality_ladder.target_milliseconds = 20.0
             held._forget(context.windowsystem.device)
             draw(context, 2)
@@ -398,14 +399,14 @@ class TestWhatARungChanges:
     def test_resolution_gives_way_after_the_last_rung(self, readings):
         with lit(quality={'adapt': 'ladder', 'temporalAA': 'taau', 'renderScale': 0.75}) as context:
             def scale():
-                return webgpu_pass(context).screen.temporal.driver.plan.effective_scale if webgpu_pass(context).screen.temporal else 0.75
+                return device_pass(context).screen.temporal.driver.plan.effective_scale if device_pass(context).screen.temporal else 0.75
 
             readings(100.0, scale=scale)
             draw(context, 2)
             assert scale() == pytest.approx(0.75)
             draw(context, 2 * ENOUGH)
             assert context.renderStats.qualityRung == 'shared'
-            assert webgpu_pass(context).screen.temporal.driver.governed
+            assert device_pass(context).screen.temporal.driver.governed
             assert scale() < 0.75
 
 
@@ -417,7 +418,7 @@ class TestADeviceThatShadesEveryPixel:
         with caplog.at_level(logging.WARNING), lit(quality={'adapt': 'ladder'}) as context:
             assert not context.windowsystem.device.coarse_shading
             draw(context, ENOUGH)
-            assert [each.name for each in webgpu_pass(context).quality_ladder.governor.ladder.rungs] == ['full', 'shared']
+            assert [each.name for each in device_pass(context).quality_ladder.governor.ladder.rungs] == ['full', 'shared']
         assert not [each for each in caplog.records if 'shading' in each.getMessage()]
 
     def test_a_shading_rate_asked_of_it_is_said_once_and_every_pixel_shaded(self, caplog):
@@ -464,7 +465,7 @@ class TestTheCoarseRung:
             self.coarse(context)
             draw(context, 4)
             made = pipelines_made(context.windowsystem.device)
-            ladder = webgpu_pass(context).quality_ladder.governor.ladder
+            ladder = device_pass(context).quality_ladder.governor.ladder
             ladder.reset('coarse')
             draw(context, 3)
             assert rates

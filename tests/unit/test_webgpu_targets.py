@@ -1,4 +1,4 @@
-"""Render passes begun with ``backends.webgpu.targets.begin_pass``: what they clear, keep, draw into and where.
+"""Render passes begun with ``backends.common.renderpasses.begin_pass``: what they clear, keep, draw into and where.
 
 A pass is recorded into a frame, so each case makes a frame, begins a pass, submits and reads back.
 The device is the CPU adapter.
@@ -6,7 +6,7 @@ The device is the CPU adapter.
 import numpy as np
 import pytest
 
-from OpenGLContext.backends.webgpu.targets import begin_pass
+from OpenGLContext.backends.common.renderpasses import begin_pass
 from OpenGLContext.render.device import (
     PipelineDescription, SourceProgram, TargetIncomplete, TextureFormat, TextureUsage,
 )

@@ -9,7 +9,8 @@ import time
 import numpy as np
 import pytest
 
-from OpenGLContext.passes import shadowmath, webgpuscene as scene
+from OpenGLContext.passes import shadowmath
+from OpenGLContext.passes.device import framescene as scene
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.pbrmesh import PBRMesh
 from OpenGLContext.scenegraph.meshdata import geometry_arrays
@@ -29,7 +30,7 @@ def perspective(fov=1.0, aspect=1.0, near=0.1, far=100.0):
 
 class TestClipSpace:
     def test_the_near_plane_maps_to_depth_zero_and_the_far_plane_to_one(self):
-        clip = scene.webgpu_clip(perspective(near=0.1, far=100.0))
+        clip = scene.device_clip(perspective(near=0.1, far=100.0))
         near = np.array([0.0, 0.0, -0.1, 1.0]) @ clip
         far = np.array([0.0, 0.0, -100.0, 1.0]) @ clip
         assert near[2] / near[3] == pytest.approx(0.0, abs=1e-6)
@@ -39,7 +40,7 @@ class TestClipSpace:
         projection = perspective()
         point = np.array([0.3, -0.2, -5.0, 1.0])
         gl = point @ projection
-        wgpu = point @ scene.webgpu_clip(projection)
+        wgpu = point @ scene.device_clip(projection)
         assert wgpu[0] == pytest.approx(gl[0])
         assert wgpu[1] == pytest.approx(gl[1])
         assert wgpu[3] == pytest.approx(gl[3])
@@ -831,7 +832,7 @@ class TestCasterBoxes:
 
     def test_a_cube_face_is_turned_over_in_y_as_well_as_taken_to_the_depth_range(self):
         projection = np.asarray(shadowmath.cube_projection(0.5, 20.0), dtype=np.float64)
-        flat, turned = scene.webgpu_clip(projection), scene.cube_face_clip(projection)
+        flat, turned = scene.device_clip(projection), scene.cube_face_clip(projection)
         point = np.array([0.3, 0.4, -3.0, 1.0])
         assert (point @ turned)[0] == pytest.approx((point @ flat)[0])
         assert (point @ turned)[1] == pytest.approx(-(point @ flat)[1])
@@ -1142,31 +1143,31 @@ class TestLampTable:
         assert not np.allclose(after[0, 8:11], before[0, 8:11])
 
     def test_a_field_set_makes_the_lamps_row_again(self):
-        from OpenGLContext.passes import webgpushadow
+        from OpenGLContext.passes.device import shadowlayers
 
         lamps, view = self.lamps(), self.view()
-        table = scene.LampTable(webgpushadow.light_token)
+        table = scene.LampTable(shadowlayers.light_token)
         table.rows(lamps, False, view)
         lamps[1][0].intensity = 9.0
         rows, _slots = table.rows(lamps, False, view)
         assert rows[1, 1] == pytest.approx(9.0)
 
     def test_a_field_set_on_one_lamp_leaves_the_others_templates(self):
-        from OpenGLContext.passes import webgpushadow
+        from OpenGLContext.passes.device import shadowlayers
 
         lamps, view = self.lamps(), self.view()
         tokens = []
-        table = scene.LampTable(lambda node: tokens.append(node) or webgpushadow.light_token(node))
+        table = scene.LampTable(lambda node: tokens.append(node) or shadowlayers.light_token(node))
         table.rows(lamps, False, view)
-        first = webgpushadow.light_token(lamps[0][0]), webgpushadow.light_token(lamps[2][0])
+        first = shadowlayers.light_token(lamps[0][0]), shadowlayers.light_token(lamps[2][0])
         lamps[1][0].intensity = 9.0
-        assert (webgpushadow.light_token(lamps[0][0]), webgpushadow.light_token(lamps[2][0])) == first
+        assert (shadowlayers.light_token(lamps[0][0]), shadowlayers.light_token(lamps[2][0])) == first
 
     def test_a_frame_in_which_no_lamp_was_set_or_moved_asks_no_lamp_for_its_place(self, monkeypatch):
-        from OpenGLContext.passes import webgpushadow, webgpuwatch
+        from OpenGLContext.passes.device import shadowlayers, changewatch
 
         lamps, view = self.lamps(), self.view()
-        table = scene.LampTable(webgpushadow.light_token, webgpuwatch.Changes())
+        table = scene.LampTable(shadowlayers.light_token, changewatch.Changes())
         first, _slots = table.rows(lamps, False, view)
         asked = []
         original = type(lamps[0][1]).transformMatrix
@@ -1177,10 +1178,10 @@ class TestLampTable:
         assert asked == [] and carried.shape[0] == again.shape[0] + 1
 
     def test_a_lamp_moved_or_set_or_swapped_gives_the_rows_a_scene_of_it_would(self):
-        from OpenGLContext.passes import webgpushadow, webgpuwatch
+        from OpenGLContext.passes.device import shadowlayers, changewatch
 
         lamps, view = self.lamps(), self.view()
-        table = scene.LampTable(webgpushadow.light_token, webgpuwatch.Changes())
+        table = scene.LampTable(shadowlayers.light_token, changewatch.Changes())
         table.rows(lamps, False, view)
         lamps[0][1][0].translation = (5.0, 0.0, 0.0)
         moved, _slots = table.rows(lamps, False, view)
@@ -1192,10 +1193,10 @@ class TestLampTable:
         assert fewer.shape[0] == 3 and slots == {0: 0, 1: 1, 2: 2}
 
     def test_the_lamps_under_a_transform_that_moves_are_the_only_ones_asked_for_their_places(self, monkeypatch):
-        from OpenGLContext.passes import webgpushadow, webgpuwatch
+        from OpenGLContext.passes.device import shadowlayers, changewatch
 
         lamps, view = self.lamps(), self.view()
-        table = scene.LampTable(webgpushadow.light_token, webgpuwatch.Changes())
+        table = scene.LampTable(shadowlayers.light_token, changewatch.Changes())
         table.rows(lamps, False, view)
         asked = []
         original = type(lamps[0][1]).transformMatrix
@@ -1208,10 +1209,10 @@ class TestLampTable:
         assert np.allclose(moved, self.reference(lamps, view, False)[0], rtol=1e-6, atol=1e-6)
 
     def test_a_move_after_the_lamps_were_swapped_places_the_lamps_there_are(self):
-        from OpenGLContext.passes import webgpushadow, webgpuwatch
+        from OpenGLContext.passes.device import shadowlayers, changewatch
 
         lamps, view = self.lamps(), self.view()
-        table = scene.LampTable(webgpushadow.light_token, webgpuwatch.Changes())
+        table = scene.LampTable(shadowlayers.light_token, changewatch.Changes())
         table.rows(lamps, False, view)
         lamps[0][1][0].translation = (5.0, 0.0, 0.0)
         table.rows(lamps, False, view)
@@ -1236,11 +1237,11 @@ class TestLampTable:
     @pytest.mark.parametrize('facing', [False, True])
     @pytest.mark.parametrize('glowing', [False, True])
     def test_a_records_flags_are_the_fourth_float_of_its_position(self, facing, glowing):
-        from OpenGLContext.passes import webgpulights
+        from OpenGLContext.passes.device import lighttiles
 
         record = scene.LightRecord(kind=2, facing=facing, glowing=glowing)
         row = np.frombuffer(record.pack(), np.float32)
-        assert row[webgpulights.FLAGS] == webgpulights.FACES * facing + webgpulights.GLOWS * glowing
+        assert row[lighttiles.FLAGS] == lighttiles.FACES * facing + lighttiles.GLOWS * glowing
         again = scene.LightRecord.from_row(row)
         assert (again.facing, again.glowing) == (facing, glowing)
 

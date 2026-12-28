@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from OpenGLContext.passes import devicepicks, devicepipelines
+from OpenGLContext.passes.device import pickstage, drawpipelines
 from OpenGLContext.render.device import BindingKind, ShaderStages, TextureFormat, TextureUsage
 from OpenGLContext.testing.glcontext import webgpu_unavailable
 
@@ -56,23 +56,23 @@ class TestASubmitThatFails:
 
 class TestTheDefaultOfAPickBatch:
     def test_the_parts_of_a_batch_are_not_one_list_shared_by_every_batch(self):
-        default = devicepicks._PickBatch._field_defaults['parts']
+        default = pickstage._PickBatch._field_defaults['parts']
         assert isinstance(default, tuple)
-        first = devicepicks._PickBatch([], None, [], [], np.eye(4), np.eye(4), (0, 0, 1, 1))
-        second = devicepicks._PickBatch([], None, [], [], np.eye(4), np.eye(4), (0, 0, 1, 1))
+        first = pickstage._PickBatch([], None, [], [], np.eye(4), np.eye(4), (0, 0, 1, 1))
+        second = pickstage._PickBatch([], None, [], [], np.eye(4), np.eye(4), (0, 0, 1, 1))
         assert first.parts == second.parts == ()
 
 
 class TestTheSamplersOfTheLitSurface:
     def test_they_fit_the_number_a_stage_is_guaranteed(self):
-        from OpenGLContext.renderapi.webgpu.device import GUARANTEED_STAGE_LIMIT
+        from OpenGLContext.backends.webgpu.device import GUARANTEED_STAGE_LIMIT
 
-        groups = (devicepipelines.OBJECT_GROUP, devicepipelines.SHADOW_GROUP, devicepipelines.ENVIRONMENT_GROUP)
+        groups = (drawpipelines.OBJECT_GROUP, drawpipelines.SHADOW_GROUP, drawpipelines.ENVIRONMENT_GROUP)
         samplers = sum(1 for group in groups for slot in group if slot.kind in (BindingKind.SAMPLER, BindingKind.COMPARISON_SAMPLER) and ShaderStages.FRAGMENT in slot.visibility)
         assert samplers == 13 <= GUARANTEED_STAGE_LIMIT
 
     def test_the_device_asks_for_more_textures_alone(self):
-        from OpenGLContext.renderapi.webgpu import device as webgpudevice
+        from OpenGLContext.backends.webgpu import device as webgpudevice
 
         assert set(webgpudevice._RAISED) == {'max-sampled-textures-per-shader-stage'}
         assert not hasattr(webgpudevice, 'STAGE_SAMPLERS')
@@ -80,7 +80,7 @@ class TestTheSamplersOfTheLitSurface:
 
 class TestTheDevice:
     def test_it_is_made_on_the_adapter_asked_for(self):
-        from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
+        from OpenGLContext.backends.webgpu.device import WebGPUDevice
 
         reason = webgpu_unavailable()
         if reason:

@@ -4,12 +4,12 @@ import types
 import numpy as np
 import pytest
 
-from OpenGLContext.passes.devicescreen import DeviceScreen  # noqa: E402 after the skip
+from OpenGLContext.passes.device.screenstage import DeviceScreen  # noqa: E402 after the skip
 from OpenGLContext import contextdefinition, renderoptions
 from OpenGLContext.move.viewplatform import ViewPlatform
 from OpenGLContext.passes import shadowmath, viewpointbinding
 from OpenGLContext.passes.temporaldriver import TemporalDriver
-from OpenGLContext.passes.webgpupass import WebGPUPass
+from OpenGLContext.passes.device.devicepass import DevicePass
 from OpenGLContext.scenegraph.basenodes import Viewpoint, sceneGraph
 
 SIZE = (640, 360)

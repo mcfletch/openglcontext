@@ -80,7 +80,7 @@ in normalised device coordinates, which span 2 units across the frame. The size 
 
 The jittered projection goes to every draw of the frame and to the passes that read it as ``plan.clip_projection``: the colour passes, the shadow mask,
 the screen-space passes and the fog. The unjittered projection stays with the work that does not draw: the culling planes and the reprojection matrix of the resolve.
-``WebGPUPass._prepare_part`` takes the jittered projection from ``WebGPUTemporal.jitter`` and calls ``end()`` at once, so what is built after that point uses the camera's own.
+``DevicePass._prepare_part`` takes the jittered projection from ``DeviceTemporal.jitter`` and calls ``end()`` at once, so what is built after that point uses the camera's own.
 
 The cycle length
 ~~~~~~~~~~~~~~~~
@@ -160,7 +160,7 @@ Two properties of the plan decide how the history is used under upscaling:
 
 ``TemporalDriver`` (``passes/temporaldriver.py``) holds one plan for a pass. ``configure`` reads ``quality.temporalAA``, ``quality.renderScale``, ``quality.adapt='resolution'`` and
 ``quality.textureLodBias`` from the context definition. ``begin_draw`` plans the frame and starts the jitter, ``jitter`` moves the projection of each view, ``end_draw`` stops it, and
-``resolve`` blends the frame. ``WebGPUTemporal`` (``passes/webgputemporal.py``) wraps the driver for the device pass, makes the scene targets and records the resolve into the frame.
+``resolve`` blends the frame. ``DeviceTemporal`` (``passes/device/temporalresolve.py``) wraps the driver for the device pass, makes the scene targets and records the resolve into the frame.
 
 A frame is resolved only where the window is one view. Three cases draw the frame as it would be drawn with the option off: a window of several views or layers,
 a frame with a pointer event waiting for a pick, and a device that cannot read a depth texture texel by texel (``unsupported_reason``). The pass says so once
@@ -239,7 +239,7 @@ the history and the colour box does the rest.
 The history texture
 ~~~~~~~~~~~~~~~~~~~
 
-The history is two ``RGBA16_FLOAT`` textures of the window's size, written in turn: one is read while the other is written (``WebGPUResolve._history``). RGB is linear HDR light.
+The history is two ``RGBA16_FLOAT`` textures of the window's size, written in turn: one is read while the other is written (``HistoryResolve._history``). RGB is linear HDR light.
 Alpha is the weight the colour has accumulated, which the upscaling path uses. The history is read through ``history_at``, a Catmull-Rom filter in five
 bilinear taps. A history position is rarely on a texel centre, so the history is resampled each frame. The bilinear weights :math:`(1-f, f)` of a two-tap filter spread a value by
 :math:`f(1-f)` pixel² of variance, up to 0.25 pixel², and the spread adds up over the frames a point survives. The Catmull-Rom filter has a sharper response and a smaller loss of detail for the same shift.
@@ -338,11 +338,11 @@ The weight of the frame
 When the frame is the window's size (``taa``) the pixel's own sample is used, and the history blends with the weight :math:`\alpha_n` of the first section:
 ``lerp(h, current, taa.jitter.w)``. That weight is ``1 / min(frame.index + 1, history_length)`` and is computed on the CPU by ``resolve_settings``:
 
-.. literalinclude:: ../../OpenGLContext/passes/webgputemporal.py
+.. literalinclude:: ../../OpenGLContext/passes/device/temporalresolve.py
    :language: python
    :pyobject: resolve_settings
    :lineno-match:
-   :caption: OpenGLContext/passes/webgputemporal.py, resolve_settings
+   :caption: OpenGLContext/passes/device/temporalresolve.py, resolve_settings
 
 The four vectors of the block (``ResolveSettings``) are:
 
@@ -477,7 +477,7 @@ window-sized frame has, and the jitter integrates the extra sample noise that th
 
 ``quality.textureLodBias`` (default 0, environment ``OPENGLCONTEXT_TEXTURE_LOD_BIAS``) is added to it. A negative value sharpens further and a positive one softens. In the Vulkan pass the bias is the ``lod_bias`` of the frame block,
 which the shaders add to the level the material's maps are read at. In the GL pass it is each mipmapped texture's own ``GL_TEXTURE_LOD_BIAS``. The pass computes it
-only for a frame that is resolved (``resolved_at`` of ``WebGPUPass._prepare_part``); any other frame has a bias of 0.
+only for a frame that is resolved (``resolved_at`` of ``DevicePass._prepare_part``); any other frame has a bias of 0.
 
 The presets
 ~~~~~~~~~~~
@@ -578,7 +578,7 @@ The rules:
 The model over-predicts the climb and under-predicts the fall, because a frame has costs that do not follow the scene's size: the resolve and the bloom follow the output. The first error keeps
 the controller from stepping up into a miss, and the second is corrected by the next readings.
 
-The readings come from a GPU timer (``WebGPUTemporal.start_timing`` and ``stop_timing``) that stamps the start of the frame's colour passes and the end of the resolve. A reading is read back a frame or two late
+The readings come from a GPU timer (``DeviceTemporal.start_timing`` and ``stop_timing``) that stamps the start of the frame's colour passes and the end of the resolve. A reading is read back a frame or two late
 and carries the scale its frame was drawn at, so the controller can drop it if the scale has moved since. A device with no timestamp queries leaves the scale at ``quality.renderScale`` and says so once. A change of scale
 changes the jitter cycle and the sizes, so the plan drops the history (``settings change``) and the picture has to converge again.
 ``tests/unit/test_dynamic_resolution.py`` holds the controller and ``tests/unit/test_webgpu_dynamic_resolution.py`` the device path.
@@ -602,22 +602,22 @@ A move (``moved`` of ``begin_frame``, found by comparing the camera's matrix wit
 
 The pass reports the number to the context after each frame:
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpupass.py
+.. literalinclude:: ../../OpenGLContext/passes/device/devicepass.py
    :language: python
-   :pyobject: WebGPUPass.ask_for_convergence
+   :pyobject: DevicePass.ask_for_convergence
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpupass.py, WebGPUPass.ask_for_convergence
+   :caption: OpenGLContext/passes/device/devicepass.py, DevicePass.ask_for_convergence
 
 The answer is the largest of three counts: the resolve's, the traced occlusion's, and the traced bounce light's. ``Context.noteConvergence`` records it, ``Context.framesToConverge()`` returns it, and where
 it is above 0 the pass asks for another frame (``triggerRedraw(0)``). A window that draws only on change therefore keeps drawing after the camera stops, until the picture has stopped changing.
 ``wantsMoreFrames`` includes the count, so an offscreen run does not end early, and ``OpenGLContext.testing.scenes.settled_image(context)`` draws until the count and the shapes still being prepared are
 both 0 and answers the last frame. ``capture`` waits on the same number.
 
-The ray passes accumulate by a filter of their own, :class:`~OpenGLContext.passes.webgpurayfilter.RayFilter`. It runs over the half-resolution samples of the traced occlusion and the traced bounce light. Each pixel takes its
+The ray passes accumulate by a filter of their own, :class:`~OpenGLContext.passes.device.rayfilter.RayFilter`. It runs over the half-resolution samples of the traced occlusion and the traced bounce light. Each pixel takes its
 neighbours weighted by distance, depth and normal. The result is blended with the frame before, found where the surface was, within the range of the samples around it.
 The first frames are averaged evenly and then a new frame weighs ``NEW_FRAME`` (0.08) while the camera or the scene changes; after
 :math:`s` frames in which neither did, the frames go on being averaged evenly down to ``SETTLED_FRAME`` (1/64)
-(:func:`~OpenGLContext.passes.webgpurayfilter.frame_weight`):
+(:func:`~OpenGLContext.passes.device.rayfilter.frame_weight`):
 
 .. math::
 
@@ -655,7 +655,7 @@ The GL implementation
 ---------------------
 
 The GL pass has the same resolve. ``passes/taapass.py`` holds ``TemporalResolve``: two ``RGBA16_FLOAT`` history textures and a draw of ``shaders/taa_resolve.frag`` (with ``taa_resolve.vert``) that blends a frame into them. It builds
-the same uniform block (``blocks.TAA``) from the same functions: ``colour_box_sigmas``, ``kernel_sigma`` and ``camera_motion_pixels`` live in ``taapass.py``, and ``webgputemporal.py`` imports them, so the two
+the same uniform block (``blocks.TAA``) from the same functions: ``colour_box_sigmas``, ``kernel_sigma`` and ``camera_motion_pixels`` live in ``taapass.py``, and ``temporalresolve.py`` imports them, so the two
 passes cannot disagree on the box or the kernel. The gather, the nearest-depth pick, the five-tap Catmull-Rom history read, the YCoCg box and the compression are the same code in GLSL.
 
 The differences are in what feeds the shader. The GL pass's motion comes from the G-buffer's attachments: ``gMotion`` holds the shift and ``gSurface`` holds a surface class, and the resolve reads the shift
@@ -769,8 +769,8 @@ Try it
 - ``python docs/guide/examples/temporal_jitter.py``: change ``EDGE_SLOPE`` or the number of phases and read how the edge error moves.
 - ``python docs/guide/examples/temporal_clamp.py``: change ``colour_box_sigmas(0.0)`` to a large number in ``moving_bar`` and watch the trail return.
 - ``python docs/guide/examples/temporal_upscale.py --scale 0.667`` shows a cycle of 18 and a scene target of 43 by 43.
-- Read the targets of a Vulkan context with ``webgpudebug.read(context, 'temporal.history')``, ``'scene'`` and ``'scene-depth'`` (the last two need ``OPENGLCONTEXT_DEBUG_TARGETS=1``), and compare
-  the two with ``webgpudebug.picture``. ``PassLog.attach(context.windowsystem.device)`` lists the passes of a frame, with the resolve after the screen-space passes and before the bloom.
+- Read the targets of a Vulkan context with ``debugtargets.read(context, 'temporal.history')``, ``'scene'`` and ``'scene-depth'`` (the last two need ``OPENGLCONTEXT_DEBUG_TARGETS=1``), and compare
+  the two with ``debugtargets.picture``. ``PassLog.attach(context.windowsystem.device)`` lists the passes of a frame, with the resolve after the screen-space passes and before the bloom.
 
 Source, tests, debugging
 ------------------------
@@ -779,9 +779,9 @@ Source, tests, debugging
    :widths: 20 80
 
    * - Python
-     - ``passes/temporalaa.py`` (``TemporalPlan``, ``ProjectionJitter``, ``halton``, ``FramePlan``), ``passes/temporaldriver.py`` (``TemporalDriver``), ``passes/webgputemporal.py``
-       (``WebGPUTemporal``, ``WebGPUResolve``, ``ResolveSettings``, ``SceneTarget``), ``passes/taapass.py`` (the GL resolve and the shared functions), ``passes/dynamicresolution.py``,
-       ``passes/webgpurayfilter.py`` (``RayFilter``), ``passes/devicescreen.py`` (``begin_temporal``), ``passes/webgpupass.py`` (``ask_for_convergence``).
+     - ``passes/temporalaa.py`` (``TemporalPlan``, ``ProjectionJitter``, ``halton``, ``FramePlan``), ``passes/temporaldriver.py`` (``TemporalDriver``), ``passes/device/temporalresolve.py``
+       (``DeviceTemporal``, ``HistoryResolve``, ``ResolveSettings``, ``SceneTarget``), ``passes/taapass.py`` (the GL resolve and the shared functions), ``passes/dynamicresolution.py``,
+       ``passes/device/rayfilter.py`` (``RayFilter``), ``passes/device/screenstage.py`` (``begin_temporal``), ``passes/device/devicepass.py`` (``ask_for_convergence``).
    * - Shaders
      - ``shaders/slang/_taa.slang`` (the resolve's arithmetic), ``taa_resolve.slang`` (entries ``screen_vertex`` and ``resolve_fragment``) and ``taa_compute.slang`` (``resolve_compute``, the Vulkan device's pass, which also writes the bloom's bright pass); ``shaders/taa_resolve.frag`` and ``taa_resolve.vert`` for GL.
    * - Tests

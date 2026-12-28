@@ -3,107 +3,107 @@
  "gpu_ms": 26.83,
  "gpu_p99_ms": 50.88,
  "passes": {
-  "webgpupass.encode_lit_gbuffer | (none) 1920x1080 rgba16float +6 load d": [
+  "devicepass.encode_lit_gbuffer | (none) 1920x1080 rgba16float +6 load d": [
    7.611,
    1.0
   ],
-  "webgpuscreenpass.run | :trace_fragment z- vs=screen_vertex 960x540 rgba16float +0 clear": [
+  "fullscreenpass.run | :trace_fragment z- vs=screen_vertex 960x540 rgba16float +0 clear": [
    4.276,
    1.0
   ],
-  "webgpuscreenpass.run | :sample_fragment z- vs=screen_vertex 960x540 rgba16float +1 clear": [
+  "fullscreenpass.run | :sample_fragment z- vs=screen_vertex 960x540 rgba16float +1 clear": [
    3.184,
    1.0
   ],
-  "webgpuscreenpass.run | :resolve_fragment z- vs=screen_vertex 960x540 rgba16float +0 clear": [
+  "fullscreenpass.run | :resolve_fragment z- vs=screen_vertex 960x540 rgba16float +0 clear": [
    2.065,
    2.0
   ],
-  "webgpulightselect.run | compute +0 clear": [
+  "lightselection.run | compute +0 clear": [
    1.399,
    1.0
   ],
-  "webgputemporal.resolve | :resolve_fragment z- vs=resolve_vertex 3840x2160 rgba16float +0 clear": [
+  "temporalresolve.resolve | :resolve_fragment z- vs=resolve_vertex 3840x2160 rgba16float +0 clear": [
    1.195,
    1.0
   ],
-  "webgpuscreenpass.run | :apply_fragment z- vs=screen_vertex 1920x1080 rgba16float +0 clear": [
+  "fullscreenpass.run | :apply_fragment z- vs=screen_vertex 1920x1080 rgba16float +0 clear": [
    1.079,
    2.0
   ],
-  "webgpuscreenpass.run | :trace_fragment z- vs=screen_vertex 960x540 rgba8unorm +0 clear": [
+  "fullscreenpass.run | :trace_fragment z- vs=screen_vertex 960x540 rgba8unorm +0 clear": [
    0.822,
    1.0
   ],
-  "webgpuscreenpass.run | :mask_fragment z- vs=screen_vertex 1920x1080 rgba8unorm +0 clear": [
+  "fullscreenpass.run | :mask_fragment z- vs=screen_vertex 1920x1080 rgba8unorm +0 clear": [
    0.667,
    1.0
   ],
-  "webgpufog.apply | compute +0 clear": [
+  "fogpasses.apply | compute +0 clear": [
    0.583,
    2.0
   ],
-  "webgpupass.draw_frame | (none) 1920x1080 rgba16float +1 clear d": [
+  "devicepass.draw_frame | (none) 1920x1080 rgba16float +1 clear d": [
    0.568,
    2.0
   ],
-  "webgpupass.encode_prepass | (none) 1920x1080 depth24plus +0 load d": [
+  "devicepass.encode_prepass | (none) 1920x1080 depth24plus +0 load d": [
    0.488,
    1.0
   ],
-  "webgpuscreenpass.run | :filter_fragment z- vs=screen_vertex 960x540 rgba16float +0 clear": [
+  "fullscreenpass.run | :filter_fragment z- vs=screen_vertex 960x540 rgba16float +0 clear": [
    0.431,
    4.0
   ],
-  "webgpupass.draw | :bright_fragment z- vs=screen_vertex 1920x1080 rgba16float +0 clear": [
+  "devicepass.draw | :bright_fragment z- vs=screen_vertex 1920x1080 rgba16float +0 clear": [
    0.368,
    1.0
   ],
-  "webgpupass.draw | :blur_fragment z- vs=screen_vertex 1920x1080 rgba16float +0 clear": [
+  "devicepass.draw | :blur_fragment z- vs=screen_vertex 1920x1080 rgba16float +0 clear": [
    0.313,
    2.0
   ],
-  "webgpupass.draw | :composite_fragment z- vs=screen_vertex 3840x2160 rgba8unorm +0 clear": [
+  "devicepass.draw | :composite_fragment z- vs=screen_vertex 3840x2160 rgba8unorm +0 clear": [
    0.268,
    1.0
   ],
-  "webgpuscreenpass.run | :apply_fragment z- vs=screen_vertex 1920x1080 rgba16float +1 clear": [
+  "fullscreenpass.run | :apply_fragment z- vs=screen_vertex 1920x1080 rgba16float +1 clear": [
    0.245,
    1.0
   ],
-  "webgpupass.draw_frame | (none) 1024x1024 depth32float +0 clear d": [
+  "devicepass.draw_frame | (none) 1024x1024 depth32float +0 clear d": [
    0.226,
    5.97
   ],
-  "devicemotion.encode_motion | :fragment_motion F16320 GBUFFER_ONLY=1 WEATHER=1 zequal vs=vertex_motion_skinned 1920x1080 rgba16float +0 clear d": [
+  "motionstage.encode_motion | :fragment_motion F16320 GBUFFER_ONLY=1 WEATHER=1 zequal vs=vertex_motion_skinned 1920x1080 rgba16float +0 clear d": [
    0.2,
    1.0
   ],
-  "webgpuskeleton._dispatch | compute +0 clear": [
+  "deviceskeleton._dispatch | compute +0 clear": [
    0.085,
    3.89
   ],
-  "webgpuoit.compose | :compose_fragment z- vs=screen_vertex 1920x1080 rgba16float +0 load": [
+  "oittargets.compose | :compose_fragment z- vs=screen_vertex 1920x1080 rgba16float +0 load": [
    0.07,
    2.0
   ],
-  "webgpupass.draw_frame | :panorama_fragment zalways vs=panorama_vertex 1920x1080 rgba16float +0 clear d": [
+  "devicepass.draw_frame | :panorama_fragment zalways vs=panorama_vertex 1920x1080 rgba16float +0 clear d": [
    0.063,
    1.0
   ],
-  "webgpulightbin.run | compute +0 clear": [
+  "lightbinning.run | compute +0 clear": [
    0.057,
    2.0
   ],
-  "webgpureflections._record | :hiz_base z- vs=screen_vertex 960x540 r32float +0 clear": [
+  "screenreflections._record | :hiz_base z- vs=screen_vertex 960x540 r32float +0 clear": [
    0.033,
    1.0
   ],
-  "webgpupass.draw_frame | (none) 2048x2048 depth32float +0 clear d": [
+  "devicepass.draw_frame | (none) 2048x2048 depth32float +0 clear d": [
    0.032,
    0.33
   ],
-  "webgpupass.draw_frame | :rain_fragment zless vs=rain_vertex 1920x1080 rgba16float +0 load d": [
+  "devicepass.draw_frame | :rain_fragment zless vs=rain_vertex 1920x1080 rgba16float +0 load d": [
    0.031,
    1.0
   ]

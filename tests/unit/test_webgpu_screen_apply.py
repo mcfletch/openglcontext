@@ -2,8 +2,8 @@
 import numpy as np
 import pytest
 
-from OpenGLContext.passes import webgpuscreenapply
-from OpenGLContext.passes.renderpass import webgpu_pass
+from OpenGLContext.passes.device import screencorrections
+from OpenGLContext.passes.renderpass import device_pass
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.helpers.screen_space_gi_frame import room as glowing_room
 from tests.helpers.screen_space_reflections_frame import SIZE, redness, room
@@ -15,10 +15,10 @@ OPTIONS = dict(reflections={'method': 'screen'}, occlusion={'method': 'screen', 
 
 
 def frames(count, fuse, monkeypatch, scene=room, **definition):
-    monkeypatch.setattr(webgpuscreenapply, 'FUSE', fuse)
+    monkeypatch.setattr(screencorrections, 'FUSE', fuse)
     with scene_context(scene(), size=(SIZE, SIZE), api='webgpu', **definition) as context:
         images = [drawn_image(context).astype(int) for _ in range(count)]
-        return images, webgpu_pass(context).screen.screen_apply
+        return images, device_pass(context).screen.screen_apply
 
 
 def test_one_draw_applies_both_where_the_frame_has_reflections_and_occlusion(monkeypatch):
@@ -48,13 +48,13 @@ def test_the_bounce_light_is_applied_in_the_one_draw_too(monkeypatch):
 
 
 def test_a_frame_that_applies_the_bounce_light_in_the_one_draw_has_no_targets_for_a_draw_of_its_own(monkeypatch):
-    monkeypatch.setattr(webgpuscreenapply, 'FUSE', True)
+    monkeypatch.setattr(screencorrections, 'FUSE', True)
     with scene_context(room(), size=(SIZE, SIZE), api='webgpu', **merged({'gi': {'method': 'screen'}}, OPTIONS)) as context:
         drawn_image(context)
-        assert 'corrected' not in webgpu_pass(context).screen.bounce.debug_textures()
+        assert 'corrected' not in device_pass(context).screen.bounce.debug_textures()
         context.contextDefinition.occlusion.method = 'off'
         drawn_image(context)
-        assert 'corrected' in webgpu_pass(context).screen.bounce.debug_textures()
+        assert 'corrected' in device_pass(context).screen.bounce.debug_textures()
 
 
 def test_occlusion_alone_and_reflections_alone_draw_with_the_passes_of_their_own(monkeypatch):
@@ -64,13 +64,13 @@ def test_occlusion_alone_and_reflections_alone_draw_with_the_passes_of_their_own
 
 
 def test_the_option_stopping_gives_the_draw_back(monkeypatch):
-    monkeypatch.setattr(webgpuscreenapply, 'FUSE', True)
+    monkeypatch.setattr(screencorrections, 'FUSE', True)
     with scene_context(room(), size=(SIZE, SIZE), api='webgpu', **OPTIONS) as context:
         drawn_image(context)
-        assert 'screen_apply' in webgpu_pass(context).report().stages
+        assert 'screen_apply' in device_pass(context).report().stages
         context.contextDefinition.occlusion.method = 'off'
         drawn_image(context)
-        assert 'screen_apply' not in webgpu_pass(context).report().stages
+        assert 'screen_apply' not in device_pass(context).report().stages
 
 
 def test_filtered_signals_of_different_sizes_are_not_fused():
@@ -78,6 +78,6 @@ def test_filtered_signals_of_different_sizes_are_not_fused():
         def __init__(self, width, height):
             self.width, self.height = width, height
 
-    assert webgpuscreenapply.can_fuse(Sized(8, 8), Sized(8, 8))
-    assert not webgpuscreenapply.can_fuse(Sized(8, 8), Sized(16, 8))
-    assert not webgpuscreenapply.can_fuse(Sized(8, 8), Sized(8, 8), Sized(8, 4))
+    assert screencorrections.can_fuse(Sized(8, 8), Sized(8, 8))
+    assert not screencorrections.can_fuse(Sized(8, 8), Sized(16, 8))
+    assert not screencorrections.can_fuse(Sized(8, 8), Sized(8, 8), Sized(8, 4))

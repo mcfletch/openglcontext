@@ -1,4 +1,4 @@
-// The shadows of the lights that have no ray of their own, traced once for each 2 x 2 pixels after the prepass (passes/webgpurayshadows.py): for each
+// The shadows of the lights that have no ray of their own, traced once for each 2 x 2 pixels after the prepass (passes/device/rayshadows.py): for each
 // the share of the light of the sampled lights (Light.spot.z) that reaches it, in each colour channel, and the pixel's normal.  The light a
 // pixel's lights give it is weighed without the surface's material, from its normal (the triangle's, from the depth about it) alone.  The two
 // brightest lights are traced; the others are one choice, made by the inverse of their summed weights at a number that is spread evenly among

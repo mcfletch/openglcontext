@@ -1,9 +1,9 @@
-// Which lights a fragment is shaded by: all of its view's, or those of its tile (webgpulights.py).  A module declares `frame` (_frame.slang),
+// Which lights a fragment is shaded by: all of its view's, or those of its tile (lighttiles.py).  A module declares `frame` (_frame.slang),
 // `light_list` and `tile_lists` and then includes this.
 #ifndef OGLC_LIGHT_WALK
 #define OGLC_LIGHT_WALK
 
-// The side of a tile in pixels (webgpulights.TILE).  A view's tile lists start at its first word, `light_info.y`, with a counter that
+// The side of a tile in pixels (lighttiles.TILE).  A view's tile lists start at its first word, `light_info.y`, with a counter that
 // light_bin.slang uses, then the first word of each tile's list, counted from that first word, and the length of the list, and the lights of each tile
 // follow in turn.  The length's low 16 bits are the list's; its high 16, where they are not zero, the lights the tile's rectangle reaches before
 // those behind its farthest surface are left out (light_bin.slang).
@@ -47,7 +47,7 @@ Light view_light(uint index) {
     return light_list[frame.light_info.x + index];
 }
 
-// Whether the draw's light scope leaves light `index` off it: the scope is a bit for each of the first 16 lights (webgpulights.SCOPED_LIGHTS),
+// Whether the draw's light scope leaves light `index` off it: the scope is a bit for each of the first 16 lights (lighttiles.SCOPED_LIGHTS),
 // the bits above them being the texture projectors'.
 bool scoped_out(uint lights_off, uint index) {
     return index < 16u && (lights_off & (1u << index)) != 0u;

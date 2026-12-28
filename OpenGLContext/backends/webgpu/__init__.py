@@ -2,7 +2,7 @@
 
 A WebGPU context owns a wgpu device and no GL-family context, so there is no driver report
 to read and no calls to make on a current context.  The device itself is
-:class:`~OpenGLContext.renderapi.webgpu.device.WebGPUDevice`, which the window system makes.
+:class:`~OpenGLContext.backends.webgpu.device.WebGPUDevice`, which the window system makes.
 """
 from __future__ import annotations
 
@@ -41,18 +41,18 @@ class WebGPUBackend:
         """Nothing: a WebGPU context's device is closed by its window system."""
 
     def drawing_pass(self, context: Any, create: bool = True) -> Any:
-        """The :class:`~OpenGLContext.passes.webgpupass.WebGPUPass` that draws ``context``, kept on the context and made at the first ask unless ``create`` is False."""
+        """The :class:`~OpenGLContext.passes.device.devicepass.DevicePass` that draws ``context``, kept on the context and made at the first ask unless ``create`` is False."""
         if create:
-            from OpenGLContext.passes.renderpass import webgpu_pass
+            from OpenGLContext.passes.renderpass import device_pass
 
-            return webgpu_pass(context)
-        return getattr(context, '_webgpuPass', None)
+            return device_pass(context)
+        return getattr(context, '_devicePass', None)
 
     def gpu_skeleton(self, mode: Any, parents: Any, joints_per_figure: int) -> Any:
         """``(skeleton, palette)`` of compute passes for the context ``mode`` is or belongs to; None where it could not be built."""
-        from OpenGLContext.character.webgpuskeleton import WebGPUSkeleton
+        from OpenGLContext.character.deviceskeleton import DeviceSkeleton
 
-        return WebGPUSkeleton.for_context(mode, parents, joints_per_figure)
+        return DeviceSkeleton.for_context(mode, parents, joints_per_figure)
 
     def read_driver(self) -> DriverReport:
         """Raises :class:`~OpenGLContext.render.device.DeviceUnavailable`: WebGPU reports no GL driver strings."""

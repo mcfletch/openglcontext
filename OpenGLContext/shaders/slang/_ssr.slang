@@ -1,4 +1,4 @@
-// The uniform block of the screen-space reflection passes (passes/webgpureflections.block). A module includes this after
+// The uniform block of the screen-space reflection passes (passes/device/screenreflections.block). A module includes this after
 // _gbuffer_view.slang.
 #ifndef OGLC_SSR
 #define OGLC_SSR

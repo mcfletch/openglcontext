@@ -1017,17 +1017,17 @@ def webgpu_unavailable(prefer: str = '') -> str | None:
     """Why this machine will not give a WebGPU device, or ``None``.
 
     One probe device for each ``prefer`` and environment for the process.  ``prefer`` is the adapter to ask for, as
-    :meth:`~OpenGLContext.renderapi.webgpu.device.WebGPUDevice.create` takes it; ``OPENGLCONTEXT_WEBGPU_ADAPTER``
+    :meth:`~OpenGLContext.backends.webgpu.device.WebGPUDevice.create` takes it; ``OPENGLCONTEXT_WEBGPU_ADAPTER``
     outranks it, and with neither the adapter is the one the environment chooses.  A test that needs the CPU
     rasteriser asks :func:`software_unavailable`: under a variable that names a GPU, ``prefer='software'`` is answered
     with the GPU.
     """
-    from OpenGLContext.renderapi.webgpu.device import ADAPTER_VARIABLE
+    from OpenGLContext.backends.webgpu.device import ADAPTER_VARIABLE
 
     asked = (prefer, _adapter_environment(ADAPTER_VARIABLE))
     if asked not in _WEBGPU_REFUSAL:
         from OpenGLContext.render.device import DeviceUnavailable
-        from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
+        from OpenGLContext.backends.webgpu.device import WebGPUDevice
 
         try:
             probe = WebGPUDevice.create(prefer)
@@ -1121,7 +1121,7 @@ def webgpu_device(prefer: str = 'software') -> Iterator[Any]:
     :class:`~OpenGLContext.render.device.DeviceUnavailable` where there is none; a test asks
     :func:`webgpu_unavailable` first or takes the ``webgpu_device`` fixture, which skips.
     """
-    from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
+    from OpenGLContext.backends.webgpu.device import WebGPUDevice
 
     device = WebGPUDevice.create(prefer)
     try:

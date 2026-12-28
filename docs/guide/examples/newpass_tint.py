@@ -12,8 +12,8 @@ import tempfile
 
 import numpy as np
 
-from OpenGLContext.backends.webgpu import pipelines
-from OpenGLContext.passes.webgpuscreenpass import COLOUR
+from OpenGLContext.backends.common import pipelines
+from OpenGLContext.passes.device.fullscreenpass import COLOUR
 from OpenGLContext.render import slang
 from OpenGLContext.render.device import (
     BindGroup, BindingKind, BindingLayout, BufferBinding, BufferUsage, Device, Pipeline, ShaderStages, TextureBinding, TextureFormat, TextureUsage,

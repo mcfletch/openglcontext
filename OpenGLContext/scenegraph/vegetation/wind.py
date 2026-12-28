@@ -8,7 +8,7 @@ The rotation is of a whole group about a pivot.  A trunk and its crown are two n
 is a bend in two stages: the trunk turns about its base and the crown turns further about the top of the trunk.  A rotation is also the
 only motion a ray scene can follow exactly, so what a shadow ray meets is where the rasteriser draws it, to the precision of the clock
 it was last set from.  :class:`WindSway` sets the rotations of the groups it is given from the scene's
-:class:`~OpenGLContext.scenegraph.weather.Weather`; :mod:`~OpenGLContext.passes.webgpuvegetation` applies the same arithmetic, in
+:class:`~OpenGLContext.scenegraph.weather.Weather`; :mod:`~OpenGLContext.passes.device.vegetationdrawer` applies the same arithmetic, in
 ``shaders/slang/_wind.slang``, to the trees that a layer node draws from instance rows.
 
 The wind has the velocity ``(x, z)`` in metres a second.  The clock is in seconds, and every rate in the arithmetic is a whole number of

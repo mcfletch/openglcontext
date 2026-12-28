@@ -4,7 +4,7 @@ import logging
 import numpy as np
 import pytest
 
-from OpenGLContext.passes import webgpuvolume
+from OpenGLContext.passes.device import volumedrawer
 from OpenGLContext.render.device import DeviceUnavailable
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
@@ -38,7 +38,7 @@ def test_a_pipeline_that_cannot_be_made_leaves_the_node_out(api, monkeypatch, ca
     def unavailable(*_arguments):
         raise DeviceUnavailable('no translator')
 
-    monkeypatch.setattr(webgpuvolume._Program, 'pipeline', unavailable)
+    monkeypatch.setattr(volumedrawer._Program, 'pipeline', unavailable)
     with caplog.at_level(logging.ERROR):
         found = frames(api, beside_a_volume())
     assert without[0].any()
@@ -50,7 +50,7 @@ def test_a_pipeline_that_cannot_be_made_leaves_the_node_out(api, monkeypatch, ca
 
 def test_compute_work_that_raises_leaves_the_node_out(api, monkeypatch, caplog):
     without = frames(api, beside_a_volume()[:-1])
-    drawn = webgpuvolume.VolumeDrawer.draws
+    drawn = volumedrawer.VolumeDrawer.draws
     recorded = []
 
     def draws(self, frame, path):
@@ -63,7 +63,7 @@ def test_compute_work_that_raises_leaves_the_node_out(api, monkeypatch, caplog):
             each.record = lambda *_arguments: recorded.append(1)
         return made
 
-    monkeypatch.setattr(webgpuvolume.VolumeDrawer, 'draws', draws)
+    monkeypatch.setattr(volumedrawer.VolumeDrawer, 'draws', draws)
     with caplog.at_level(logging.ERROR):
         found = frames(api, beside_a_volume())
     for frame, expected in zip(found, without):

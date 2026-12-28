@@ -1,4 +1,4 @@
-// The depth of the nearest surface each column of the fog grid covers (passes/webgpufog.py), read once here for all the cells of the column,
+// The depth of the nearest surface each column of the fog grid covers (passes/device/fogpasses.py), read once here for all the cells of the column,
 // which fog_inject.slang holds in front of it.
 //
 // spirv only

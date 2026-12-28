@@ -1,4 +1,4 @@
-// Which probes of the traced bounce light's irradiance cache can see their neighbours (passes/webgpuraygi.py): a texel of the atlas a probe
+// Which probes of the traced bounce light's irradiance cache can see their neighbours (passes/device/raybounce.py): a texel of the atlas a probe
 // has for each of its six faces holds 1 where nothing of the ray scene is between the probe's centre and the centre of its neighbour along that face's
 // axis, and 0 where something is.  A lookup of the cache among the eight probes about a point reads the links of the edges between them to
 // leave out the probes a wall separates from the side the point is on.

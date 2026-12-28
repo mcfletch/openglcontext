@@ -258,7 +258,7 @@ answers *where*, and the frame's buffers answer *what is there*. A caller builds
 (``drawn_before``, below) needs its position alone, and its record and vertices are not read.
 
 A ray query needs ``VK_KHR_ray_query`` and the device flag ``Device.ray_queries``. The engine's traced passes check that flag, and reflections, water and global
-illumination also need a table of 1,024 textures (``webgpurayreflections.supported``). A device without them draws the frame with shadow maps and the screen-space passes, and the pass logs once why a requested reflection, occlusion or bounce light
+illumination also need a table of 1,024 textures (``rayreflections.supported``). A device without them draws the frame with shadow maps and the screen-space passes, and the pass logs once why a requested reflection, occlusion or bounce light
 trace is off (:ref:`vulkan-ray-tracing`).
 
 .. _guide-ray-scene-device:
@@ -360,19 +360,19 @@ is given again. A frame in which a few of many placements move then builds recor
 What a frame places
 --------------------
 
-``WebGPUPass.upload_rays`` places a frame's shapes in the ray scene before any traced pass runs. The frame calls it when the context traces shadows or when the main view's
+``DevicePass.upload_rays`` places a frame's shapes in the ray scene before any traced pass runs. The frame calls it when the context traces shadows or when the main view's
 reflections, occlusion, bounce light or water trace surfaces (``traces_surfaces``). The scene it fills is the ``FrameRays`` of the pass.
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpupass.py
+.. literalinclude:: ../../OpenGLContext/passes/device/devicepass.py
    :language: python
-   :pyobject: WebGPUPass.upload_rays
+   :pyobject: DevicePass.upload_rays
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpupass.py, WebGPUPass.upload_rays
+   :caption: OpenGLContext/passes/device/devicepass.py, DevicePass.upload_rays
 
 The placements come in two lists. *Casters* are the meshes that cast shadows: the pass places their triangles for the shadow rays. *Seen* meshes are the opaque surfaces that
 reflections, occlusion, the bounce light and the water show, each with its material. A mesh that is both at one place is placed once, with both bits.
 
-The mask says which ray meets which placement. ``webgpurays.py`` names the bits:
+The mask says which ray meets which placement. ``rayrecords.py`` names the bits:
 
 .. list-table::
    :header-rows: 1
@@ -424,11 +424,11 @@ What the reflections of the view show is ``_reflected``: each draw that is a tri
 its material, then the stored shapes by ``_stored_seen``, then the crowds. ``_stored_seen`` yields the shapes that stand still and the ones that moved lately apart, so that
 the fixed block does not hold a shape that moves.
 
-.. literalinclude:: ../../OpenGLContext/passes/devicerayscene.py
+.. literalinclude:: ../../OpenGLContext/passes/device/rayscene.py
    :language: python
    :pyobject: _stored_seen
    :lineno-match:
-   :caption: OpenGLContext/passes/devicerayscene.py, _stored_seen
+   :caption: OpenGLContext/passes/device/rayscene.py, _stored_seen
 
 What is in the scene, and what is not
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -486,11 +486,11 @@ The hit vertices of a mesh that gives its room back are kept in memory, up to ``
 first, so a mesh that is placed again, as a tile's level of detail is when the camera returns, is written without being packed again.
 
 ``FrameRays.serial`` counts the changes of the scene's structure, the buffers and the table. A pass whose bind group names them keeps the group while ``serial`` is the same
-(``webgpurayshadows``, ``webgpurayreflections``, ``webgpuwater``, ``webgpufog``, ``webgpurayocclusion``). ``version`` counts every change of what the scene holds, in place or not. The filters of the
+(``rayshadows``, ``rayreflections``, ``tracedwater``, ``fogpasses``, ``rayocclusion``). ``version`` counts every change of what the scene holds, in place or not. The filters of the
 traced passes start their history again when it moves.
 
-Source files: ``passes/webgpurays.py`` (``FrameRays``, ``HitMaterial``, ``Fixed``), ``passes/devicerayscene.py`` (``RayScene``, ``_reflected``, ``_stored_seen``, ``rays_meet``),
-``passes/webgpupass.py`` (``upload_rays``, ``scene_rays``), ``backends/vulkan/acceleration.py``, ``render/device.py``. Tests: ``tests/unit/test_webgpu_rays.py`` (the placement logic with no device),
+Source files: ``passes/device/rayrecords.py`` (``FrameRays``, ``HitMaterial``, ``Fixed``), ``passes/device/rayscene.py`` (``RayScene``, ``_reflected``, ``_stored_seen``, ``rays_meet``),
+``passes/device/devicepass.py`` (``upload_rays``, ``scene_rays``), ``backends/vulkan/acceleration.py``, ``render/device.py``. Tests: ``tests/unit/test_webgpu_rays.py`` (the placement logic with no device),
 ``tests/unit/test_vulkan_ray_queries.py`` (a scene built, moved and outgrown on a device), ``tests/unit/test_guide_rays.py``.
 
 .. _guide-ray-scene-proxies:
@@ -509,11 +509,11 @@ placements when it holds the proxy (``docs/lod.rst``). A pass without ray querie
 The same job for instanced trees is done by the node's drawer. An ``InstancedMeshLOD`` draws the near trees from its own buffers, so a ray query cannot read them. Its
 drawer answers ``ray_proxies(path)``: each species' parts, as meshes, at each row of the near set:
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpuvegetation.py
+.. literalinclude:: ../../OpenGLContext/passes/device/vegetationdrawer.py
    :language: python
    :pyobject: MeshDrawer.ray_proxies
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpuvegetation.py, MeshDrawer.ray_proxies
+   :caption: OpenGLContext/passes/device/vegetationdrawer.py, MeshDrawer.ray_proxies
 
 The answer carries a ``token``. It is equal while the same trees are placed at the same matrix, so ``upload_rays`` includes it in the ``Fixed`` token and a still camera places nothing. The
 node stages a new near set as the camera moves, and then the token changes. The meshes are the ones the node draws, with the picture of each part alpha tested at the cutout the layer's own shader uses
@@ -522,7 +522,7 @@ node stages a new near set as the camera moves, and then the token changes. The 
 The kept walk
 ~~~~~~~~~~~~~
 
-The frame finds its shapes by walking the scenegraph. ``SceneWalk`` (``passes/webgpuscene.py``) keeps the walk while nothing that shapes it has changed: no node added, removed, shown or
+The frame finds its shapes by walking the scenegraph. ``SceneWalk`` (``passes/device/framescene.py``) keeps the walk while nothing that shapes it has changed: no node added, removed, shown or
 hidden. A node that chooses its children by more than its children field (a ``Switch`` or ``LOD``) is asked each frame, and the top-level node holding one that chose another child is walked again, and no other.
 ``Walked`` lists ``ray_proxies`` apart from the shapes, so a ``RayProxy``'s shapes never enter the frame's draws. A placement is keyed by the geometry object, which ``FrameRays.geometry`` keeps for each mesh, and
 the bytes of its matrix. A frame that finds both unchanged builds nothing (``FrameRays.update``).
@@ -592,25 +592,25 @@ The rays of the bounce light, occlusion, rough reflections and the soft shadows 
 so each ray does not need the leaf's exact edge. ``thinned`` gives those rays a copy of the mesh with some of its cards removed and the rest opaque. A ray that meets a card of the copy stops there and is not offered
 triangles one at a time.
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpurays.py
+.. literalinclude:: ../../OpenGLContext/passes/device/rayrecords.py
    :language: python
    :pyobject: thinned
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpurays.py, thinned
+   :caption: OpenGLContext/passes/device/rayrecords.py, thinned
 
 A card is a pair of triangles. A number hashed from the card's place decides whether the card stays, so the same cards are chosen each frame and the thinned meshes of a smaller share are subsets
 of the thinned meshes of a larger one. A removed triangle keeps its place with all three corners at one vertex. No ray meets a zero-area triangle, and the triangles keep their numbers, so a
 hit on the copy reads the same hit record and vertices as a hit on the mesh. The share is the fraction of the base colour map's texels that the cutoff keeps. It is counted when the picture is
-uploaded (``webgpupass.picture_texture``), over at most 256 by 256 texels, and the copy is rounded to 64ths and made once for each share.
+uploaded (``devicepass.picture_texture``), over at most 256 by 256 texels, and the copy is rounded to 64ths and made once for each share.
 
 A mesh whose picture is opaque over more than 0.97 of it is placed again, opaque, whole. One whose picture keeps less than 0.02 of it has no copy and is not met by the sample rays. ``_placements_at``
 makes the placements:
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpurays.py
+.. literalinclude:: ../../OpenGLContext/passes/device/rayrecords.py
    :language: python
    :pyobject: FrameRays._placements_at
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpurays.py, FrameRays._placements_at
+   :caption: OpenGLContext/passes/device/rayrecords.py, FrameRays._placements_at
 
 The mesh is placed with ``mask`` and ``masked=True``. The copy is placed with only the ``THINNED_*`` bits that its source has, so the sample rays meet the copy and the others meet the mesh. The mesh itself carries no ``THINNED_*``
 bit where it has a copy.
@@ -661,7 +661,7 @@ An alternative that makes the test unnecessary is the *opacity micromap* (``VK_E
 resolves the card's edge without returning to the shader. The engine does not use it. ``plans/RT-REALTIME-PARITY.md`` lists it, a coverage atlas read without the table of textures, and a lower rate for the bounce rays as
 the levers on the 14.0 ms the alpha test takes of the garden's walk.
 
-Source files: ``passes/webgpurays.py``, ``shaders/slang/_ray_alpha.slang``, ``renderoptions.py``. Tests: ``tests/unit/test_webgpu_rays.py``, ``tests/unit/test_vulkan_foliage_rays.py``, ``tests/unit/test_ray_alpha_mode.py``.
+Source files: ``passes/device/rayrecords.py``, ``shaders/slang/_ray_alpha.slang``, ``renderoptions.py``. Tests: ``tests/unit/test_webgpu_rays.py``, ``tests/unit/test_vulkan_foliage_rays.py``, ``tests/unit/test_ray_alpha_mode.py``.
 
 .. _guide-ray-scene-hits:
 
@@ -693,7 +693,7 @@ light the hit whole: its shadow would cost one more ray for each hit, and the sh
 A reflection that meets a point the previous frame drew on screen reads that frame's colour instead (``drawn_before``): the hit position is projected into the previous frame and the colour is
 taken where the depths agree. The hit is then not built or shaded.
 
-Source files: ``shaders/slang/_rt_scene_hit.slang``, ``_ray_alpha.slang`` (the hit record), ``passes/webgpurays.py`` (``hit_record``, ``hit_vertices``). Tests: ``tests/unit/test_webgpu_rays.py``,
+Source files: ``shaders/slang/_rt_scene_hit.slang``, ``_ray_alpha.slang`` (the hit record), ``passes/device/rayrecords.py`` (``hit_record``, ``hit_vertices``). Tests: ``tests/unit/test_webgpu_rays.py``,
 ``tests/unit/test_vulkan_ray_reflections.py``.
 
 .. _guide-ray-scene-pace:
@@ -703,7 +703,7 @@ Building the scene over frames
 
 A world that arrives in pieces cannot build its whole ray scene in one frame. Three limits spread the work:
 
-* ``webgpurays.BUILD_SECONDS`` = 3 ms. A ``set`` makes the bottom level structures of the geometry that has none for at least one geometry and then for as long as 3 ms have not passed since it made the first.
+* ``rayrecords.BUILD_SECONDS`` = 3 ms. A ``set`` makes the bottom level structures of the geometry that has none for at least one geometry and then for as long as 3 ms have not passed since it made the first.
   The placements left out are ``scene.pending``, and a ray misses them until a later frame builds them.
   While the pass is loading (``FrameState.loading``, the frames before it has drawn what it was first given), and until every structure has been made once (``FrameRays.drained``), the
   slice is ``LOADING_BUILD_SECONDS`` = 50 ms. Geometry that arrives after that, as a world streams in, is built in 3 ms slices. The context reports pending structures with the shapes still

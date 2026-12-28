@@ -59,7 +59,7 @@ class ReflectionSettling:
         """Count a frame drawn with the row-vector world-to-clip ``camera`` and traced against ``version``; the weight of its rays.
 
         ``version`` is equal from frame to frame while what the rays meet and are lit by stays as it is
-        (:func:`~OpenGLContext.passes.webgpurayreflections.lit_by`), and None for a frame whose rays are traced in the
+        (:func:`~OpenGLContext.passes.device.rayreflections.lit_by`), and None for a frame whose rays are traced in the
         screen's depth, where what moves on the screen is not counted.
         """
         camera = np.asarray(camera, dtype=np.float64)

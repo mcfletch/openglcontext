@@ -1,4 +1,4 @@
-// One thread per position of the posed figures of the ray scene (passes/webgpurayfigures.py): each vertex at rest posed by the four joints
+// One thread per position of the posed figures of the ray scene (passes/device/rayfigures.py): each vertex at rest posed by the four joints
 // it follows, as the skinned vertex stage poses it (_lit_vertex.slang's skin_of), and written as three floats that a bottom-level structure
 // is built from.  The positions are in the figure's own space; the scene's instance places them.
 
@@ -16,7 +16,7 @@ struct RayPose {
 [[vk::binding(1, 0)]] StructuredBuffer<uint2> sources;
 // The vertices at rest, a position and a pad each.
 [[vk::binding(2, 0)]] StructuredBuffer<float4> rest;
-// Two for each vertex at rest: the four joints it follows (as floats, which name an index exactly), then their weights (webgpuskin.SKIN_LAYOUT).
+// Two for each vertex at rest: the four joints it follows (as floats, which name an index exactly), then their weights (jointpalette.SKIN_LAYOUT).
 [[vk::binding(3, 0)]] StructuredBuffer<float4> skin;
 [[vk::binding(4, 0)]] StructuredBuffer<float4x4> joint_palette;
 [[vk::binding(5, 0)]] RWStructuredBuffer<float> posed;

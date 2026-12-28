@@ -118,21 +118,21 @@ def cached_pass( scene: Any, build: Callable[[], Any] ) -> Any:
     return FLAT
 
 
-def webgpu_pass( context: Any ) -> Any:
+def device_pass( context: Any ) -> Any:
     """The pass that draws ``context``, a WebGPU context, made on its first frame."""
-    existing = getattr( context, '_webgpuPass', None )
+    existing = getattr( context, '_devicePass', None )
     if existing is None:
-        from OpenGLContext.passes.webgpupass import WebGPUPass
-        existing = context._webgpuPass = WebGPUPass( context )
+        from OpenGLContext.passes.device.devicepass import DevicePass
+        existing = context._devicePass = DevicePass( context )
     return existing
 
 
 def _skin_palette(context: Any) -> Any:
-    return webgpu_pass(context).skin_palette()
+    return device_pass(context).skin_palette()
 
 
 def _prepare_panorama(pixels: Any) -> None:
-    from OpenGLContext.passes.webgpuibl import prepare_panorama  # noqa: PLC0415 a WebGPU module, read when asked
+    from OpenGLContext.passes.device.environmentprobe import prepare_panorama  # noqa: PLC0415 a WebGPU module, read when asked
     prepare_panorama(pixels)
 
 

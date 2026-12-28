@@ -4,8 +4,9 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
-from OpenGLContext.passes import shadowmath, webgpushadow  # noqa: E402 after the skip
-from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
+from OpenGLContext.passes import shadowmath  # noqa: E402 after the skip
+from OpenGLContext.passes.device import shadowlayers  # noqa: E402 after the skip
+from OpenGLContext.passes.renderpass import device_pass  # noqa: E402 after the skip
 from OpenGLContext.scenegraph import basenodes  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
@@ -34,48 +35,48 @@ def _unit_box():
 
 
 def test_rows_of_casters_that_stand_where_they_stood_are_not_worked_out_again():
-    rows = webgpushadow.CasterRows()
+    rows = shadowlayers.CasterRows()
     volume = _unit_box()
     owners = [_Owner() for _ in range(5)]
     matrices = [np.eye(4) for _ in owners]
     records = [_record(owner, matrix, volume) for owner, matrix in zip(owners, matrices)]
-    first = webgpushadow.caster_arrays(records, rows=rows)
+    first = shadowlayers.caster_arrays(records, rows=rows)
     assert rows.made == 5
-    again = webgpushadow.caster_arrays(records, rows=rows)
+    again = shadowlayers.caster_arrays(records, rows=rows)
     assert rows.made == 5
     assert np.array_equal(first[0], again[0]) and np.array_equal(first[1], again[1])
     later = [*records, _record(_Owner(), np.eye(4), volume)]
-    webgpushadow.caster_arrays(later, rows=rows)
+    shadowlayers.caster_arrays(later, rows=rows)
     assert rows.made == 6
 
 
 def test_a_caster_that_moved_or_changed_volume_has_its_row_worked_out_again():
-    rows = webgpushadow.CasterRows()
+    rows = shadowlayers.CasterRows()
     volume = _unit_box()
     owner, other = _Owner(), _Owner()
     matrix = np.eye(4)
-    webgpushadow.caster_arrays([_record(owner, matrix, volume), _record(other, matrix, volume)], rows=rows)
+    shadowlayers.caster_arrays([_record(owner, matrix, volume), _record(other, matrix, volume)], rows=rows)
     moved = np.eye(4)
     moved[3, :3] = (5.0, 0.0, 0.0)
-    found = webgpushadow.caster_arrays([_record(owner, moved, volume), _record(other, matrix, volume)], rows=rows)
+    found = shadowlayers.caster_arrays([_record(owner, moved, volume), _record(other, matrix, volume)], rows=rows)
     assert rows.made == 3
     assert found[1][:, :, 0].max() == pytest.approx(6.0)
     bigger = _Volume(volume.points * (2.0, 2.0, 2.0, 1.0))
-    found = webgpushadow.caster_arrays([_record(owner, moved, bigger), _record(other, matrix, volume)], rows=rows)
+    found = shadowlayers.caster_arrays([_record(owner, moved, bigger), _record(other, matrix, volume)], rows=rows)
     assert rows.made == 4
     assert found[1][0, :, 0].max() == pytest.approx(7.0)
 
 
 def test_rows_answer_what_the_batch_of_shadowmath_answers():
-    rows = webgpushadow.CasterRows()
+    rows = shadowlayers.CasterRows()
     volumes = [_unit_box(), _Volume([[0.0, 0.0, 0.0, 1.0], [2.0, 3.0, 1.0, 1.0]]), None]
     records = []
     for n, volume in enumerate(volumes * 3):
         matrix = np.eye(4)
         matrix[3, :3] = (n, 0.0, 0.0)
         records.append(_record(_Owner(), matrix, volume))
-    expected = webgpushadow.caster_arrays(records)
-    kept = webgpushadow.caster_arrays(records, rows=rows)
+    expected = shadowlayers.caster_arrays(records)
+    kept = shadowlayers.caster_arrays(records, rows=rows)
     assert np.array_equal(expected[0], kept[0]) and np.array_equal(expected[1], kept[1])
     assert shadowmath.caster_geometry_batch(records)[2] is None
 
@@ -94,7 +95,7 @@ def _rows_made_by_an_arrival(settled, arrivals):
                        orderIndependentTransparency=False) as context:    # which leaves the blended shapes out of the store
         for _ in range(40):
             drawn_image(context)
-        pool = webgpu_pass(context)
+        pool = device_pass(context)
         before = pool.shadows._caster_rows.made
         context.getSceneGraph().children.extend(more)
         for _ in range(24):

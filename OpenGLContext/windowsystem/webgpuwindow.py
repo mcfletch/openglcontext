@@ -27,8 +27,8 @@ import logging
 from typing import Any, ClassVar, Optional, cast
 
 from OpenGLContext import renderoptions
-from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
-from OpenGLContext.renderapi.webgpu.surface import WgpuSurface, canvas_context, release_canvas
+from OpenGLContext.backends.webgpu.device import WebGPUDevice
+from OpenGLContext.backends.webgpu.surface import WgpuSurface, canvas_context, release_canvas
 from OpenGLContext.windowsystem import pixelsize, webgpupresent
 from OpenGLContext.windowsystem.glfw import GLFWWindowSystem
 from OpenGLContext.windowsystem.presented import PresentedTargets

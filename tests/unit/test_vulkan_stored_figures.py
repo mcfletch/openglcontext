@@ -1,9 +1,9 @@
-"""Skinned figures held by the static store (``webgpustore.Entry.posed``): drawn in runs of the store, posed from the palette, as they are drawn one by one."""
+"""Skinned figures held by the static store (``staticstore.Entry.posed``): drawn in runs of the store, posed from the palette, as they are drawn one by one."""
 import numpy as np
 import pytest
 
 from OpenGLContext import renderoptions
-from OpenGLContext.passes.renderpass import webgpu_pass
+from OpenGLContext.passes.renderpass import device_pass
 from OpenGLContext.testing.glcontext import vulkan_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.helpers import vulkan_stored_figures
@@ -94,7 +94,7 @@ def test_a_pose_the_cpu_holds_is_drawn_by_the_store_when_it_changes(monkeypatch)
             made.append(drawn_image(context).astype(int))
             bar.set_skin_matrices([np.eye(4), scenes.bend(-0.7)])
             made.append(drawn_image(context).astype(int))
-            posed = webgpu_pass(context)._store.posed_entries()
+            posed = device_pass(context)._store.posed_entries()
         return made, posed
 
     held, posed = pictures(True)
@@ -106,7 +106,7 @@ def test_a_pose_the_cpu_holds_is_drawn_by_the_store_when_it_changes(monkeypatch)
 
 
 def test_a_figure_that_arrives_between_the_frames_that_hold_shapes_is_drawn_alone_until_one_holds_it():
-    from OpenGLContext.passes import devicedraw
+    from OpenGLContext.passes.device import framedraws
     from OpenGLContext.scenegraph import basenodes
     from tests.helpers import scenes
 
@@ -115,15 +115,15 @@ def test_a_figure_that_arrives_between_the_frames_that_hold_shapes_is_drawn_alon
     with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off') as context:
         for _ in range(4):
             drawn_image(context)
-        passed = webgpu_pass(context)
-        while (passed.frame_state.frames + 1) % devicedraw.HOLD_EVERY == 0:
+        passed = device_pass(context)
+        while (passed.frame_state.frames + 1) % framedraws.HOLD_EVERY == 0:
             drawn_image(context)
         before = drawn_image(context).astype(int)
         context.getSceneGraph().children.append(later)
         arrived = drawn_image(context).astype(int)
         assert len(passed._store.posed_entries()) == 2, 'not held on a frame that holds no new shapes'
         assert np.abs(arrived - before).max() > 30, 'and drawn all the same'
-        for _ in range(devicedraw.HOLD_EVERY):
+        for _ in range(framedraws.HOLD_EVERY):
             drawn_image(context)
         assert len(passed._store.posed_entries()) == 3
 
@@ -136,7 +136,7 @@ def test_a_figure_not_posed_yet_is_drawn_at_rest_alone_and_held_once_it_is_posed
     with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off') as context:
         for _ in range(3):
             resting = drawn_image(context).astype(int)
-        passed = webgpu_pass(context)
+        passed = device_pass(context)
         assert not passed._store.posed_entries()
         assert resting.max() > 30, 'drawn at rest'
         bar.set_skin_matrices([np.eye(4), scenes.bend(0.9)])

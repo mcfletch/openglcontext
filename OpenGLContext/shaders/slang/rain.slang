@@ -1,4 +1,4 @@
-// Falling rain (scenegraph/weather.py, passes/webgpurain.py): streaks in a box that follows the camera, placed by the drop's number and
+// Falling rain (scenegraph/weather.py, passes/device/raindrawer.py): streaks in a box that follows the camera, placed by the drop's number and
 // the clock alone, so a draw has no vertex buffer.  A drop's place in the world is fixed by its number and moves with the fall and the wind;
 // it is shown where the box about the camera repeats it.  The drops are in two boxes: the near one, of `camera.w` metres a side's half, and a far one
 // `far.x` metres, whose drops take over beyond the near box's outer third, so that rain reads at a distance.  Each streak is a quad turned to face the
@@ -35,7 +35,7 @@ struct Rain {
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<Rain> rain;
-// The view's frame block, its lights and their tile lists (passes/webgpulights.py), which the lit surfaces are shaded by.
+// The view's frame block, its lights and their tile lists (passes/device/lighttiles.py), which the lit surfaces are shaded by.
 [[vk::binding(0, 1)]] ConstantBuffer<Frame> frame;
 [[vk::binding(1, 1)]] StructuredBuffer<Light> light_list;
 [[vk::binding(2, 1)]] StructuredBuffer<uint> tile_lists;

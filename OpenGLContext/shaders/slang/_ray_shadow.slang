@@ -1,6 +1,6 @@
 // A module whose shadows are samples of a soft shadow that the filter and the frames average (rt_shadow_sampled.slang) defines THINNED_SHADOWS before it
 // includes this, and its rays meet what the rays that are samples of an estimate do (_ray_alpha.slang).
-// What traced shadows are traced with (passes/webgpurayshadows.py) and the ray toward a light, for the lit surface
+// What traced shadows are traced with (passes/device/rayshadows.py) and the ray toward a light, for the lit surface
 // (_lit_rays.slang) and the shadow pass ahead of it (rt_shadow_mask.slang).  A module includes this after _frame.slang and
 // after declaring `RaytracingAccelerationStructure ray_scene` and defining RAY_ALPHA_GROUP and RAY_ALPHA_BASE (_ray_alpha.slang).
 #ifndef OGLC_RAY_SHADOW
@@ -24,7 +24,7 @@ struct RayShadows {
     float4 reach;
 };
 
-// The placements a ray toward a light meets: those that cast, or where the block's casting.w is 1 the copies of the masked meshes in their place (webgpurays.THINNED_CASTS),
+// The placements a ray toward a light meets: those that cast, or where the block's casting.w is 1 the copies of the masked meshes in their place (rayrecords.THINNED_CASTS),
 // which are whole opaque cards and are not tested one at a time.
 uint shadow_casts(uint4 casting) {
     return casting.w != 0u ? THINNED_CASTS : 1u;
@@ -45,7 +45,7 @@ uint mask_channel(uint casting, uint index) {
     return countbits(casting & ((1u << index) - 1u));
 }
 
-// 1 where nothing that casts (webgpurays.CASTS) and passes its alpha test is between `light` and the point `eye` (eye space) lifted `lift` along
+// 1 where nothing that casts (rayrecords.CASTS) and passes its alpha test is between `light` and the point `eye` (eye space) lifted `lift` along
 // `normal`, 0 where something is.  A ray toward the light of a glowing shape meets what casts and does not glow (light_casts), so that the
 // shape does not shadow its own light.
 // A surface facing away from the light is in the shadow of itself, unless `through` says the light reaches the far side of such a surface (it is

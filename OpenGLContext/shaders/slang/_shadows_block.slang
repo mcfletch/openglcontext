@@ -1,4 +1,4 @@
-// The block the shadow maps' lookups read (webgpushadow.pack_shadows), declared once for the lit surfaces (_lit_frame.slang) and the
+// The block the shadow maps' lookups read (shadowlayers.pack_shadows), declared once for the lit surfaces (_lit_frame.slang) and the
 // fog's cells (fog_inject.slang), and the depth a point light's cube is read at.  It declares no binding.
 #ifndef OGLC_SHADOWS_BLOCK
 #define OGLC_SHADOWS_BLOCK

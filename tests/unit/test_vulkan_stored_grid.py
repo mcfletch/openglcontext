@@ -1,13 +1,13 @@
-"""Shapes that a LightGrid lights are drawn from the static store, each with the grid's light where it is (``passes/webgpugridlight.py``)."""
+"""Shapes that a LightGrid lights are drawn from the static store, each with the grid's light where it is (``passes/device/storedgridlight.py``)."""
 import numpy as np
 import pytest
 
 pytest.importorskip('OpenGL.vk')
 
-from OpenGLContext.passes.devicestored import DeviceStored  # noqa: E402 after the skip
-from OpenGLContext.passes import webgpustate  # noqa: E402 after the skip
-from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
-from OpenGLContext.passes.webgpupass import WebGPUPass  # noqa: E402 after the skip
+from OpenGLContext.passes.device.storedstage import DeviceStored  # noqa: E402 after the skip
+from OpenGLContext.passes.device import statetable  # noqa: E402 after the skip
+from OpenGLContext.passes.renderpass import device_pass  # noqa: E402 after the skip
+from OpenGLContext.passes.device.devicepass import DevicePass  # noqa: E402 after the skip
 from OpenGLContext.scenegraph import basenodes  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.lightgrid import LightGrid  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial  # noqa: E402 after the skip
@@ -64,7 +64,7 @@ def pictured(edit):
         frames(context)
         edit(context, light, nodes)
         image = frames(context, 2)
-        stored = len(webgpu_pass(context).last_view.stored)
+        stored = len(device_pass(context).last_view.stored)
         assert not context.windowsystem.device.messages
     return image, stored
 
@@ -143,7 +143,7 @@ def test_shapes_that_leave_and_come_are_lit_where_they_are(monkeypatch):
             for node in nodes[5:10]:
                 node.children[0].appearance = nodes[0].children[0].appearance
             made.append(frames(context, 4))
-            return made, len(webgpu_pass(context).last_view.stored)
+            return made, len(device_pass(context).last_view.stored)
 
     found, stored = run()
     assert stored == 15
@@ -203,7 +203,7 @@ def test_textured_shapes_wear_their_own_pictures(monkeypatch):
             node.children[0].appearance = looks[index % 3]
         with opened([grid(), *nodes]) as context:
             image = frames(context, 4)
-            return image, len(webgpu_pass(context).last_view.stored)
+            return image, len(device_pass(context).last_view.stored)
 
     found, stored = run()
     assert stored == 15
@@ -215,7 +215,7 @@ def test_textured_shapes_wear_their_own_pictures(monkeypatch):
 
 class TestTheTable:
     def test_a_row_held_is_there_after_a_reset_and_is_nobody_elses(self):
-        table = webgpustate.StateTable(4)
+        table = statetable.StateTable(4)
         table.add(b'AAAA')
         row = table.hold()
         table.write([row], [b'KEEP'])
@@ -227,7 +227,7 @@ class TestTheTable:
         assert data[:4] == bytes(4)
 
     def test_rows_let_go_are_forgotten_as_the_next_frame_begins(self):
-        table = webgpustate.StateTable(4)
+        table = statetable.StateTable(4)
         table.write([table.hold()], [b'KEEP'])
         table.release()
         assert b'KEEP' in table.data()
@@ -236,5 +236,5 @@ class TestTheTable:
 
     def test_rows_are_the_states_pack_state_makes(self):
         light = (0.1, 0.2, 0.3), (0.4, 0.5, 0.6), (0.0, 1.0, 0.0)
-        rows = webgpustate.pack_grid_states(*(np.array([each, each]) for each in light))
-        assert rows == [webgpustate.pack_state(grid=light)] * 2
+        rows = statetable.pack_grid_states(*(np.array([each, each]) for each in light))
+        assert rows == [statetable.pack_state(grid=light)] * 2

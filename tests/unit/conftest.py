@@ -136,15 +136,15 @@ def render_scene(monkeypatch):
 def built_at_once(monkeypatch):
     """The Vulkan and WebGPU pass makes the shapes and the ray scene of a context in its first frame.
 
-    The pass builds in slices of wall-clock time (``devicedraw.LOADING_SECONDS``, ``STATIC_SECONDS``, and ``webgpurays``' ``BUILD_SECONDS`` and ``LOADING_BUILD_SECONDS``), so how many
+    The pass builds in slices of wall-clock time (``framedraws.LOADING_SECONDS``, ``STATIC_SECONDS``, and ``rayrecords``' ``BUILD_SECONDS`` and ``LOADING_BUILD_SECONDS``), so how many
     frames are drawn before the scene is whole depends on the load of the machine.  A traced view starts its histories again after the first
     frame that had the whole scene, so a picture read a fixed number of frames after the context opened has had fewer to settle on a
     loaded machine: a test that reads one that way builds at once and draws the same frames on every run.
     """
-    from OpenGLContext.passes import devicedraw, webgpurays  # noqa: PLC0415 kept with its use
+    from OpenGLContext.passes.device import framedraws, rayrecords  # noqa: PLC0415 kept with its use
 
-    for module, name in ((devicedraw, 'LOADING_SECONDS'), (devicedraw, 'STATIC_SECONDS'), (devicedraw, 'STATIC_BUSY_SECONDS'),
-                         (webgpurays, 'BUILD_SECONDS'), (webgpurays, 'LOADING_BUILD_SECONDS')):
+    for module, name in ((framedraws, 'LOADING_SECONDS'), (framedraws, 'STATIC_SECONDS'), (framedraws, 'STATIC_BUSY_SECONDS'),
+                         (rayrecords, 'BUILD_SECONDS'), (rayrecords, 'LOADING_BUILD_SECONDS')):
         monkeypatch.setattr(module, name, 1e9)
 
 

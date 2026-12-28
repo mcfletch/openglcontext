@@ -17,7 +17,7 @@ import numpy as np
 __all__ = ['MIDDLE_RING', 'Skin', 'affine_inverse', 'bar', 'bend', 'main', 'palette_of', 'ring_width', 'rotation_z', 'skin_loop', 'skin_matrices',
            'skin_vectorised', 'translation', 'world_matrices']
 
-#: Joints that influence one vertex; ``SKIN_LAYOUT`` of ``webgpuskin.py`` holds four joints and four weights for each vertex.
+#: Joints that influence one vertex; ``SKIN_LAYOUT`` of ``jointpalette.py`` holds four joints and four weights for each vertex.
 INFLUENCES = 4
 
 #: The ring at the middle of the 9-ring bar, whose vertices follow joints 0 and 1 with weight one half each.

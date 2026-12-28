@@ -219,7 +219,7 @@ VertexOutput vertex_pick_mapped(MappedInput input, uint instance : SV_VulkanInst
     return place(input, object, instance);
 }
 
-// A skinned mesh's vertex: the mapped inputs, and the joints (as floats) and weights that pose it (webgpuskin.SKIN_LAYOUT).
+// A skinned mesh's vertex: the mapped inputs, and the joints (as floats) and weights that pose it (jointpalette.SKIN_LAYOUT).
 struct SkinnedInput {
     [[vk::location(0)]] float3 position : LOCATION0;
     [[vk::location(1)]] float3 normal : LOCATION1;

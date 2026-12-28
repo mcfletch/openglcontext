@@ -1,6 +1,6 @@
 """The traced bounce light's checkerboard drawn compact: the pixels a frame traces side by side, then put in their places.
 
-``WebGPURayGI.COMPACT`` chooses between that and a draw of the whole half-size target in which half the pixels trace.  The two give the
+``RayBounce.COMPACT`` chooses between that and a draw of the whole half-size target in which half the pixels trace.  The two give the
 same samples, texel for texel, on a scene with pixels that trace, pixels the cache lights because they are far, and pixels of the sky.
 """
 import numpy as np
@@ -8,7 +8,7 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
-from OpenGLContext.passes import webgpudebug, webgpuraygi  # noqa: E402 after the skip
+from OpenGLContext.passes.device import debugtargets, raybounce  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.basenodes import (  # noqa: E402 after the skip
     Appearance, Box, DirectionalLight, NavigationInfo, Shape, Transform, Viewpoint,
 )
@@ -47,13 +47,13 @@ def traced_samples(monkeypatch, compact, frames=6):
     reason = vulkan_unavailable(prefer='software')
     if reason:
         pytest.skip(reason)
-    monkeypatch.setattr(webgpuraygi.WebGPURayGI, 'COMPACT', compact)
+    monkeypatch.setattr(raybounce.RayBounce, 'COMPACT', compact)
     with scene_context(scene(), size=SIZE, api='vulkan', software=True, toneMapping='none', gi={'method': 'rays', 'far': 4.0}, shadowing={'method': 'rays'}, ibl='off') as context:
         if not context.windowsystem.device.ray_queries:
             pytest.skip('no ray queries')
         for _ in range(frames):
             drawn_image(context)
-        samples = webgpudebug.read(context, 'ray-gi.traced')
+        samples = debugtargets.read(context, 'ray-gi.traced')
         assert not list(getattr(context.windowsystem.device, 'messages', []))
         return samples
 

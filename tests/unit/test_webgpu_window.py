@@ -183,7 +183,7 @@ def opened(monkeypatch):
 def test_the_window_system_is_registered_and_a_webgpu_context_that_names_glfw_takes_it():
     from OpenGLContext.context import Context
     from OpenGLContext.contextdefinition import ContextDefinition
-    from OpenGLContext.renderapi import contexts
+    from OpenGLContext.render import contexts
 
     assert 'webgpu-glfw' in windowsystem.registered()
     definition = ContextDefinition(api='webgpu', windowsystem='glfw')
@@ -199,7 +199,7 @@ def test_a_webgpu_context_that_names_nothing_stays_offscreen(monkeypatch):
     from OpenGLContext.contextdefinition import ContextDefinition
 
     monkeypatch.delenv('OPENGLCONTEXT_BACKEND', raising=False)
-    from OpenGLContext.renderapi import contexts
+    from OpenGLContext.render import contexts
 
     definition = ContextDefinition(api='webgpu')
     contexts.settle(definition)
@@ -519,7 +519,7 @@ def test_a_swap_after_the_loss_presents_nothing_until_the_device_is_replaced(ope
 
 
 def test_where_no_device_can_be_made_after_the_loss_the_window_is_given_back(opened, monkeypatch):
-    from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
+    from OpenGLContext.backends.webgpu.device import WebGPUDevice
     from tests.helpers.webgpu_device_loss import lose
 
     system, fake, surface, _context = opened
@@ -537,7 +537,7 @@ def test_where_no_device_can_be_made_after_the_loss_the_window_is_given_back(ope
 
 def refusing_window(monkeypatch, request):
     """A window system over the stand-in GLFW, with a canvas that wgpu is asked about through ``request``; the surfaces it makes are listed."""
-    from OpenGLContext.renderapi.webgpu import presentable
+    from OpenGLContext.backends.webgpu import presentable
     from OpenGLContext.windowsystem import glfw as glfwsystem
     from OpenGLContext.windowsystem import webgpuwindow
 
@@ -563,14 +563,14 @@ def refusing_window(monkeypatch, request):
 def adapters_of_wgpu():
     import wgpu
 
-    from OpenGLContext.renderapi.webgpu import glbackend
+    from OpenGLContext.backends.webgpu import glbackend
 
     return glbackend.enumerate_adapters(wgpu)
 
 
 def test_an_adapter_that_cannot_present_to_the_window_is_refused_before_any_surface_is_configured(monkeypatch):
     from OpenGLContext.contextdefinition import ContextDefinition
-    from OpenGLContext.renderapi.webgpu.presentable import NotPresentable
+    from OpenGLContext.backends.webgpu.presentable import NotPresentable
 
     reason = webgpu_unavailable('software')
     if reason:
@@ -610,7 +610,7 @@ def test_an_adapter_that_can_present_to_the_window_opens_it_and_is_asked_about_t
 
 def test_a_replacement_device_is_refused_the_same_way_and_leaves_the_window_system_closed(monkeypatch):
     from OpenGLContext.contextdefinition import ContextDefinition
-    from OpenGLContext.renderapi.webgpu import presentable
+    from OpenGLContext.backends.webgpu import presentable
     from tests.helpers.webgpu_device_loss import lose
 
     reason = webgpu_unavailable('software')

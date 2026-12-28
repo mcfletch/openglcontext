@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from OpenGLContext.passes.webgpurayreflections import lit_by
+from OpenGLContext.passes.device.rayreflections import lit_by
 from OpenGLContext.passes.reflectionsettling import CHANGING_FRAME, NEW_FRAME, SETTLED_FRAME, TRACED_MOVING_FRAME, ReflectionSettling
 
 CAMERA = np.identity(4)
@@ -156,26 +156,26 @@ def test_a_camera_that_stops_in_a_changing_world_starts_its_average_again():
 
 def world_lights():
     """A point light, a directional one and a spot, as rows of the light buffer in world space."""
-    from OpenGLContext.passes import webgpulights
-    rows = np.zeros((3, webgpulights.ROW_FLOATS), dtype=np.float64)
-    rows[:, webgpulights.INTENSITY] = (1.0, 2.0, 3.0)
-    rows[:, webgpulights.COLOUR] = 1.0
-    rows[0, webgpulights.POSITION] = (1.0, 2.0, 3.0)
-    rows[1, webgpulights.KIND] = 1
-    rows[1, webgpulights.POSITION] = (0.0, 1.0, 0.0)
-    rows[2, webgpulights.POSITION] = (-4.0, 1.0, 2.0)
-    rows[2, webgpulights.DIRECTION] = (0.0, 0.0, -1.0)
+    from OpenGLContext.passes.device import lighttiles
+    rows = np.zeros((3, lighttiles.ROW_FLOATS), dtype=np.float64)
+    rows[:, lighttiles.INTENSITY] = (1.0, 2.0, 3.0)
+    rows[:, lighttiles.COLOUR] = 1.0
+    rows[0, lighttiles.POSITION] = (1.0, 2.0, 3.0)
+    rows[1, lighttiles.KIND] = 1
+    rows[1, lighttiles.POSITION] = (0.0, 1.0, 0.0)
+    rows[2, lighttiles.POSITION] = (-4.0, 1.0, 2.0)
+    rows[2, lighttiles.DIRECTION] = (0.0, 0.0, -1.0)
     return rows
 
 
 def seen_from(rows, model_view):
     """``rows`` with the positions and directions in the eye space of the row-vector world-to-eye ``model_view``, as float32 like the light buffer."""
-    from OpenGLContext.passes import webgpulights
+    from OpenGLContext.passes.device import lighttiles
     eye = rows.copy()
     for at in range(len(rows)):
-        homogeneous = 0.0 if rows[at, webgpulights.KIND] == 1 else 1.0
-        eye[at, webgpulights.POSITION] = (np.append(rows[at, webgpulights.POSITION], homogeneous) @ model_view)[:3]
-        eye[at, webgpulights.DIRECTION] = (np.append(rows[at, webgpulights.DIRECTION], 0.0) @ model_view)[:3]
+        homogeneous = 0.0 if rows[at, lighttiles.KIND] == 1 else 1.0
+        eye[at, lighttiles.POSITION] = (np.append(rows[at, lighttiles.POSITION], homogeneous) @ model_view)[:3]
+        eye[at, lighttiles.DIRECTION] = (np.append(rows[at, lighttiles.DIRECTION], 0.0) @ model_view)[:3]
     return eye.astype(np.float32)
 
 
@@ -204,15 +204,15 @@ def test_the_lights_of_a_frame_are_equal_from_every_camera_that_sees_the_same_li
 
 @pytest.mark.parametrize('change', ['moved', 'dimmed', 'turned', 'added'])
 def test_the_lights_of_a_frame_differ_where_a_light_changes(change):
-    from OpenGLContext.passes import webgpulights
+    from OpenGLContext.passes.device import lighttiles
     rows, camera = world_lights(), looking(0.2, (0.0, 1.0, 0.0))
     altered = rows.copy()
     if change == 'moved':
-        altered[0, webgpulights.POSITION] += (0.5, 0.0, 0.0)
+        altered[0, lighttiles.POSITION] += (0.5, 0.0, 0.0)
     elif change == 'dimmed':
-        altered[1, webgpulights.INTENSITY] = 1.5
+        altered[1, lighttiles.INTENSITY] = 1.5
     elif change == 'turned':
-        altered[2, webgpulights.DIRECTION] = (0.0, -1.0, 0.0)
+        altered[2, lighttiles.DIRECTION] = (0.0, -1.0, 0.0)
     else:
         altered = np.concatenate([altered, altered[:1]])
     eye_to_world = np.linalg.inv(camera)

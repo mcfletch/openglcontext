@@ -1,5 +1,5 @@
 // The corrections of a lit frame applied in one draw: ssr_apply.slang and ao_apply.slang over the same pixels, and ssgi_apply.slang between
-// them where OGLC_BOUNCED is defined (passes/webgpuscreenapply.py). They read the G-buffer and the depth about each pixel and weigh the
+// them where OGLC_BOUNCED is defined (passes/device/screencorrections.py). They read the G-buffer and the depth about each pixel and weigh the
 // four nearest texels of a half-size signal by how alike their surface is; here the surface is weighed once for the reflections and the
 // occlusion. The colour one leaves and the image-based light it leaves uncovered pass to the next as values, not through textures.
 //

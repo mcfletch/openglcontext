@@ -1,4 +1,4 @@
-"""Static meshes drawn from shared pages in runs (``passes/webgpumeshpool.py``), on a device that makes multi-draws."""
+"""Static meshes drawn from shared pages in runs (``passes/device/meshpools.py``), on a device that makes multi-draws."""
 import gc
 
 import numpy as np
@@ -6,8 +6,8 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
-from OpenGLContext.passes import webgpumeshpool, webgpuscene  # noqa: E402 after the skip
-from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
+from OpenGLContext.passes.device import meshpools, framescene  # noqa: E402 after the skip
+from OpenGLContext.passes.renderpass import device_pass  # noqa: E402 after the skip
 from OpenGLContext.render.device import BufferUsage  # noqa: E402 after the skip
 from OpenGLContext.scenegraph import basenodes  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial  # noqa: E402 after the skip
@@ -36,7 +36,7 @@ def drawn(children, monkeypatch, pooled=True, **definition):
     with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', **definition) as context:
         for _ in range(2):
             picture = drawn_image(context)
-        passed = webgpu_pass(context)
+        passed = device_pass(context)
         planned = passed.prepare(context)
         assert not context.windowsystem.device.messages
         return picture.astype(int), planned.draws, passed
@@ -87,9 +87,9 @@ def test_a_range_is_given_back_when_its_mesh_goes():
 
     device = VulkanDevice.create('software')
     try:
-        pool = webgpumeshpool.DeviceMeshPool(device)
-        vertices = bytes(3 * 4 * webgpuscene.VERTEX_FLOATS)
-        extras = bytes(3 * webgpuscene.EXTRAS_LAYOUT.stride)
+        pool = meshpools.DeviceMeshPool(device)
+        vertices = bytes(3 * 4 * framescene.VERTEX_FLOATS)
+        extras = bytes(3 * framescene.EXTRAS_LAYOUT.stride)
         first = pool.add(vertices, extras, np.arange(3))
         second = pool.add(vertices, extras, np.arange(3))
         assert (first.base_vertex, second.base_vertex, second.first_index) == (0, 3, 3)
@@ -103,7 +103,7 @@ def test_a_range_is_given_back_when_its_mesh_goes():
 
 
 def test_a_mesh_larger_than_a_page_keeps_its_own_buffers(monkeypatch):
-    monkeypatch.setattr(webgpumeshpool, 'VERTEX_PAGE', 2)
+    monkeypatch.setattr(meshpools, 'VERTEX_PAGE', 2)
     picture, draws, _passed = drawn(field(), monkeypatch)
     assert not any(each.parts is not None for each in draws)
     assert picture[:, :, 0].max() > 40
@@ -111,20 +111,20 @@ def test_a_mesh_larger_than_a_page_keeps_its_own_buffers(monkeypatch):
 
 def test_a_posed_mesh_is_on_a_page_of_posed_meshes_with_its_joints_and_weights_at_its_vertices():
     from OpenGLContext.backends.vulkan.device import VulkanDevice
-    from OpenGLContext.passes import webgpuskin
+    from OpenGLContext.passes.device import jointpalette
 
     device = VulkanDevice.create('software')
     try:
-        pool = webgpumeshpool.DeviceMeshPool(device)
-        vertices = bytes(3 * 4 * webgpuscene.VERTEX_FLOATS)
-        extras = bytes(3 * webgpuscene.EXTRAS_LAYOUT.stride)
+        pool = meshpools.DeviceMeshPool(device)
+        vertices = bytes(3 * 4 * framescene.VERTEX_FLOATS)
+        extras = bytes(3 * framescene.EXTRAS_LAYOUT.stride)
         joints = np.arange(3 * 8, dtype=np.float32).tobytes()
         plain = pool.add(vertices, extras, np.arange(3))
         posed = pool.add(vertices, extras, np.arange(3), skin=joints)
         again = pool.add(vertices, extras, np.arange(3), skin=joints)
         assert plain.page is not posed.page and posed.page is again.page
         assert plain.page.skin is None
-        assert posed.page.skin.size == webgpumeshpool.VERTEX_PAGE * webgpuskin.SKIN_LAYOUT.stride
+        assert posed.page.skin.size == meshpools.VERTEX_PAGE * jointpalette.SKIN_LAYOUT.stride
         assert (posed.base_vertex, again.base_vertex) == (0, 3)
         assert pool.add(vertices, extras, np.arange(3), skin=bytes(8)) is None     # joints and weights for every vertex or none
     finally:

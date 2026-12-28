@@ -4,7 +4,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from OpenGLContext.passes import webgpuwatch
+from OpenGLContext.passes.device import changewatch
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.nodepath import NodePath
 from OpenGLContext.scenegraph.particles import ParticleEmitter
@@ -402,7 +402,7 @@ class TestARosterHeldByAStamp:
 
     @staticmethod
     def formed(count=4, **named):
-        changes = webgpuwatch.Changes()
+        changes = changewatch.Changes()
         placed = []
         for index in range(count):
             emitter = flame(rate=10.0, **named)

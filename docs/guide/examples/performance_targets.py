@@ -5,8 +5,8 @@ ambient occlusion, ``temporalAA='taau'`` at half the render scale and ``bloom``.
 ``OPENGLCONTEXT_DEBUG_TARGETS=1``, which makes the scene colour and depth the frame is drawn into copy sources, so ``scene`` and
 ``scene-depth`` are among the targets besides the G-buffer, the shadow mask, the occlusion, the history, the glow and the output.
 
-:func:`save_targets` draws the frames, asks :func:`OpenGLContext.passes.webgpudebug.names` which targets the last frame left, and writes
-``<directory>/<name>.png`` for each, in the order of the catalogue ``webgpudebug.TARGETS``.  The legend of each picture is returned and
+:func:`save_targets` draws the frames, asks :func:`OpenGLContext.passes.device.debugtargets.names` which targets the last frame left, and writes
+``<directory>/<name>.png`` for each, in the order of the catalogue ``debugtargets.TARGETS``.  The legend of each picture is returned and
 printed: it says what the colours of that picture mean.
 
 Run it with ``python docs/guide/examples/performance_targets.py DIRECTORY [--size 64] [--gpu]``.
@@ -42,7 +42,7 @@ def save_targets(directory: pathlib.Path, size: int = 64, software: bool = True,
     """
     from PIL import Image
 
-    from OpenGLContext.passes import webgpudebug
+    from OpenGLContext.passes.device import debugtargets
     from OpenGLContext.testing.scenes import drawn_image, scene_context
 
     passes = sibling()
@@ -54,8 +54,8 @@ def save_targets(directory: pathlib.Path, size: int = 64, software: bool = True,
             return None
         for _ in range(frames):
             drawn_image(context)
-        for name in webgpudebug.names(context):
-            image, legend = webgpudebug.picture(context, name)
+        for name in debugtargets.names(context):
+            image, legend = debugtargets.picture(context, name)
             path = directory / (name + '.png')
             Image.fromarray(np.ascontiguousarray(image), 'RGB').save(path)
             written[name] = (path, legend)

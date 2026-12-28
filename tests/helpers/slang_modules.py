@@ -10,7 +10,7 @@ def device_of(api):
         reason = software_unavailable('webgpu')
         if reason:
             pytest.skip(reason)
-        from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
+        from OpenGLContext.backends.webgpu.device import WebGPUDevice
 
         return WebGPUDevice.create('software')
     pytest.importorskip('OpenGL.vk')

@@ -1,4 +1,4 @@
-// The traced occlusion of a frame filtered and accumulated (passes/webgpurayocclusion.py), at the rays' size.  Each pixel
+// The traced occlusion of a frame filtered and accumulated (passes/device/rayocclusion.py), at the rays' size.  Each pixel
 // takes its neighbours weighted by their distance, depth and normal, which it reads from rt_gi_guide.slang's texture, and the
 // result is blended with the frame before, found where the surface was.  A pixel the trace left out this frame (rtao.slang's
 // checkerboard) holds three zeros, which no traced bent normal encodes to, and is filled from the others.

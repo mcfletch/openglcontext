@@ -4,7 +4,7 @@ import logging
 import pytest
 
 from OpenGLContext import context as context_module
-from OpenGLContext.renderapi import contexts as renderapi_contexts
+from OpenGLContext.render import contexts as renderapi_contexts
 
 
 class Plain(context_module.Context):

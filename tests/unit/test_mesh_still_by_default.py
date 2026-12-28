@@ -122,9 +122,9 @@ class TestTheVulkanPass:
     @staticmethod
     def stored(context):
         """How many shapes the pass draws from its static store."""
-        from OpenGLContext.passes.renderpass import webgpu_pass
+        from OpenGLContext.passes.renderpass import device_pass
 
-        return len(webgpu_pass(context).prepare(context).stored_by_shape)
+        return len(device_pass(context).prepare(context).stored_by_shape)
 
     def test_draws_unmarked_meshes_from_the_static_store(self):
         from OpenGLContext.testing.scenes import settled_image
@@ -136,14 +136,14 @@ class TestTheVulkanPass:
 
     def test_draws_a_mesh_that_arrives_in_the_next_frame_whichever_frame_that_is(self):
         """The store takes in new shapes on some frames only; a mesh nobody marked is on screen in the frames before that."""
-        from OpenGLContext.passes import devicedraw
+        from OpenGLContext.passes.device import framedraws
         from OpenGLContext.testing.scenes import drawn_image, settled_image
 
         with self.context([quad(-1.0)]) as context:
             look = context.getSceneGraph().children[-1].appearance
             settled_image(context)
             assert self.stored(context) == 1
-            for arrival in range(devicedraw.HOLD_EVERY + 1):
+            for arrival in range(framedraws.HOLD_EVERY + 1):
                 added = basenodes.Shape(geometry=quad(1.0), appearance=look)
                 context.getSceneGraph().children.append(added)
                 assert self.columns(drawn_image(context)).max() > 32, arrival
@@ -178,12 +178,12 @@ class TestTheVulkanPass:
         assert both.max() > 32 > alone.max()
 
     def test_a_mesh_written_between_its_preparation_and_its_first_draw_is_drawn_as_written(self):
-        from OpenGLContext.passes import webgpuprepare
+        from OpenGLContext.passes.device import readahead
         from OpenGLContext.testing.scenes import settled_image
 
         mesh = quad(-1.0)
-        triangles = webgpuprepare._triangles_of(mesh)
-        webgpuprepare.cache.CACHE.holder(mesh, triangles, webgpuprepare._TRIANGLES)
+        triangles = readahead._triangles_of(mesh)
+        readahead.cache.CACHE.holder(mesh, triangles, readahead._TRIANGLES)
         mesh.set_vertices(mesh.positions + (2.0, 0, 0))
         with self.context([mesh]) as context:
             assert self.columns(settled_image(context)).min() > 32

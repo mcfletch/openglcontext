@@ -3,7 +3,7 @@
 //! `view_runs` makes what a view draws of the static shapes of a `StaticStore`: each shape's model-view and
 //! normal matrix, its instance record and the indirect record of its mesh's range, grouped into runs by the
 //! run of the shape and the winding it has once placed.  The arithmetic is that of
-//! `OpenGLContext/passes/webgpustore.py`, which tests compare it with.
+//! `OpenGLContext/passes/device/staticstore.py`, which tests compare it with.
 
 mod lights;
 mod lod;

@@ -65,9 +65,9 @@ screen-space pass printed on its line.
      - RGBA16F, full size
      - ``occlusion.corrected``
 
-The Python is in ``OpenGLContext/passes/webgpureflections.py``, ``webgpurayreflections.py``, ``webgpuambientocclusion.py``,
-``webgpurayocclusion.py`` and ``webgpurayfilter.py``. The shaders are in ``OpenGLContext/shaders/slang/``. ``DeviceScreen.encode_screen_space``
-in ``webgpupass.py`` calls them. The GL passes that do the same jobs are described under :ref:`guide-reflections-alternatives`.
+The Python is in ``OpenGLContext/passes/device/screenreflections.py``, ``rayreflections.py``, ``screenocclusion.py``,
+``rayocclusion.py`` and ``rayfilter.py``. The shaders are in ``OpenGLContext/shaders/slang/``. ``DeviceScreen.encode_screen_space``
+in ``devicepass.py`` calls them. The GL passes that do the same jobs are described under :ref:`guide-reflections-alternatives`.
 
 .. _guide-reflections-theory:
 
@@ -151,7 +151,7 @@ traced rays estimate :math:`\bar L`. The second factor is the lit pass's own val
 The G-buffer's share
 ~~~~~~~~~~~~~~~~~~~~
 
-The lit pass writes six attachments (``OpenGLContext/passes/webgpugbuffer.py``). Three matter here.
+The lit pass writes six attachments (``OpenGLContext/passes/device/gbuffertargets.py``). Three matter here.
 
 * ``gbuffer.surface`` (RGBA8) holds roughness, metallic, the surface class over 255 and the base colour's luminance. The class decides
   what a pass does with the pixel: 0 is nothing drawn, 1 is a lit surface, 5 is a planar mirror. The reflection passes treat classes
@@ -174,7 +174,7 @@ and a ray that crosses 1,000 texels takes 1,000 tests. A depth pyramid (Uludag 2
 :math:`2^n \times 2^n` block of the depth, the least depth in the block. A ray whose depth is nearer than a block's least depth cannot meet
 anything inside the block, so it crosses the whole block in one step.
 
-``WebGPUHiZ`` in ``webgpureflections.py`` builds the pyramid with ``hiz.slang``: one render pass for each level, a full-screen triangle each.
+``DepthPyramid`` in ``screenreflections.py`` builds the pyramid with ``hiz.slang``: one render pass for each level, a full-screen triangle each.
 Level 0 of the engine's texture is half the depth's size and holds the 2 by 2 minimum of the depth. Every level above reduces the level below it.
 A 1920 by 1080 frame has a pyramid of 960 by 540 down to 1 by 1, which is ``level_count`` = 10 levels.
 
@@ -189,11 +189,11 @@ An odd-sized parent has a last row or column that no texel of the next level sta
 is left out of the minimum. The pyramid's rows are counted from the bottom, as the march counts them. Every other texture's rows run from
 the top.
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpureflections.py
+.. literalinclude:: ../../OpenGLContext/passes/device/screenreflections.py
    :language: python
-   :pyobject: WebGPUHiZ._record
+   :pyobject: DepthPyramid._record
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpureflections.py, WebGPUHiZ._record
+   :caption: OpenGLContext/passes/device/screenreflections.py, DepthPyramid._record
 
 ``_record`` renders each level into one mip of the same texture. Level 0 binds the depth, every other level binds the previous mip of the pyramid.
 A frame whose passes read no level above 0 makes only that level (``build(full=False)``), and ``complete`` adds the rest where a pass asks.
@@ -202,11 +202,11 @@ Two pyramids exist at once. ``HiZPair`` holds the pyramid of this frame and the 
 ``step`` of a frame builds the pyramid, and every other screen-space pass of the frame (the reflections and the screen-space bounce light)
 is answered what that call made.
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpureflections.py
+.. literalinclude:: ../../OpenGLContext/passes/device/screenreflections.py
    :language: python
    :pyobject: HiZPair.step
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpureflections.py, HiZPair.step
+   :caption: OpenGLContext/passes/device/screenreflections.py, HiZPair.step
 
 The pyramid of the frame before serves one purpose: the trace asks whether the surface at a hit was the surface there a frame ago. It reads
 only level 0 of it. A frame whose reflections are traced by ray query builds only level 0 of its own pyramid too, because the trace does
@@ -323,7 +323,7 @@ Why the frame before is the colour source
 The lit colour of the current frame is not finished when the reflections are traced: the pass is what finishes it. The frame before
 is complete, with its shadows, reflections and bounce light, so a hit that was on screen then has its full lighting. The cost is a one-frame
 lag and the loss of anything that was not on screen. A mirror facing a mirror gains one bounce each frame. The frame before is a
-``WebGPUFrameHistory``: ``remember`` copies the HDR colour of the finished frame (before bloom and tone mapping) at the size it was shown, and
+``ColorHistory``: ``remember`` copies the HDR colour of the finished frame (before bloom and tone mapping) at the size it was shown, and
 ``eye_to_previous`` gives the matrix from this frame's eye space to the previous clip space. The same history serves the screen-space bounce
 light.
 
@@ -336,11 +336,11 @@ device that cannot render to R32F).
 Traced reflections
 ------------------
 
-On a device with ray queries and a table of at least 1,024 textures (``webgpurayreflections.supported``), ``reflections.method='rays'`` replaces
+On a device with ray queries and a table of at least 1,024 textures (``rayreflections.supported``), ``reflections.method='rays'`` replaces
 the walk through the pyramid with a ray query against the frame's ray scene (:doc:`ray-scene`). The filter and the apply are unchanged.
 ``OPENGLCONTEXT_REFLECTIONS=rays`` sets the default of the field. The reference page is :ref:`vulkan-ray-reflections`.
 
-``RayReflections`` in ``webgpurayreflections.py`` records ``rt_reflect.slang``. A traced pixel passes the surface class, depth and roughness
+``RayReflections`` in ``rayreflections.py`` records ``rt_reflect.slang``. A traced pixel passes the surface class, depth and roughness
 tests of a screen-space pixel (it needs no frame before) and draws the same visible-normal sample. It starts the ray off the triangle's own
 normal in place of the shading normal, since a normal map's tilt can ask for a ray under the triangle, which would start inside the surface.
 The start offset is at least 0.001 times the depth, because depth buffer precision falls with distance.
@@ -375,7 +375,7 @@ Shading a hit
 A frame with 8 lights or fewer lights a hit with all of them. A frame with more uses the 3 lights that give the point the most light and 2 chosen
 among the rest by weight, each standing for its share (``SELECT_TOP`` = 3, ``SELECT_PICKS`` = 2 in ``rt_reflect.slang``; see
 :ref:`vulkan-light-selection`). The choice weighs every light that can reach the hit. In a frame of 64 lights or more those are found in a grid: a
-compute pass (``light_grid.slang``, ``passes/webgpulightgrid.py``) lists for each of at most 4096 cells in eye space the lights whose range or radius
+compute pass (``light_grid.slang``, ``passes/device/raylightgrid.py``) lists for each of at most 4096 cells in eye space the lights whose range or radius
 reaches it, a bit a light, and the hit walks the bits of its cell in the order of the light buffer. A light that gives a point nothing is not weighed in
 either case, so the picture is the same. A light that has a ray of its own gets a shadow ray from the hit. The weather wets the hit as it wets the
 surfaces on screen: ``wet_surface`` changes the albedo, the roughness and, in a puddle, the normal. The texture level a hit reads is chosen from
@@ -462,7 +462,7 @@ history rejection. The blend weight of the new frame is ``NEW_FRAME`` = 0.3 whil
 1/16 (``ReflectionSettling``).
 
 Two textures ``filtered0`` and ``filtered1`` alternate as write target and history, so the pass never reads the texture it writes. A resize
-resets the history. ``webgpureflections.FILTER`` = False switches the filter and the accumulation off for measuring. A rough floor
+resets the history. ``screenreflections.FILTER`` = False switches the filter and the accumulation off for measuring. A rough floor
 under 20 small bright bulbs differs from the mean of 32 frames of the same view by 0.75 levels of 255 with the filter and 28 levels without
 (``tests/unit/test_vulkan_reflection_noise.py``, quoted in :ref:`vulkan-ray-reflections`).
 
@@ -573,15 +573,15 @@ run is drawn as off, and the log says why once (``DeviceScreen.screen_space_opti
 draws it where any of the three screen-space options (including the bounce light, ``gi.method='screen'``) is on. Both reflections and occlusion correct
 a window of one view.
 
-``encode_screen_space`` in ``devicescreen.py`` runs the corrections in a fixed order: reflections, then the bounce light (screen-space or traced),
+``encode_screen_space`` in ``screenstage.py`` runs the corrections in a fixed order: reflections, then the bounce light (screen-space or traced),
 then occlusion. Each takes the previous one's output colour and the light the previous one left.
 
-.. literalinclude:: ../../OpenGLContext/passes/devicescreen.py
+.. literalinclude:: ../../OpenGLContext/passes/device/screenstage.py
    :language: python
    :start-at: if reflections:
    :end-at: self.reflections = None
    :lineno-match:
-   :caption: OpenGLContext/passes/devicescreen.py, DeviceScreen.encode_screen_space, the reflections
+   :caption: OpenGLContext/passes/device/screenstage.py, DeviceScreen.encode_screen_space, the reflections
 
 ``apply`` returns ``corrected`` and ``probe_specular``. The bounce light returns a ``probe_diffuse`` in the same way. Occlusion reads both:
 it scales the specular light the reflections left, and the diffuse light the bounce light left, in place of the G-buffer's own.
@@ -596,7 +596,7 @@ Planar mirrors and probes
 The screen-space and traced reflections add to a surface's image-based specular light. Two other sources do not go through these passes.
 
 * A planar mirror (``PlanarReflector``, surface class 5) is a second view of the scene drawn into an atlas. The reflection passes skip class 5 and the mirror
-  keeps its picture. ``webgpumirrors.py`` holds the atlas on the device.
+  keeps its picture. ``mirroratlas.py`` holds the atlas on the device.
 * A mirror probe is the scene captured once from a point and read in the shader, with the ray corrected for the mirror's bounds. The reflected ray is
   intersected with a box, and the picture is read along the line from the probe's centre to the exit point.
 
@@ -672,14 +672,14 @@ reported separately.
 How to read what a reflection pass does
 ---------------------------------------
 
-The debug targets are read with ``OpenGLContext.passes.webgpudebug`` (see :doc:`performance`):
+The debug targets are read with ``OpenGLContext.passes.device.debugtargets`` (see :doc:`performance`):
 
 .. code-block:: python
 
-   from OpenGLContext.passes import webgpudebug
-   names = webgpudebug.names(context)           # includes 'hiz.pyramid', 'reflections.traced', 'reflections.filtered', ...
-   traced = webgpudebug.read(context, 'reflections.traced')     # (h/2, w/2, 4) float32
-   picture, legend = webgpudebug.picture(context, 'reflections.corrected')
+   from OpenGLContext.passes import debugtargets
+   names = debugtargets.names(context)           # includes 'hiz.pyramid', 'reflections.traced', 'reflections.filtered', ...
+   traced = debugtargets.read(context, 'reflections.traced')     # (h/2, w/2, 4) float32
+   picture, legend = debugtargets.picture(context, 'reflections.corrected')
 
 ``PassLog.attach(context.windowsystem.device)`` lists the passes of each frame. A target that is missing from ``names`` says the pass did not run:
 the option is off, the device cannot run it, or a first frame has no history. The tests that hold these passes:
@@ -776,7 +776,7 @@ of what the same slices give an open hemisphere, so an unoccluded surface reads 
 
 ``occlusion.radius`` (0.6 m by default) is how far an occluder reaches. The horizon of a tap blends from its own angle to the lowest horizon over the last
 60% of the radius (``FALLOFF`` = 0.6), so an occluder counts whole as far as 40% of the radius and fades to nothing at the radius. The search is
-in the file ``webgpuambientocclusion.py`` as ``WebGPUAmbientOcclusion.search``. It writes the visibility in alpha and the bent normal in RGB as
+in the file ``screenocclusion.py`` as ``ScreenOcclusion.search``. It writes the visibility in alpha and the bent normal in RGB as
 ``0.5 + 0.5 * direction`` (RGBA8, half size). The bent normal is the normal plus what the occluders take away from an open hemisphere, normalised.
 ``ao_denoise.slang`` then averages the 4 x 4 texels about each, weighted by how near their surface is to the texel's plane and how alike the two face,
 which evens out the per-pixel rotation of the slices.
@@ -809,7 +809,7 @@ A ray whose direction is below the triangle's own normal counts as open, because
 One ray has the variance of a coin. With :math:`V = 0.8536` (a wall as high as it is near), the standard deviation of one ray's estimate is 0.357 by ``ray_spread``, of 4 rays 0.177
 and of 49 rays 0.050. The filter's 7 by 7 neighbourhood has about 49 rays, so a still frame is grainy until frames accumulate.
 
-The filter and the accumulation are a ``RayFilter`` (``webgpurayfilter.py``) running ``ao_resolve.slang``. The traced bounce light uses the same class with ``rt_gi_resolve.slang``. The occlusion filter takes the rays
+The filter and the accumulation are a ``RayFilter`` (``rayfilter.py``) running ``ao_resolve.slang``. The traced bounce light uses the same class with ``rt_gi_resolve.slang``. The occlusion filter takes the rays
 within 3 pixels (7 by 7), weighted by distance (:math:`e^{-d^2/8}`), distance from this surface's plane and normal alignment (power 16), and blends with the frame before, found by
 reprojection and held to its 3 by 3 neighbourhood's mean plus or minus 1.5 standard deviations. The new frame's weight is ``max(NEW_FRAME, 1 / (age + 1))`` with
 ``NEW_FRAME`` = 0.08: the first frames average evenly and later ones weigh 8%. A view that stays as it is asks for ``SETTLE`` = 24 more frames (``converging``).
@@ -961,7 +961,7 @@ Try it
 * ``python docs/guide/examples/reflections_lobe.py``, then change the view to 85 degrees and read the discarded share against the density.
 * ``python docs/guide/examples/reflections_gtao.py``, then set ``ratio`` to 0.25 and 16 in ``main`` and read the three visibilities.
 * ``python docs/guide/examples/reflections_floor.py --roughness 0.3`` and ``--roughness 0.7``. Above 0.6 the trace writes no ray.
-* In a Python session with a Vulkan context, set ``OpenGLContext.passes.webgpureflections.FILTER = False``, draw 8 frames, and read ``reflections.filtered`` against the same frames with the filter on.
+* In a Python session with a Vulkan context, set ``OpenGLContext.passes.device.screenreflections.FILTER = False``, draw 8 frames, and read ``reflections.filtered`` against the same frames with the filter on.
 * Draw ``reflections_floor.scene()`` with ``reflections.method='rays'`` and with ``reflections.method='screen'``, and compare ``reflections.specular`` with
   ``gbuffer.ambient-specular``. On the 64 by 64 floor (llvmpipe, 6 frames) the ambient specular light averages 0.355 over the floor's pixels. What
   the reflections leave averages 0.0004 with traced rays, which meet or leave the scene, and 0.338 with screen-space rays

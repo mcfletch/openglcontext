@@ -1,4 +1,4 @@
-// The lookup of the traced bounce light's irradiance cache (passes/webgpuraygi.py), for a module that declares the cache's atlas as
+// The lookup of the traced bounce light's irradiance cache (passes/device/raybounce.py), for a module that declares the cache's atlas as
 // `cache` and the links between its probes (rt_gi_links.slang) as `links`, and includes _gi_view.slang and _rt_scene_hit.slang.
 // rt_gi.slang reads it for its hits and its far pixels, and rt_reflect.slang for the hits of reflections.
 #ifndef OGLC_GI_CACHE

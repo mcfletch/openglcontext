@@ -3,7 +3,7 @@ import contextlib
 
 import numpy as np
 
-from OpenGLContext.character import webgpuskeleton
+from OpenGLContext.character import deviceskeleton
 
 
 class _Buffer:
@@ -54,7 +54,7 @@ class _Device:
 
 
 def skeleton():
-    made = webgpuskeleton.WebGPUSkeleton.__new__(webgpuskeleton.WebGPUSkeleton)
+    made = deviceskeleton.DeviceSkeleton.__new__(deviceskeleton.DeviceSkeleton)
     made.device = _Device()
     made._records, made._stride = _Buffer(), 256
     made._pipelines = dict.fromkeys(('blend', 'world', 'palette'))
@@ -64,9 +64,9 @@ def skeleton():
 
 def test_the_records_of_a_call_are_one_write_each_at_its_own_place():
     made = skeleton()
-    made._dispatch(('blend', webgpuskeleton.BLEND_RECORD, (3, 4, 5, 0, 0), 1),
-                   ('world', webgpuskeleton.WORLD_RECORD, (6, 7, 0, 0, 0), 1),
-                   ('palette', webgpuskeleton.PALETTE_RECORD, (8, 0, 0, 9, 10), 1))
+    made._dispatch(('blend', deviceskeleton.BLEND_RECORD, (3, 4, 5, 0, 0), 1),
+                   ('world', deviceskeleton.WORLD_RECORD, (6, 7, 0, 0, 0), 1),
+                   ('palette', deviceskeleton.PALETTE_RECORD, (8, 0, 0, 9, 10), 1))
     assert len(made._records.writes) == 1
     offset, words = made._records.writes[0]
     assert offset == 0
@@ -79,8 +79,8 @@ def test_the_records_of_a_call_are_one_write_each_at_its_own_place():
 
 def test_a_call_with_two_passes_writes_from_the_first_of_its_records():
     made = skeleton()
-    made._dispatch(('world', webgpuskeleton.WORLD_RECORD, (6, 7, 0, 0, 0), 1),
-                   ('palette', webgpuskeleton.PALETTE_RECORD, (8, 0, 0, 9, 10), 1))
+    made._dispatch(('world', deviceskeleton.WORLD_RECORD, (6, 7, 0, 0, 0), 1),
+                   ('palette', deviceskeleton.PALETTE_RECORD, (8, 0, 0, 9, 10), 1))
     (offset, words), = made._records.writes
     assert offset == 256
     assert words.reshape(2, -1)[0][:2].tolist() == [6, 7]

@@ -6,7 +6,7 @@ visibility has the shape of a concave corner and nothing of the lit pass is invo
 import numpy as np
 import pytest
 
-from OpenGLContext.passes.webgpuambientocclusion import WebGPUAmbientOcclusion
+from OpenGLContext.passes.device.screenocclusion import ScreenOcclusion
 from tests.helpers.ambient_occlusion import GRAZING, PROJECTION, ROTATION, SIZE, floor_rows, scene_buffers
 from tests.unit.webgpu_screen_space import colour_texture, depth_texture, gbuffer_textures, read
 
@@ -23,7 +23,7 @@ def run(device, wall=True, roughness=0.5, specular=0.0, frames=8):
     depth_tex = depth_texture(device, depth)
     buffers = gbuffer_textures(device, normal, hit, roughness, diffuse=light, specular=light * specular)
     scene = colour_texture(device, light * (1.0 + specular))
-    occlusion = WebGPUAmbientOcclusion(device)
+    occlusion = ScreenOcclusion(device)
     try:
         # The slices turn with the frame number; their mean over a few frames is what the resolve shows
         searches = []
@@ -53,7 +53,7 @@ def test_a_floor_seen_at_a_grazing_angle_is_all_visible_in_one_frame(device):
     depth, normal, hit, _world = scene_buffers(wall=False, pitch=GRAZING)
     depth_tex = depth_texture(device, depth)
     buffers = gbuffer_textures(device, normal, hit, 0.5)
-    occlusion = WebGPUAmbientOcclusion(device)
+    occlusion = ScreenOcclusion(device)
     try:
         commands = device.begin_frame()
         half = occlusion.search(commands, depth_tex, buffers, PROJECTION, 1.0, 0)

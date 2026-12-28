@@ -1,4 +1,4 @@
-// The backdrop of a transmissive draw on a device (passes/webgpuglass.py): the opaque picture of the frame copied
+// The backdrop of a transmissive draw on a device (passes/device/glassdraws.py): the opaque picture of the frame copied
 // into level 0 of a texture of 8 bits a channel, or of half floats for a frame drawn as linear HDR, and each further
 // level the 2 by 2 average of the one above it (transmission.py's TransmissionBuffer does the same with a copy and
 // glGenerateMipmap).

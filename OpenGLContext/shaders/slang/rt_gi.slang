@@ -1,4 +1,4 @@
-// Diffuse global illumination traced by ray query, at half resolution (passes/webgpuraygi.py): a ray from each pixel over
+// Diffuse global illumination traced by ray query, at half resolution (passes/device/raybounce.py): a ray from each pixel over
 // the cosine-weighted hemisphere of its normal, and the light that arrives along it.  The ray is traced against the frame's ray
 // scene.  A hit that was on the screen a frame ago takes the colour it had.  Any other hit is shaded where the ray meets it: its
 // emission, the frame's lights with a ray toward each that casts, and the light the irradiance cache holds for what the hit receives

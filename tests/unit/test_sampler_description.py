@@ -1,7 +1,7 @@
 """One mapping from X3D's boundary modes and filters to a sampler, read by the GL textures and by the WebGPU pass."""
 import pytest
 
-from OpenGLContext.passes.webgpuscene import SamplerState, sampler_state
+from OpenGLContext.passes.device.framescene import SamplerState, sampler_state
 from OpenGLContext.render.device import FilterMode, MipmapMode, WrapMode
 from OpenGLContext.scenegraph import sampler
 from vrml.x3d import nodes as x3d

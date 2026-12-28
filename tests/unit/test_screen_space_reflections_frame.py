@@ -6,7 +6,7 @@ import logging
 import numpy as np
 import pytest
 
-from OpenGLContext.passes.renderpass import webgpu_pass
+from OpenGLContext.passes.renderpass import device_pass
 from OpenGLContext.render.device import TextureFormat
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.helpers.apis import DEVICE_APIS, DRAWING_APIS, on
@@ -83,10 +83,10 @@ def test_the_option_stopping_gives_the_history_back_and_the_frame_is_the_plain_o
     with scene_context(room(), size=(SIZE, SIZE), reflections={'method': 'screen'}, **on(api)) as context:
         for _ in range(3):
             drawn_image(context)
-        assert 'screen_space_reflections' in webgpu_pass(context).report().stages
+        assert 'screen_space_reflections' in device_pass(context).report().stages
         context.contextDefinition.reflections.method = 'off'
         again = drawn_image(context).astype(int)
-        assert 'screen_space_reflections' not in webgpu_pass(context).report().stages
+        assert 'screen_space_reflections' not in device_pass(context).report().stages
     assert np.abs(again - frames(api, 1)[0]).max() <= 2
 
 
@@ -97,7 +97,7 @@ def test_a_device_that_cannot_render_to_a_32_bit_float_says_so_once_and_draws_wi
         context.windowsystem.liveDevice()._renderable[TextureFormat.R32_FLOAT] = False
         with caplog.at_level(logging.INFO, logger='OpenGLContext.passes'):
             sequence = [drawn_image(context).astype(int) for _ in range(4)]
-        assert webgpu_pass(context).screen.gbuffer_textures is not None
+        assert device_pass(context).screen.gbuffer_textures is not None
     said = [record for record in caplog.records if 'reflections.method is off: the device cannot render to r32float' in record.getMessage()]
     assert len(said) == 1
     assert abs(redness(sequence[-1]) - redness(frames(api, 1)[0])) < 3

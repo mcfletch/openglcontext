@@ -154,14 +154,14 @@ Tests: ``tests/unit/test_guide_lighting.py`` for the integrals. The GL pass read
 The lights the shader reads
 ---------------------------
 
-A light is 96 bytes in a storage buffer: six four-float rows (``webgpuscene.LIGHT_BYTES``). ``LightRecord.pack`` writes them in the order the shader's ``Light`` struct
+A light is 96 bytes in a storage buffer: six four-float rows (``framescene.LIGHT_BYTES``). ``LightRecord.pack`` writes them in the order the shader's ``Light`` struct
 declares them:
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpuscene.py
+.. literalinclude:: ../../OpenGLContext/passes/device/framescene.py
    :language: python
    :pyobject: LightRecord.pack
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpuscene.py, LightRecord.pack
+   :caption: OpenGLContext/passes/device/framescene.py, LightRecord.pack
 
 The kind is 0 for a light that is off, 1 directional, 2 point and 3 spot. The position and direction are in eye space. The last row holds the
 spot cone, the flag that marks a *sampled* light (:ref:`below <guide-lighting-sampled>`) and the radius of the light's source in eye-space units. A light's
@@ -193,22 +193,22 @@ Emissive shapes as lights
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 
 A neon strip or a lit window lights the ground only if something tells the pass that it does. With ``lights.emissive`` on (default off,
-``OPENGLCONTEXT_EMISSIVE_LIGHTS``), ``webgpuemitters.emitters_of`` turns each shape whose emissive colour has a channel of at least
+``OPENGLCONTEXT_EMISSIVE_LIGHTS``), ``emitterlights.emitters_of`` turns each shape whose emissive colour has a channel of at least
 ``lights.emissiveThreshold`` (default 1, linear radiance, ``OPENGLCONTEXT_EMISSIVE_THRESHOLD``) into point lights over its bounding box. The shape is
 taken to be a convex body of radiance :math:`L` and area :math:`S = 2(ab + bc + ca)`. A point at distance :math:`d` that faces it is lit by
 :math:`L S / (4 d^2)`, with the cosines averaged. The light's colour is :math:`L` and its intensity :math:`S/4`. A shape longer than it is wide is split into up to 16 lights along its longest side.
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpuemitters.py
+.. literalinclude:: ../../OpenGLContext/passes/device/emitterlights.py
    :language: python
    :pyobject: Emitters.rows
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpuemitters.py, Emitters.rows
+   :caption: OpenGLContext/passes/device/emitterlights.py, Emitters.rows
 
 The rows set the attenuation to :math:`(r^2, -2r, 1)`, so the light falls as :math:`1/(d-r)^2` where :math:`r` is 0.75 of the shape's smallest extent. A body is
 nearer a point that faces it than its centre is. The floor is the square of twice the source radius, which keeps the lights of a strip from showing as spots on
 a nearby surface. The range is 1.25 times the distance at which the radiance falls to 1/128, which is the number the tile lists use for the
 light's reach. With ``shadowing.method='rays'`` on, each light is marked sampled and given a source radius, so a shadow ray goes to a random point of the
-source and the shadow is soft. Each row is marked as a glowing shape's light (``webgpulights.GLOWS`` in the fourth float of the position), whose shadow rays
+source and the shadow is soft. Each row is marked as a glowing shape's light (``lighttiles.GLOWS`` in the fourth float of the position), whose shadow rays
 meet every caster but the glowing shapes.
 
 Limits: a shape is lit as its box, a flat shape emits a quarter of its area, and skinned, waved, transparent and crowd shapes light nothing. These lights count with
@@ -221,11 +221,11 @@ Which lights reach a pixel: the light buffer and the tile lists
 ---------------------------------------------------------------
 
 A light that adds less than half a level of an 8-bit channel to a pixel need not be evaluated there. Finding those lights per pixel costs
-as much as shading them, so the engine finds them per tile. It divides the view into tiles of 32 by 32 pixels (``webgpulights.TILE``). Each tile lists the lights whose reach touches it, and a pixel
+as much as shading them, so the engine finds them per tile. It divides the view into tiles of 32 by 32 pixels (``lighttiles.TILE``). Each tile lists the lights whose reach touches it, and a pixel
 shades by its tile's list.
 
 A view with 8 lights or fewer (``TILED_FROM``) has no lists, and each pixel loops over every light. A view with more is tiled. A light's **reach** is the distance
-at which its contribution falls to ``CUTOFF`` = 1/512 of a unit of radiance, or its ``range`` or ``radius`` where those are nearer. ``webgpulights.reaches`` solves the
+at which its contribution falls to ``CUTOFF`` = 1/512 of a unit of radiance, or its ``range`` or ``radius`` where those are nearer. ``lighttiles.reaches`` solves the
 attenuation polynomial for that distance:
 
 .. math::
@@ -238,18 +238,18 @@ A tile's rectangle is that of the light's sphere of reach, taken as an eye-space
 
 The lists are words in a storage buffer: a counter, then a first word and a length for each tile, then the lights of each tile in turn.
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpulights.py
+.. literalinclude:: ../../OpenGLContext/passes/device/lighttiles.py
    :language: python
    :pyobject: _words_of
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpulights.py, _words_of
+   :caption: OpenGLContext/passes/device/lighttiles.py, _words_of
 
 A view's lists take at most ``TILE_WORDS`` = 4,194,304 words (16 MiB). Past that, the weakest lights are left out of every tile. The host counts the
-words a view's lists need (``webgpulights.listed_words``) before it leaves the lists to the device, and lists a view that would use more than nine
+words a view's lists need (``lighttiles.listed_words``) before it leaves the lists to the device, and lists a view that would use more than nine
 tenths of the room itself, so the lights that are left out are the same in every frame.
 
 Two implementations make the same lists. ``bin_rows`` in NumPy is the path for a device with no compute
-shaders. The Vulkan device runs a compute pass, ``light_bin.slang``, recorded by ``passes/webgpulightbin.py``. The work group is one tile, and its 64 lanes test 64 lights
+shaders. The Vulkan device runs a compute pass, ``light_bin.slang``, recorded by ``passes/device/lightbinning.py``. The work group is one tile, and its 64 lanes test 64 lights
 at a time. The group counts the lights that reach its tile, takes that many words from a shared counter, and writes the lights in the order of the light buffer:
 
 .. literalinclude:: ../../OpenGLContext/shaders/slang/light_bin.slang
@@ -261,7 +261,7 @@ at a time. The group counts the lights that reach its tile, takes that many word
 
 Each lane of a chunk tests one light with ``tile_rect``. A 64-bit mask built with ``InterlockedOr`` says which lanes' lights reach the tile, and ``countbits`` of the mask
 gives the group its count and each lane its place in the list. The pass costs at most twice the number of lights times the number of tiles in rectangle tests (once to count a tile's lights and once to write them), spread over
-64 lanes, and the host's cost is the lights' reaches (``webgpulights.reaches`` takes 0.03 ms for 400 lights). The pixel's side is one function:
+64 lanes, and the host's cost is the lights' reaches (``lighttiles.reaches`` takes 0.03 ms for 400 lights). The pixel's side is one function:
 
 .. literalinclude:: ../../OpenGLContext/shaders/slang/_light_walk.slang
    :language: hlsl
@@ -292,7 +292,7 @@ The tile lists therefore do not decide the cost of a pixel. The selection of the
 .. figure:: ../images/frame/lights-tile-counts.jpg
    :alt: The hero view with each 32 by 32 pixel tile coloured by the number of lights it lists.
 
-   ``lights-tile-counts.jpg``: the hero view with each tile coloured by the lights it lists, from ``webgpudebug.light_counts(context)``. Look at how the counts rise
+   ``lights-tile-counts.jpg``: the hero view with each tile coloured by the lights it lists, from ``debugtargets.light_counts(context)``. Look at how the counts rise
    where emissive shapes crowd a tile.
 
 Why tiles and not something else
@@ -309,8 +309,8 @@ benefit of deferred shading, one evaluation per pixel, with the materials in one
 
 The GL passes use neither. ``pbr.frag`` walks the lights of the fragment's cell (:ref:`many-lights`), and the definition's ``maximumLights`` limits how many lights are listed.
 
-Source files: ``passes/webgpulights.py``, ``passes/webgpulightbin.py``, ``passes/webgpulightstore.py``, ``shaders/slang/light_bin.slang``, ``_light_walk.slang``. Tests:
-``tests/unit/test_vulkan_light_bin.py``, ``tests/unit/test_webgpu_lights.py``. Debug: ``webgpudebug.light_counts``.
+Source files: ``passes/device/lighttiles.py``, ``passes/device/lightbinning.py``, ``passes/device/lightbuffers.py``, ``shaders/slang/light_bin.slang``, ``_light_walk.slang``. Tests:
+``tests/unit/test_vulkan_light_bin.py``, ``tests/unit/test_webgpu_lights.py``. Debug: ``debugtargets.light_counts``.
 
 .. _guide-lighting-selection:
 
@@ -319,11 +319,11 @@ Which lights the pass pays for: selection
 
 A tile that lists more than ``lights.sampleFrom`` lights (default 24, ``OPENGLCONTEXT_SAMPLE_LIGHTS_FROM``, at most 255, 0 for never) is shaded by a selection. A pixel is shaded by:
 
-* its **own-ray lights**, the lights that have a traced shadow of their own, at most ``OWN_RAYS`` = 8 (``webgpurayshadows.py``);
+* its **own-ray lights**, the lights that have a traced shadow of their own, at most ``OWN_RAYS`` = 8 (``rayshadows.py``);
 * the ``SELECT_TOP`` = 8 strongest of the other lights, each shaded as it is;
 * ``SELECT_PICKS`` = 4 lights chosen among the rest by their strength, each standing for its share of the rest.
 
-A compute pass, ``light_select.slang`` (``passes/webgpulightselect.py``), makes the choice once for each 2 by 2 block of pixels, after the prepass, and writes a record of 48 words
+A compute pass, ``light_select.slang`` (``passes/device/lightselection.py``), makes the choice once for each 2 by 2 block of pixels, after the prepass, and writes a record of 48 words
 for the block. The lit pass and the sampled shadow pass read the record. ``lights.sampleShare=2`` makes the choice for half the blocks
 each frame (:ref:`vulkan-light-selection`).
 
@@ -443,7 +443,7 @@ On the hero path (Radeon 8060S, 2026-12-08, ``plans/VULKAN-GPU-TIME.md``) the se
 save 1.2 ms of the 6.4 ms lit pass, and each top or picked light costs about 0.3 ms at 1080p. ``docs/vulkan.rst`` (2026-12-07) gives 0.5 to 1 ms for each light that reaches a pixel, whatever its kind. The two figures come from different days and scenes. The strongest 4 lights of the hero carry 69 per cent of the light a pixel receives, 8 carry 78 per cent, 16 carry 86 per cent and 24 carry 91 per cent
 (2,632 sample pixels). That is why 8 are shaded as they are. In the plan's ladder, 6 strongest and 2 or 3 chosen change the picture by 1.6 to 2.6 mean levels, and the pass's time could not be told from the noise of the runs.
 
-Source files: ``passes/webgpulightselect.py``, ``shaders/slang/light_select.slang``, ``_light_select.slang``, ``_sampled_choice.slang``, ``_select_records.slang``.
+Source files: ``passes/device/lightselection.py``, ``shaders/slang/light_select.slang``, ``_light_select.slang``, ``_sampled_choice.slang``, ``_select_records.slang``.
 Tests: ``tests/unit/test_webgpu_lightselect.py``, ``tests/unit/test_vulkan_light_noise.py``.
 
 Many-light sampling that the engine does not have
@@ -494,7 +494,7 @@ Traced shadows: the shadow mask
 A lit shader that traces its own rays holds the ray query's registers beside the material's, and a pixel drawn over many times traces many times. The prepass
 removes the repeats and the shadow mask removes the registers. After the depth prepass, one compute pass traces a ray from every visible pixel to each of the lights that have a ray of their own and writes the result to a texture the lit pass reads.
 
-``ShadowMask.run`` (``passes/webgpurayshadows.py``) records ``rt_shadow_mask.slang`` over the prepass's depth into two ``RGBA8_UNORM`` textures at the size of the view's targets.
+``ShadowMask.run`` (``passes/device/rayshadows.py``) records ``rt_shadow_mask.slang`` over the prepass's depth into two ``RGBA8_UNORM`` textures at the size of the view's targets.
 A channel holds the share of one light that reaches the pixel, 0 or 1 for a hard shadow. The channels are the lights with a bit in ``casting``, in order of their index: the first four
 in the first texture (``shadow-mask``) and the next four in the second (``shadow-mask-second``).
 
@@ -522,18 +522,18 @@ The ray itself is ``ray_to_light``:
    :caption: OpenGLContext/shaders/slang/_ray_shadow.slang, ray_to_light
 
 A shadow ray needs whether anything is in the way, and not what. ``RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH`` ends the traversal at the first hit. The instance mask ``1u`` selects the shapes that cast;
-toward a light made from a glowing shape, ``light_casts`` (``_frame.slang``) gives ``32u`` instead, the casters that do not glow (``webgpurays.DARK_CASTS``), so that the shape does not shadow its own light. A surface that
+toward a light made from a glowing shape, ``light_casts`` (``_frame.slang``) gives ``32u`` instead, the casters that do not glow (``rayrecords.DARK_CASTS``), so that the shape does not shadow its own light. A surface that
 faces away from the light is in its own shadow, so the ray is not traced unless the surface is translucent. A directional light's ray is ``REACH`` = 10,000 world units long. A point light's ray goes
 the whole way to the light, less twice the lift off the surface. A directional light has no angular size here, so its shadow has a hard edge.
 
 Which lights have rays
 ~~~~~~~~~~~~~~~~~~~~~~
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpurayshadows.py
+.. literalinclude:: ../../OpenGLContext/passes/device/rayshadows.py
    :language: python
    :pyobject: casting_mask
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpurayshadows.py, casting_mask
+   :caption: OpenGLContext/passes/device/rayshadows.py, casting_mask
 
 At most ``OWN_RAYS`` = 8 lights that cast get a bit, directional lights first and then in the lamps' order, and only a light among the first 32 slots can. The mask holds
 ``MASKED_LIGHTS`` = 8, so a lit pipeline holds no ray query. A program that raises ``OWN_RAYS`` has the lights past the eighth traced by each surface, ahead of the arithmetic
@@ -557,7 +557,7 @@ On lavapipe (2026-12-08, 64 by 64) the red channel is 0 on 8.3 per cent of the p
    all three lights. Look for the black of the sun's shadow in red and for the coloured shadows where only one light is blocked.
 
 Traced shadows have no resolution or distance limit and no bias to tune. They are hard-edged, and the light has to be a point or a directional light with no area to be exact. The frame needs a ray scene
-(:doc:`ray-scene <ray-scene>`) and a device with ray queries. Source files: ``passes/webgpurayshadows.py``, ``shaders/slang/rt_shadow_mask.slang``, ``_ray_shadow.slang``, ``_lit_rays.slang``. Tests:
+(:doc:`ray-scene <ray-scene>`) and a device with ray queries. Source files: ``passes/device/rayshadows.py``, ``shaders/slang/rt_shadow_mask.slang``, ``_ray_shadow.slang``, ``_lit_rays.slang``. Tests:
 ``tests/unit/test_vulkan_ray_shadows.py``. Debug: the targets ``shadow-mask`` and ``shadow-mask-second``.
 
 .. _guide-lighting-sampled:
@@ -663,7 +663,7 @@ surfaces) trace one choice for each pixel as they are shaded, with no filter, an
 Limits: sampled shadows darken the diffuse and specular light of a surface's base layer. The sheen, clearcoat and transmission terms are not shadowed by them. The filter ignores a draw's light scope. A device with no ray queries has no
 sampled shadows and the lights past the first four that cast are unshadowed. The pass filters a share, so a texture's detail is not blurred, but a penumbra wider than 30 pixels of the frame is limited by the filter's reach.
 
-Source files: ``passes/webgpurayshadows.py`` (``SampledShadows``), ``shaders/slang/rt_shadow_sampled.slang``, ``rt_shadow_filter.slang``, ``_sampled_choice.slang``. Tests:
+Source files: ``passes/device/rayshadows.py`` (``SampledShadows``), ``shaders/slang/rt_shadow_sampled.slang``, ``rt_shadow_filter.slang``, ``_sampled_choice.slang``. Tests:
 ``tests/unit/test_vulkan_light_noise.py``, ``tests/unit/test_vulkan_ray_shadows.py``. Debug: the targets ``sampled-shadows.filtered`` and ``sampled-shadows.normals``.
 Plans: soft shadows from the sun's disc are an open row of ``plans/RT-REALTIME-PARITY.md``. Lights with a source radius have soft shadows through the sampled pass.
 
@@ -675,7 +675,7 @@ Shadow maps
 A shadow map is a depth image drawn from the light (Williams, 1978). A point :math:`x` is in shadow if the map holds a depth nearer to the light than the point's own depth, after a bias that keeps a
 surface from shadowing itself. The engine's maps serve every frame that does not trace and the casters that rays do not meet. ``docs/shadows.rst`` is the user-level page; this section covers the Vulkan pass.
 
-``webgpushadow.plan_shadows`` makes the plan of a frame. Up to ``MAX_SHADOW_LIGHTS`` = 4 spot, directional and point lights that cast are given maps, in the order of the lamps, and a spot or point light whose range does not reach
+``shadowlayers.plan_shadows`` makes the plan of a frame. Up to ``MAX_SHADOW_LIGHTS`` = 4 spot, directional and point lights that cast are given maps, in the order of the lamps, and a spot or point light whose range does not reach
 into the view is given none. The maps are layers of a depth array of 2048 by 2048 texels by default (``DEFAULT_RESOLUTION``) and of a cube array at half that size.
 
 * A **spot light** is one perspective map fitted to its cone. A spot whose cone is too wide for one map has a cube.
@@ -722,7 +722,7 @@ The cascade is the first whose split is at or beyond the fragment's eye depth. T
 Limits: the maps hold one depth for each texel, so an edge is blocky where a texel covers many pixels. The depth bias leaves thin gaps (peter-panning) and the normal offset leaves a small step, which ``docs/shadows.rst`` describes with the
 remedies. A cascade reaches as far as the farthest caster unless ``shadowDistance`` limits it. Skinned casters and layer nodes cast into maps only.
 
-Source files: ``passes/webgpushadow.py``, ``passes/shadowmath.py``, ``passes/shadowcascades.py``, ``shaders/slang/_lit_shadows.slang``, and for the GL pass ``passes/shadowplan.py``, ``passes/glshadows.py``, ``passes/shadowpool.py``, ``passes/shadowmap.py``, ``shaders/_shadow_inc.glsl``.
+Source files: ``passes/device/shadowlayers.py``, ``passes/shadowmath.py``, ``passes/shadowcascades.py``, ``shaders/slang/_lit_shadows.slang``, and for the GL pass ``passes/shadowplan.py``, ``passes/glshadows.py``, ``passes/shadowpool.py``, ``passes/shadowmap.py``, ``shaders/_shadow_inc.glsl``.
 Tests: ``tests/unit/test_webgpu_shadow.py``, ``test_webgpu_shadow_arrays.py``, ``test_webgpu_shadow_reuse.py``, ``test_webgpu_shadow_only.py``, ``test_shadowcascades.py``.
 
 Alternatives to shadow maps, and what the engine has
@@ -770,7 +770,7 @@ The environment: image-based lighting
 -------------------------------------
 
 The environment term of the lit pass is the integral of the equation over the hemisphere with :math:`L_i` the sky. Evaluated per pixel it would cost thousands of samples, so the
-engine precomputes it into a probe of three textures per environment (``passes/webgpuibl.py``, ``shaders/slang/ibl.slang``) and reads each with one lookup.
+engine precomputes it into a probe of three textures per environment (``passes/device/environmentprobe.py``, ``shaders/slang/ibl.slang``) and reads each with one lookup.
 
 The diffuse part has a closed form in the environment's own samples. For a Lambertian surface of albedo :math:`a`:
 
@@ -821,7 +821,7 @@ with lights of its own scales the studio's fill of a non-metal by ``iblStudioFil
 The environment term is not shadowed by the sun's shadow map or rays. A pixel under a roof receives the full sky until an occlusion pass (``occlusion`` in the G-buffer, ambient occlusion, traced occlusion or traced global illumination) takes
 some of it away: that is the job of the :doc:`reflections <reflections>` and :doc:`global-illumination <global-illumination>` chapters. Probes placed in the scene (:doc:`../probegrid`) and baked lightmaps (:doc:`../lightmaps`) replace the single global probe where they exist.
 
-Limits: the probe is one environment for the scene, so a surface inside a building reflects the same sky unless a zone or a probe grid says otherwise. The prefilter takes the view direction as the normal, as Karis's does, so the stretching of a lobe at grazing angles is not in the map. Source files: ``passes/webgpuibl.py``, ``shaders/slang/ibl.slang``, ``_lit_environment.slang``, and for the GL pass ``passes/ibl.py``. Tests: ``tests/unit/test_webgpu_ibl.py``.
+Limits: the probe is one environment for the scene, so a surface inside a building reflects the same sky unless a zone or a probe grid says otherwise. The prefilter takes the view direction as the normal, as Karis's does, so the stretching of a lobe at grazing angles is not in the map. Source files: ``passes/device/environmentprobe.py``, ``shaders/slang/ibl.slang``, ``_lit_environment.slang``, and for the GL pass ``passes/ibl.py``. Tests: ``tests/unit/test_webgpu_ibl.py``.
 
 .. _guide-lighting-cost:
 
@@ -860,7 +860,7 @@ lit pass's registers. The prepass keeps the pass from shading a pixel twice.
 Debugging
 ~~~~~~~~~
 
-The frame's targets are in :ref:`frame-debug-targets`. For this chapter: ``shadow-mask``, ``sampled-shadows.filtered``, ``sampled-shadows.normals`` and ``webgpudebug.light_counts``. ``PassLog.attach(context.windowsystem.device)`` lists the passes of a frame, and
+The frame's targets are in :ref:`frame-debug-targets`. For this chapter: ``shadow-mask``, ``sampled-shadows.filtered``, ``sampled-shadows.normals`` and ``debugtargets.light_counts``. ``PassLog.attach(context.windowsystem.device)`` lists the passes of a frame, and
 ``python docs/guide/examples/lighting_shadow_mask.py --lamps 12`` prints a frame's passes in order: the prepass (an ``rg16float`` pass, the normals it writes), the three light-binning dispatches (the depth of each tile, the counter, the lists), the mask, the selection, the sampled pass with its four filter steps, a pass that clears
 the colour target, and the lit pass with its six extra attachments. ``scripts/gpu_pass_profile.py`` of openglcontext-raytrace-demo prints the GPU time of each pass.
 

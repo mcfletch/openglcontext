@@ -12,7 +12,8 @@ import pytest
 pytest.importorskip('OpenGL.vk')
 
 from OpenGLContext import contextdefinition  # noqa: E402 after the skip
-from OpenGLContext.passes import fogvolume, webgpufog  # noqa: E402 after the skip
+from OpenGLContext.passes import fogvolume  # noqa: E402 after the skip
+from OpenGLContext.passes.device import fogpasses  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.basenodes import (  # noqa: E402 after the skip
     Appearance, Box, DirectionalLight, NavigationInfo, PointLight, Shape, Transform, Viewpoint,
 )
@@ -148,7 +149,7 @@ def pole_before_a_lamp():
 def test_the_halos_drawn_a_texel_a_block_are_the_halos_drawn_a_texel_a_pixel(monkeypatch):
     """The halo lights' scattering drawn at one pixel of each 2 x 2 block, about a pole whose edges cross the glow, against it drawn at every pixel."""
     blocks = drawn(pole_before_a_lamp(), shadows=False)
-    monkeypatch.setattr(webgpufog, 'HALO_SCALE', 1)
+    monkeypatch.setattr(fogpasses, 'HALO_SCALE', 1)
     pixels = drawn(pole_before_a_lamp(), shadows=False)
     assert pixels.max() > 0.03
     difference = np.abs(blocks - pixels)
@@ -159,7 +160,7 @@ def test_the_halos_drawn_a_texel_a_block_are_the_halos_drawn_a_texel_a_pixel(mon
 def test_the_halos_are_drawn_at_a_texel_for_each_block_of_a_frame_that_has_them(monkeypatch, lamps):
     drawn_halos = []
 
-    class Recording(webgpufog.ScreenPass):
+    class Recording(fogpasses.ScreenPass):
         def __init__(self, device, module, entry, *arguments, **keywords):
             super().__init__(device, module, entry, *arguments, **keywords)
             self.entry = entry
@@ -169,7 +170,7 @@ def test_the_halos_are_drawn_at_a_texel_for_each_block_of_a_frame_that_has_them(
                 drawn_halos.append((outputs[0].width, outputs[0].height))
             return super().run(frame, outputs, *arguments, **keywords)
 
-    monkeypatch.setattr(webgpufog, 'ScreenPass', Recording)
+    monkeypatch.setattr(fogpasses, 'ScreenPass', Recording)
     lamp = [PointLight(location=(0.6, 0.0, -10.0), radius=3.0)] * lamps
     drawn(scene(wall(30.0), *lamp, fog=Fog(extinction=0.05)), frames=3, shadows=False)
     assert drawn_halos == [(SIZE[0] // 2, SIZE[1] // 2)] * (3 * lamps)
@@ -238,11 +239,11 @@ def dusk_hall():
 @pytest.mark.parametrize('slices', ['as-timed', 'one-a-frame'])
 def test_the_light_of_frames_drawn_before_the_ray_scene_is_built_is_not_kept(slices, monkeypatch):
     """The hall's meshes take frames to build into the ray scene, and the air they shade is lit meanwhile as if they were not there."""
-    from OpenGLContext.passes import devicedraw, webgpurays
+    from OpenGLContext.passes.device import framedraws, rayrecords
     if slices == 'one-a-frame':
         # Slices of no time make one shape and one structure a frame, as a loaded machine does.
-        for module, name in ((devicedraw, 'LOADING_SECONDS'), (devicedraw, 'STATIC_SECONDS'), (devicedraw, 'STATIC_FREE_SECONDS'),
-                             (webgpurays, 'LOADING_BUILD_SECONDS'), (webgpurays, 'BUILD_SECONDS')):
+        for module, name in ((framedraws, 'LOADING_SECONDS'), (framedraws, 'STATIC_SECONDS'), (framedraws, 'STATIC_FREE_SECONDS'),
+                             (rayrecords, 'LOADING_BUILD_SECONDS'), (rayrecords, 'BUILD_SECONDS')):
             monkeypatch.setattr(module, name, 0.0)
     with opened(dusk_hall(), shadowing={'method': 'rays'}, fog={'grid': ([40, 22, 32])}) as context:
         pictures, built = [], None
@@ -285,11 +286,11 @@ def test_a_device_that_cannot_run_it_draws_without():
 @pytest.mark.parametrize('option', [{'gi': {'method': 'rays'}}, {'reflections': {'method': 'screen'}}], ids=['traced bounce', 'reflections'])
 def test_the_frame_the_rays_read_back_is_the_light_before_the_medium(option):
     """What the reflections and the bounce light gather from the frame before is fogged once, by the pixel they are drawn at, and not again."""
-    from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: PLC0415 kept with its use
+    from OpenGLContext.passes.renderpass import device_pass  # noqa: PLC0415 kept with its use
     fog = Fog(extinction=0.05, ambientIntensity=0.0)
     with opened(scene(wall(20.0), fog=fog), **merged({'shadowing': {'method': 'rays'}}, option)) as context:
         settled(context, 14)
-        kept = context.windowsystem.device.read_texture(webgpu_pass(context).screen.frame_history.texture)    # noqa: SLF001 the frame before is the pass's own
+        kept = context.windowsystem.device.read_texture(device_pass(context).screen.frame_history.texture)    # noqa: SLF001 the frame before is the pass's own
     assert kept[28:36, 28:36, :3].mean() == pytest.approx(1.0, rel=0.1)
 
 

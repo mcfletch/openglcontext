@@ -11,7 +11,7 @@ from OpenGLContext import renderoptions
 from OpenGLContext.context import Context
 from OpenGLContext.contextdefinition import ContextDefinition
 from OpenGLContext.render import api as render_api
-from OpenGLContext.renderapi import contexts
+from OpenGLContext.render import contexts
 
 
 class DesktopOnly(Context):
@@ -63,7 +63,7 @@ class TestOneAPI:
     @pytest.mark.parametrize('variable', ['vulkan', 'gles'])
     def test_the_variable_does_not_change_it_and_is_reported(self, settings, caplog, variable):
         settings(variable)
-        with caplog.at_level(logging.WARNING, 'OpenGLContext.renderapi.contexts'):
+        with caplog.at_level(logging.WARNING, 'OpenGLContext.render.contexts'):
             assert DesktopOnly.resolveDefinition().api == 'gl'
         assert 'OPENGLCONTEXT_API=%s' % variable in caplog.text
 
@@ -100,7 +100,7 @@ class TestSeveralAPIs:
 
     def test_a_variable_outside_the_list_gives_the_first_and_is_reported(self, settings, caplog):
         settings('vulkan')
-        with caplog.at_level(logging.WARNING, 'OpenGLContext.renderapi.contexts'):
+        with caplog.at_level(logging.WARNING, 'OpenGLContext.render.contexts'):
             assert Shaded.resolveDefinition().api == 'gl'
         assert 'OPENGLCONTEXT_API=vulkan' in caplog.text
 

@@ -6,7 +6,7 @@ import pytest
 
 from OpenGLContext.events.mouseevents import MouseButtonEvent
 from OpenGLContext.loaders.loader import Loader
-from OpenGLContext.passes.renderpass import webgpu_pass
+from OpenGLContext.passes.renderpass import device_pass
 from OpenGLContext.testing.scenes import draw_scene, drawn_image, scene_context
 from tests.helpers import scenes
 
@@ -29,7 +29,7 @@ def settled_frames(context, count=3):
     machine shows a different part of the scene on the same frame number."""
     for _ in range(200):
         drawn_image(context)
-        if not webgpu_pass(context).unmade():
+        if not device_pass(context).unmade():
             break
     return [drawn_image(context).astype(int) for _ in range(count)]
 
@@ -107,4 +107,4 @@ class TestScreenSpaceOptionsWhereTheyCannotRun:
             context.addPickEvent(event)
             drawn_image(context)
             context.flushPendingPicks()
-            assert webgpu_pass(context).screen.gbuffer_textures is not None
+            assert device_pass(context).screen.gbuffer_textures is not None

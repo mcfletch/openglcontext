@@ -5,7 +5,7 @@ import logging
 import numpy as np
 import pytest
 
-from OpenGLContext.passes import webgputext
+from OpenGLContext.passes.device import textpages
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.text import pillowtext
 from OpenGLContext.scenegraph.text.snippetatlas import Placement
@@ -19,7 +19,7 @@ class TestLayoutQuads:
         return (Placement(page, 8, 16, 32, 10), (-0.1, 2.0, -0.3, 0.9), x, y)
 
     def test_a_line_is_a_quad_over_its_ink_facing_forward(self):
-        found = webgputext.layout_quads([self.placed(x=1.0, y=-2.0)], size=0.5, page_size=64)
+        found = textpages.layout_quads([self.placed(x=1.0, y=-2.0)], size=0.5, page_size=64)
         arrays = found[0]
         positions = arrays.attributes['POSITION']
         assert positions.min(axis=0).tolist() == pytest.approx([1.0 - 0.05, -2.0 - 0.15, 0.0])
@@ -28,28 +28,28 @@ class TestLayoutQuads:
         assert len(arrays.indices) == 6
 
     def test_the_texture_coordinates_are_the_lines_texels_on_its_page(self):
-        arrays = webgputext.layout_quads([self.placed()], size=1.0, page_size=64)[0]
+        arrays = textpages.layout_quads([self.placed()], size=1.0, page_size=64)[0]
         uv = arrays.attributes['TEXCOORD_0']
         assert uv.min(axis=0).tolist() == pytest.approx([8 / 64, 16 / 64])
         assert uv.max(axis=0).tolist() == pytest.approx([40 / 64, 26 / 64])
 
     def test_lines_on_different_pages_are_different_arrays(self):
-        found = webgputext.layout_quads([self.placed(0), self.placed(2), self.placed(0)], 1.0, 64)
+        found = textpages.layout_quads([self.placed(0), self.placed(2), self.placed(0)], 1.0, 64)
         assert sorted(found) == [0, 2]
         assert len(found[0].attributes['POSITION']) == 8
         assert len(found[2].attributes['POSITION']) == 4
 
     def test_no_lines_make_no_arrays(self):
-        assert webgputext.layout_quads([], 1.0, 64) == {}
+        assert textpages.layout_quads([], 1.0, 64) == {}
 
 
 @pytest.fixture
 def pages():
-    from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
+    from OpenGLContext.backends.webgpu.device import WebGPUDevice
 
     device = WebGPUDevice.create()
     try:
-        yield webgputext.TextPages(device, page_size=128)
+        yield textpages.TextPages(device, page_size=128)
     finally:
         device.close()
 
@@ -87,14 +87,14 @@ class TestTextPages:
 class TestInThePass:
     def test_a_texts_lines_are_laid_out_once_and_uploaded_once(self, monkeypatch):
         uploads = []
-        real = webgputext.TextPages.snippet
+        real = textpages.TextPages.snippet
 
         def counting(self, face, text, em):
             found = real(self, face, text, em)
             uploads.append((text, found))
             return found
 
-        monkeypatch.setattr(webgputext.TextPages, 'snippet', counting)
+        monkeypatch.setattr(textpages.TextPages, 'snippet', counting)
         with scene_context(scenes.text(), size=(64, 64), api='webgpu', ibl='off') as context:
             first = drawn_image(context)
             second = drawn_image(context)
@@ -104,13 +104,13 @@ class TestInThePass:
 
     def test_a_texts_quads_are_kept_between_frames(self, monkeypatch):
         made = []
-        real = webgputext.layout_quads
+        real = textpages.layout_quads
 
         def counting(*args, **kwargs):
             made.append(1)
             return real(*args, **kwargs)
 
-        monkeypatch.setattr(webgputext, 'layout_quads', counting)
+        monkeypatch.setattr(textpages, 'layout_quads', counting)
         with scene_context(scenes.text(), size=(64, 64), api='webgpu', ibl='off') as context:
             for _ in range(4):
                 drawn_image(context)
@@ -138,13 +138,13 @@ class TestInThePass:
 
     def test_a_solid_text_is_laid_out_once_and_its_mesh_kept(self, monkeypatch):
         made = []
-        real = webgputext.solid_arrays
+        real = textpages.solid_arrays
 
         def counting(rows):
             made.append(len(rows))
             return real(rows)
 
-        monkeypatch.setattr(webgputext, 'solid_arrays', counting)
+        monkeypatch.setattr(textpages, 'solid_arrays', counting)
         with scene_context(layer_scenes.solid_text(), size=(96, 64), api='webgpu', ibl='off') as context:
             images = [drawn_image(context) for _ in range(4)]
         assert len(made) == 1 and made[0] > 0
@@ -181,13 +181,13 @@ class TestInThePass:
 class TestSolidArrays:
     def test_a_row_is_a_normal_then_a_position(self):
         rows = np.array([[0, 0, 1, 1, 2, 3], [0, 0, 1, 4, 5, 6], [0, 0, 1, 7, 8, 9]], np.float32)
-        arrays = webgputext.solid_arrays(rows)
+        arrays = textpages.solid_arrays(rows)
         assert arrays.attributes['POSITION'].tolist() == [[1, 2, 3], [4, 5, 6], [7, 8, 9]]
         assert arrays.attributes['NORMAL'].tolist() == [[0, 0, 1]] * 3
         assert arrays.indices.tolist() == [0, 1, 2]
 
     def test_no_rows_make_no_arrays(self):
-        assert webgputext.solid_arrays(np.zeros((0, 6), np.float32)) is None
+        assert textpages.solid_arrays(np.zeros((0, 6), np.float32)) is None
 
 
 class TestPlacedVertices:
@@ -245,7 +245,7 @@ class TestBitmapGlyphs:
             return (0.25 if char == 'a' else 0.5, 0.5, 0.75 if char == 'a' else 1.0, 0.25)
 
     def test_a_character_is_two_triangles_of_its_cell(self):
-        rows = webgputext.bitmap_vertices(self.Atlas, 'a', 10.0, 20.0)
+        rows = textpages.bitmap_vertices(self.Atlas, 'a', 10.0, 20.0)
         assert rows.shape == (6, 9)
         assert rows[:, 0].min() == 10.0 and rows[:, 0].max() == 18.0
         assert rows[:, 1].min() == 20.0 and rows[:, 1].max() == 36.0
@@ -254,22 +254,22 @@ class TestBitmapGlyphs:
         assert bottom_left[2:4].tolist() == [0.25, 0.5]
 
     def test_each_character_is_a_cell_to_the_right(self):
-        rows = webgputext.bitmap_vertices(self.Atlas, 'ab', 0.0, 0.0)
+        rows = textpages.bitmap_vertices(self.Atlas, 'ab', 0.0, 0.0)
         assert rows.shape == (12, 9)
         assert rows[6:, 0].min() == 8.0 and rows[6:, 0].max() == 16.0
 
     def test_a_newline_starts_a_line_a_cell_and_a_fifth_lower(self):
-        rows = webgputext.bitmap_vertices(self.Atlas, 'a\nb', 4.0, 40.0)
+        rows = textpages.bitmap_vertices(self.Atlas, 'a\nb', 4.0, 40.0)
         assert rows[6:, 0].min() == 4.0
         assert rows[6:, 1].min() == pytest.approx(40.0 - 16 * 1.2)
 
     def test_no_text_has_no_vertices(self):
-        assert webgputext.bitmap_vertices(self.Atlas, '', 0.0, 0.0).shape == (0, 9)
+        assert textpages.bitmap_vertices(self.Atlas, '', 0.0, 0.0).shape == (0, 9)
 
 
 class TestAnchor:
     def test_the_origin_of_a_node_ahead_is_its_pixel(self):
-        from OpenGLContext.passes.webgputext import anchor_of
+        from OpenGLContext.passes.device.textpages import anchor_of
 
         projection = np.eye(4)
         projection[3, 3] = 1.0
@@ -278,7 +278,7 @@ class TestAnchor:
         assert anchor_of(model_view, projection, 100, 50) == pytest.approx((75.0, 12.5))
 
     def test_the_origin_of_a_node_behind_the_eye_has_none(self):
-        from OpenGLContext.passes.webgputext import anchor_of
+        from OpenGLContext.passes.device.textpages import anchor_of
 
         projection = np.zeros((4, 4))
         projection[0, 0] = projection[1, 1] = 1.0

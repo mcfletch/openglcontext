@@ -11,8 +11,8 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
-from OpenGLContext.passes import webgpurayfilter, webgpuraygi, webgpuscreenapply  # noqa: E402 after the skip
-from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
+from OpenGLContext.passes.device import rayfilter, raybounce, screencorrections  # noqa: E402 after the skip
+from OpenGLContext.passes.renderpass import device_pass  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.basenodes import (  # noqa: E402 after the skip
     Appearance, Box, DirectionalLight, NavigationInfo, PointLight, Shape, Transform, Viewpoint,
 )
@@ -216,7 +216,7 @@ def closed_room(translucent):
 def lamps_outside_a_closed_room(count):
     """A closed box of white walls seen from inside, with ``count`` point lights that cast shadows outside its left wall.
 
-    The first :data:`~OpenGLContext.passes.webgpurayshadows.OWN_RAYS` of them trace a ray each and the rest have a sampled shadow; the inside
+    The first :data:`~OpenGLContext.passes.device.rayshadows.OWN_RAYS` of them trace a ray each and the rest have a sampled shadow; the inside
     of the box faces them, and the wall between keeps their light out.
     """
     side, thick = 2.0, 0.2
@@ -355,9 +355,9 @@ def test_the_light_follows_what_moves():
 def test_a_frame_drawn_while_the_ray_scene_is_incomplete_is_lit_by_the_light_gathered_before(monkeypatch):
     with opened(corner()) as context:
         lit = back_wall(settled(context), FAR).mean()
-        original = webgpuraygi.WebGPURayGI.trace
+        original = raybounce.RayBounce.trace
         # the pass says the ray scene is incomplete, as it does while a build is pending: `complete` is its ninth argument
-        monkeypatch.setattr(webgpuraygi.WebGPURayGI, 'trace', lambda self, *args, **named: original(self, *args[:8], False, *args[9:], **named))
+        monkeypatch.setattr(raybounce.RayBounce, 'trace', lambda self, *args, **named: original(self, *args[:8], False, *args[9:], **named))
         held = [back_wall(drawn_image(context).astype(float), FAR).mean() for _ in range(3)]
     assert min(held) > 0.8 * lit, (lit, held)
 
@@ -370,7 +370,7 @@ def neighbours_in_sight(shift):
     ])
     with opened([Viewpoint(position=(0.0, 1.5, 2.0), fieldOfView=1.4), NavigationInfo(headlight=False), room]) as context:
         settled(context)
-        return np.asarray(context.windowsystem.device.read_texture(webgpu_pass(context).screen.traced_bounce._links)) > 0.5
+        return np.asarray(context.windowsystem.device.read_texture(device_pass(context).screen.traced_bounce._links)) > 0.5
 
 
 def test_no_probe_of_the_cache_is_in_the_plane_of_a_wall_at_a_half_metre():
@@ -382,7 +382,7 @@ def test_no_probe_of_the_cache_is_in_the_plane_of_a_wall_at_a_half_metre():
 
 def atlas_changes(context, nudge):
     """How often each probe of the cache changed over eight frames in which ``nudge`` moves, and which are in use: ``(16, 32, 32)`` arrays."""
-    device, light = context.windowsystem.device, webgpu_pass(context).screen.traced_bounce
+    device, light = context.windowsystem.device, device_pass(context).screen.traced_bounce
     changed = np.zeros((16, 32, 32), int)
     held = None
     for frame in range(9):
@@ -393,7 +393,7 @@ def atlas_changes(context, nudge):
             changed += (atlas != held).any(axis=(3, 4))
         held = atlas
     marks = np.asarray(device.read_texture(light.held_cache().marks)).reshape(16, 32, 32)
-    first = marks.max() - marks < webgpuraygi.USE_FRAMES
+    first = marks.max() - marks < raybounce.USE_FRAMES
     used = np.zeros_like(first)
     for offset in np.ndindex(2, 2, 2):
         used |= np.roll(first, offset, (0, 1, 2))
@@ -415,7 +415,7 @@ def test_while_the_scene_moves_the_probes_nothing_on_the_screen_reads_are_update
 def test_the_light_is_the_same_where_the_probes_nothing_reads_are_updated_less_often(monkeypatch):
     light = []
     for spare in (True, False):
-        monkeypatch.setattr(webgpuraygi.WebGPURayGI, 'SPARE', spare)
+        monkeypatch.setattr(raybounce.RayBounce, 'SPARE', spare)
         nudge = block((0.0, 9.0, 0.0), (0.2, 0.2, 0.2))
         with opened(corner(more=[nudge])) as context:
             pictures = []
@@ -445,10 +445,10 @@ def test_with_traced_reflections_and_occlusion_it_is_drawn_too():
 def test_one_draw_applies_it_with_the_reflections_and_the_occlusion_as_the_three_draws_do(monkeypatch):
     pictures = []
     for fuse in (True, False):
-        monkeypatch.setattr(webgpuscreenapply, 'FUSE', fuse)
+        monkeypatch.setattr(screencorrections, 'FUSE', fuse)
         with opened(corner(), reflections={'method': 'rays'}, occlusion={'method': 'rays'}) as context:
             pictures.append([drawn_image(context).astype(int) for _ in range(12)][-1])
-            assert ('screen_apply' in webgpu_pass(context).report().stages) is fuse
+            assert ('screen_apply' in device_pass(context).report().stages) is fuse
     one, three = pictures
     assert one.max() > 40
     assert np.abs(one - three).max() <= 4
@@ -464,9 +464,9 @@ def test_a_device_with_no_ray_queries_draws_without_it_and_says_so_once(caplog):
 
 def test_every_probe_is_updated_alike_unless_the_frame_spares_those_not_in_use():
     def marking(**named):
-        return list(np.frombuffer(webgpuraygi.gi_block(1, 1.0, **named), np.float32)[20:24])
+        return list(np.frombuffer(raybounce.gi_block(1, 1.0, **named), np.float32)[20:24])
 
-    kept, stride, cycle = webgpuraygi.USE_FRAMES, webgpuraygi.SPARE_STRIDE, webgpuraygi.MARK_CYCLE
+    kept, stride, cycle = raybounce.USE_FRAMES, raybounce.SPARE_STRIDE, raybounce.MARK_CYCLE
     assert marking(number=7) == [7.0, 0.0, stride, cycle]
     assert marking(number=7, spares=True) == [7.0, kept, stride, cycle]
     assert marking(number=cycle + 3, spares=True) == [3.0, kept, stride, cycle]
@@ -475,74 +475,74 @@ def test_every_probe_is_updated_alike_unless_the_frame_spares_those_not_in_use()
 
 
 def test_the_options_are_held_to_their_ranges():
-    assert webgpuraygi.gi_block(webgpuraygi.MAX_RAYS + 5, 2.0) == webgpuraygi.gi_block(webgpuraygi.MAX_RAYS, 2.0)
-    assert webgpuraygi.gi_block(0, 2.0) == webgpuraygi.gi_block(1, 2.0)
-    block_values = np.frombuffer(webgpuraygi.gi_block(3, 1.5), np.float32)
+    assert raybounce.gi_block(raybounce.MAX_RAYS + 5, 2.0) == raybounce.gi_block(raybounce.MAX_RAYS, 2.0)
+    assert raybounce.gi_block(0, 2.0) == raybounce.gi_block(1, 2.0)
+    block_values = np.frombuffer(raybounce.gi_block(3, 1.5), np.float32)
     assert list(block_values[:2]) == [3.0, 1.5]
 
 
 def test_the_cache_is_updated_a_group_at_a_time_only_once_the_light_has_gathered():
-    stride = webgpuraygi.CACHE_STRIDE
+    stride = raybounce.CACHE_STRIDE
     assert stride > 1
-    assert webgpuraygi.cache_stride(wanted=5, readable=True) == 1
-    assert webgpuraygi.cache_stride(wanted=0, readable=False) == 1
-    assert webgpuraygi.cache_stride(wanted=0, readable=True) == stride
+    assert raybounce.cache_stride(wanted=5, readable=True) == 1
+    assert raybounce.cache_stride(wanted=0, readable=False) == 1
+    assert raybounce.cache_stride(wanted=0, readable=True) == stride
 
 
 def test_the_block_says_which_frames_update_which_probes():
-    values = np.frombuffer(webgpuraygi.gi_block(1, 1.0, far=6.0, stride=4, phase=6), np.float32)
+    values = np.frombuffer(raybounce.gi_block(1, 1.0, far=6.0, stride=4, phase=6), np.float32)
     assert list(values[16:20]) == [6.0, 4.0, 2.0, 0.0]
-    assert list(np.frombuffer(webgpuraygi.gi_block(1, 1.0), np.float32)[16:20]) == [0.0, 1.0, 0.0, 0.0]
-    assert np.frombuffer(webgpuraygi.gi_block(1, 1.0, stride=0), np.float32)[17] == 1.0
+    assert list(np.frombuffer(raybounce.gi_block(1, 1.0), np.float32)[16:20]) == [0.0, 1.0, 0.0, 0.0]
+    assert np.frombuffer(raybounce.gi_block(1, 1.0, stride=0), np.float32)[17] == 1.0
 
 
-@pytest.mark.parametrize('rays', [1, 2, webgpuraygi.MAX_RAYS])
+@pytest.mark.parametrize('rays', [1, 2, raybounce.MAX_RAYS])
 def test_no_frame_of_a_cycle_sends_a_pixel_a_direction_another_frame_sends(rays):
-    sent = [webgpuraygi.first_ray(frame, rays) + ray for frame in range(webgpuraygi.FRAME_CYCLE) for ray in range(rays)]
+    sent = [raybounce.first_ray(frame, rays) + ray for frame in range(raybounce.FRAME_CYCLE) for ray in range(rays)]
     assert len(set(sent)) == len(sent)
-    assert webgpuraygi.first_ray(webgpuraygi.FRAME_CYCLE, rays) == webgpuraygi.first_ray(0, rays)
+    assert raybounce.first_ray(raybounce.FRAME_CYCLE, rays) == raybounce.first_ray(0, rays)
 
 
 def test_the_cycle_is_far_longer_than_the_frames_a_still_view_averages():
     """A pixel traces every other frame, and the filter averages ``SETTLED_FRAME``\'s worth of them."""
-    assert webgpuraygi.FRAME_CYCLE >= 8 / webgpurayfilter.SETTLED_FRAME
+    assert raybounce.FRAME_CYCLE >= 8 / rayfilter.SETTLED_FRAME
 
 
 def test_the_block_says_which_ray_a_frame_starts_at():
-    values = np.frombuffer(webgpuraygi.gi_block(16, 1.0, first=48), np.float32)
+    values = np.frombuffer(raybounce.gi_block(16, 1.0, first=48), np.float32)
     assert values[19] == 48.0
 
 
 def test_a_settled_cache_is_updated_by_one_group_of_probes_in_a_frame():
     """Frames after the light has gathered write the rows of one group of the atlas and leave the rest as the frame before had them."""
-    from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: PLC0415 only this test reads the atlas
+    from OpenGLContext.passes.renderpass import device_pass  # noqa: PLC0415 only this test reads the atlas
     with opened(corner()) as context:
         settled(context)
-        gi = webgpu_pass(context).screen.traced_bounce
+        gi = device_pass(context).screen.traced_bounce
         device = context.windowsystem.device
 
         def atlas():
             drawn_image(context)
             return device.read_texture(gi.debug_textures()['cache']).astype('d')
 
-        frames = [atlas() for _ in range(webgpuraygi.CACHE_STRIDE * 2 + 1)]
+        frames = [atlas() for _ in range(raybounce.CACHE_STRIDE * 2 + 1)]
     groups = []
     for before, after in zip(frames, frames[1:]):
         rows = np.flatnonzero((before != after).any(axis=(1, 2)))
         assert len(rows), 'a frame updated no probe'
-        groups.append({int(row) // 8 % webgpuraygi.CACHE_STRIDE for row in rows})
+        groups.append({int(row) // 8 % raybounce.CACHE_STRIDE for row in rows})
     assert all(len(found) == 1 for found in groups), groups
-    assert len({next(iter(found)) for found in groups}) == webgpuraygi.CACHE_STRIDE, groups
+    assert len({next(iter(found)) for found in groups}) == raybounce.CACHE_STRIDE, groups
 
 
 def test_the_filter_block_says_the_stride_and_whether_to_accumulate():
-    from OpenGLContext.passes import webgpurayfilter  # noqa: PLC0415 after the skip
+    from OpenGLContext.passes.device import rayfilter  # noqa: PLC0415 after the skip
     identity = np.identity(4)
-    packed = webgpurayfilter.resolve_block(identity, identity, (64, 32), 0.25, stride=3, accumulate=False)
-    assert len(packed) == webgpurayfilter.RESOLVE_BYTES
+    packed = rayfilter.resolve_block(identity, identity, (64, 32), 0.25, stride=3, accumulate=False)
+    assert len(packed) == rayfilter.RESOLVE_BYTES
     history = np.frombuffer(packed[-16:], np.float32)
     assert list(history) == [1.0, 0.25, 3.0, 0.0]
-    assert list(np.frombuffer(webgpurayfilter.resolve_block(identity, None, (64, 32), 0.25)[-16:], np.float32)) == [0.0, 0.25, 1.0, 1.0]
+    assert list(np.frombuffer(rayfilter.resolve_block(identity, None, (64, 32), 0.25)[-16:], np.float32)) == [0.0, 0.25, 1.0, 1.0]
 
 
 def degenerate_panel():
@@ -770,7 +770,7 @@ def test_the_context_wants_frames_until_the_bounce_light_has_gathered():
             picture = drawn_image(context)
         later = linear(picture.astype(float)[walls]).mean()
     assert later / first < 1.1, (first, later)
-    assert wanted >= webgpuraygi.BOUNCE_FRAMES, wanted
+    assert wanted >= raybounce.BOUNCE_FRAMES, wanted
 
 
 def test_a_box_with_a_glowing_patch_on_its_floor_settles_to_its_radiosity():

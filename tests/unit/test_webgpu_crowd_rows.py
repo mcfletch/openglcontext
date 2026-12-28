@@ -8,9 +8,9 @@ the frame before asks no shape for anything.
 import numpy as np
 import pytest
 
-from OpenGLContext.passes.devicecrowds import DeviceCrowds
-from OpenGLContext.passes import webgpucrowd
-from OpenGLContext.passes.webgpupass import WebGPUPass
+from OpenGLContext.passes.device.crowddraws import DeviceCrowds
+from OpenGLContext.passes.device import crowdrows
+from OpenGLContext.passes.device.devicepass import DevicePass
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.testing.scaling import python_calls
 from OpenGLContext.testing.scenes import drawn_image, scene_context
@@ -40,7 +40,7 @@ class Figures:
     def __init__(self, context):
         self.context = context
         drawn_image(context)
-        self.pass_ = context._webgpuPass
+        self.pass_ = context._devicePass
 
     def plan(self):
         return self.pass_.prepare(self.context)
@@ -210,7 +210,7 @@ class TestTheRecordsOfAllTheGroupsAreMadeTogether:
             groups = self.groups(context)
             assert len(groups) == 2
             camera = self.camera(0.25)
-            together = webgpucrowd.blocks_of(groups, camera, [True, True])
+            together = crowdrows.blocks_of(groups, camera, [True, True])
             alone = [group.blocks(camera, True) for group in groups]
             assert together == alone and all(made for made in together)
 
@@ -219,12 +219,12 @@ class TestTheRecordsOfAllTheGroupsAreMadeTogether:
         with scene_context(children, size=SIZE, api='webgpu', ibl='off') as context:
             groups = self.groups(context)
             camera = self.camera()
-            first = webgpucrowd.blocks_of(groups, camera, [True, True])
-            again = webgpucrowd.blocks_of(groups, self.camera(), [False, False])
+            first = crowdrows.blocks_of(groups, camera, [True, True])
+            again = crowdrows.blocks_of(groups, self.camera(), [False, False])
             assert all(a is b for a, b in zip(first, again, strict=True))
-            moved = webgpucrowd.blocks_of(groups, self.camera(), [True, False])
+            moved = crowdrows.blocks_of(groups, self.camera(), [True, False])
             assert moved[0] == first[0] and moved[1] is first[1]
-            turned = webgpucrowd.blocks_of(groups, self.camera(1.0), [False, False])
+            turned = crowdrows.blocks_of(groups, self.camera(1.0), [False, False])
             assert turned == [group.blocks(self.camera(1.0), True) for group in groups] and turned[0] != first[0]
 
     def test_a_group_with_a_figure_wound_the_other_way_answers_none(self):
@@ -233,7 +233,7 @@ class TestTheRecordsOfAllTheGroupsAreMadeTogether:
             groups = self.groups(context)
             mirror = self.camera()
             mirror[0, 0] = -1.0
-            assert webgpucrowd.blocks_of(groups, mirror, [True, True]) == [None, None]
+            assert crowdrows.blocks_of(groups, mirror, [True, True]) == [None, None]
 
 
 class TestAPosedCrowd:
@@ -247,7 +247,7 @@ class TestAPosedCrowd:
         with scene_context(roots, size=SIZE, api='webgpu', ibl='off') as context:
             context.platform.setPosition((0, 2, 14))
             self.frames(context, crowd)
-            pass_ = context._webgpuPass
+            pass_ = context._devicePass
             assert crowd._skeleton is not None
             crowd.update(1 / 60.0, mode=context)
             kept = records_of(pass_.prepare(context))
@@ -255,7 +255,7 @@ class TestAPosedCrowd:
             pass_.crowds.rows.forget()
             fresh = records_of(pass_.prepare(context))
             assert kept == fresh
-            joints = {np.frombuffer(kept[0], np.float32).reshape(-1, webgpucrowd.OBJECT_BYTES // 4)[row, -1] for row in range(8)}
+            joints = {np.frombuffer(kept[0], np.float32).reshape(-1, crowdrows.OBJECT_BYTES // 4)[row, -1] for row in range(8)}
             assert len(joints) == 8 and 0.0 not in joints, 'each figure is posed from the range of its own'
 
     def test_the_picture_is_the_one_the_figures_asked_one_by_one_make(self):
@@ -267,7 +267,7 @@ class TestAPosedCrowd:
                 self.frames(context, crowd, 2)
                 for _ in range(2):
                     if not columns:
-                        context._webgpuPass.crowds.rows.forget()
+                        context._devicePass.crowds.rows.forget()
                     crowd.update(1 / 60.0, mode=context)
                     image = drawn_image(context).astype(int)
                 pictures.append(image)
@@ -278,7 +278,7 @@ class TestAPosedCrowd:
         with scene_context(roots, size=SIZE, api='webgpu', ibl='off') as context:
             context.platform.setPosition((0, 2, 14))
             self.frames(context, crowd)
-            pass_ = context._webgpuPass
+            pass_ = context._devicePass
             crowd.update(1 / 60.0, mode=context)
             kept = records_of(pass_.prepare(context))
             assert pass_.report().crowd_groups
@@ -300,7 +300,7 @@ class TestAPosedCrowd:
                 self.frames(context, crowd, 2)
                 for _ in range(3):
                     if not columns:
-                        context._webgpuPass.crowds.rows.forget()
+                        context._devicePass.crowds.rows.forget()
                     crowd.update(1 / 60.0, mode=context)
                     image = drawn_image(context).astype(int)
                 pictures.append(image)
@@ -312,7 +312,7 @@ class TestAPosedCrowd:
         with scene_context(roots, size=SIZE, api='webgpu', ibl='off') as context:
             context.platform.setPosition((0, 2, 14))
             self.frames(context, crowd)
-            pass_ = context._webgpuPass
+            pass_ = context._devicePass
             assert figures < pass_.frame_state.instance_minimum()
             crowd.update(1 / 60.0, mode=context)
             kept = records_of(pass_.prepare(context))
@@ -332,7 +332,7 @@ class TestAPosedCrowd:
                 for _ in range(2):
                     crowd.update(1 / 60.0, mode=context)
                     image = drawn_image(context).astype(int)
-                assert bool(context._webgpuPass.report().crowd_groups) == columns
+                assert bool(context._devicePass.report().crowd_groups) == columns
                 pictures.append(image)
             monkeypatch.undo()
         assert np.abs(pictures[0] - pictures[1]).max() == 0
@@ -345,7 +345,7 @@ class TestAPosedCrowd:
             self.frames(context, crowd)
             scenes.shadows_every_frame(context)
             crowd.update(1 / 60.0, mode=context)
-            planned = context._webgpuPass.prepare(context)
+            planned = context._devicePass.prepare(context)
             posed = [draw for layer in planned.map_draws() for draw in layer if draw.skin is not None]
         assert posed, 'the figures cast into a map'
         assert {draw.instanced for draw in posed} == {instanced}
@@ -356,14 +356,14 @@ class TestAPosedCrowd:
         with scene_context(children, size=SIZE, api='webgpu', ibl='off') as context:
             drawn_image(context)
             drawn_image(context)
-            assert not context._webgpuPass.report().crowd_groups
+            assert not context._devicePass.report().crowd_groups
 
     def test_the_shadow_boxes_of_figures_posed_on_the_processor_follow_their_poses(self):
         crowd, roots = a_crowd(6, False)
         with scene_context(roots, size=SIZE, api='webgpu', ibl='off') as context:
             context.platform.setPosition((0, 2, 14))
             self.frames(context, crowd, 4)
-            pass_ = context._webgpuPass
+            pass_ = context._devicePass
             for _ in range(3):
                 crowd.update(1 / 60.0, mode=context)
                 planned = pass_.prepare(context)
@@ -430,7 +430,7 @@ class TestSeveralViewsOfOneFrame:
 
     def tables(self):
         shapes = [(object(), object()) for _ in range(5)]
-        rows = webgpucrowd.CrowdRows()
+        rows = crowdrows.CrowdRows()
         forward, turned = _Group([shape for shape, _path in shapes]), _Group([shape for shape, _path in shapes])
         rows.record(shapes, [forward], 5, ('forward',))
         rows.record(shapes, [turned], 5, ('turned',))
@@ -456,7 +456,7 @@ class TestSeveralViewsOfOneFrame:
 
     def test_the_last_few_tables_are_kept(self):
         shapes = [(object(), object())]
-        rows = webgpucrowd.CrowdRows()
-        for index in range(webgpucrowd.CrowdRows.KEPT + 2):
+        rows = crowdrows.CrowdRows()
+        for index in range(crowdrows.CrowdRows.KEPT + 2):
             rows.record(shapes, [_Group([shapes[0][0]])], 1, (index,))
-        assert not rows.select(shapes, (0,)) and rows.select(shapes, (webgpucrowd.CrowdRows.KEPT + 1,))
+        assert not rows.select(shapes, (0,)) and rows.select(shapes, (crowdrows.CrowdRows.KEPT + 1,))

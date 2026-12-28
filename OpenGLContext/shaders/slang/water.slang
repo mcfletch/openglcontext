@@ -1,4 +1,4 @@
-// Water sheets drawn where the opaque picture is finished (passes/webgpuwater.py): the sheet's vertices are moved by the wave field
+// Water sheets drawn where the opaque picture is finished (passes/device/tracedwater.py): the sheet's vertices are moved by the wave field
 // of _lit_waves.slang, and each fragment that is in front of the opaque surfaces is shaded from three things.
 //
 //   * What lies under it: the lit picture of the frame, read where the view ray bends at the surface, less what the water between
@@ -28,7 +28,7 @@
 // ray met or HALF_MISSED, 0 in a texel of the half-size reflection that has no ray.
 [[vk::binding(6, 1)]] Texture2D<float4> traced_reflection;
 
-// What the frame asks of the sheet's pipelines, set when a pipeline is made (webgpuwater.pipeline_flags) so that the code of what it does not ask
+// What the frame asks of the sheet's pipelines, set when a pipeline is made (tracedwater.pipeline_flags) so that the code of what it does not ask
 // for is not in it: bit 0 the sheet reads the shadow mask, bit 1 its rays meet the opaque copies of the masked meshes
 // (OPENGLCONTEXT_RAY_ALPHA=coarse), bit 2 the pixels of a 2 x 2 quad share one reflection ray and bit 3 the reflection ray follows the swell's
 // normal, the ripple applied where its hit is read from the frame before and where it meets nothing (water.reflectionRipple "shaded"), bit 4
@@ -54,7 +54,7 @@ static const float INV_PI = 0.31830988618379;
 #include "_lit_waves.slang"
 #include "_rt_scene_hit.slang"
 
-// The view's tile lists (webgpulights.py), at the index after the hit bindings.
+// The view's tile lists (lighttiles.py), at the index after the hit bindings.
 [[vk::binding(13, 2)]] StructuredBuffer<uint> tile_lists;
 #include "_light_walk.slang"
 
@@ -615,7 +615,7 @@ float4 water_fragment(WaterVertex input, bool front : SV_IsFrontFace) : SV_Targe
     return sheet_colour(input, front);
 }
 
-// The sheet's colour and, in the G-buffer's surface attachment (passes/webgpugbuffer.py), surface class 0 over the pixels it covers: the
+// The sheet's colour and, in the G-buffer's surface attachment (passes/device/gbuffertargets.py), surface class 0 over the pixels it covers: the
 // G-buffer there holds the bed under the water, which the screen-space passes would otherwise trace for and correct the water's colour with.
 struct SheetTargets {
     float4 colour : SV_Target0;

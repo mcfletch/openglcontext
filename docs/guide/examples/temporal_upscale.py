@@ -19,7 +19,8 @@ from typing import Any, Optional
 
 import numpy as np
 
-from OpenGLContext.passes import temporalaa, webgpudebug
+from OpenGLContext.passes import temporalaa
+from OpenGLContext.passes.device import debugtargets
 from OpenGLContext.scenegraph.basenodes import (
     Appearance, Box, DirectionalLight, NavigationInfo, Shape, Sphere, Transform, Viewpoint,
 )
@@ -78,9 +79,9 @@ def draw(size: tuple[int, int] = (64, 64), software: bool = True, scale: float =
         else:
             raise AssertionError('the context still wanted %d frames after %d' % (wanted[-1], limit))
         assert image is not None
-        found = webgpudebug.names(context)
-        scene_target = webgpudebug.read(context, 'scene')
-        history = webgpudebug.read(context, 'temporal.history')
+        found = debugtargets.names(context)
+        scene_target = debugtargets.read(context, 'scene')
+        history = debugtargets.read(context, 'temporal.history')
         return Capture(
             output_size=(size[0], size[1]), scene_size=(scene_target.shape[1], scene_target.shape[0]),
             history_size=(history.shape[1], history.shape[0]), wanted=wanted, targets=found, image=image, history=history)

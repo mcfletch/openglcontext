@@ -12,7 +12,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from OpenGLContext.passes import webgpuibl as probes
+from OpenGLContext.passes.device import environmentprobe as probes
 from OpenGLContext.render.device import Texture
 from OpenGLContext.scenegraph.imagebasedlight import ImageBasedLight, face_directions
 
@@ -92,11 +92,11 @@ class TestMipChains:
         assert probes.float_mip_chain(texels)[1][0, 0, 0] == pytest.approx(4.0)
 
     def test_two_sides_that_are_not_even_are_averaged_by_the_same_weights(self):
-        from OpenGLContext.passes import webgpuscene
+        from OpenGLContext.passes.device import framescene
 
         texels = np.random.default_rng(3).random((5, 3, 3)).astype(np.float32)
-        expected = np.einsum('px,oxc->opc', webgpuscene.box_weights(3),
-                             np.einsum('oy,yxc->oxc', webgpuscene.box_weights(5), texels))
+        expected = np.einsum('px,oxc->opc', framescene.box_weights(3),
+                             np.einsum('oy,yxc->oxc', framescene.box_weights(5), texels))
         assert probes.float_mip_chain(texels)[1] == pytest.approx(expected, abs=1e-6)
 
     def test_values_above_what_a_byte_holds_are_kept(self):
@@ -342,9 +342,9 @@ class TestAdaptingToTheFrameRate:
 
     @staticmethod
     def mode_of(context):
-        from OpenGLContext.passes.renderpass import webgpu_pass
+        from OpenGLContext.passes.renderpass import device_pass
 
-        planned = webgpu_pass(context).prepare(context)
+        planned = device_pass(context).prepare(context)
         return int(np.frombuffer(planned.frame_block, np.float32)[16 + 4 * 4])
 
     @pytest.fixture
@@ -392,7 +392,7 @@ class TestAdaptingToTheFrameRate:
     def test_a_capture_is_not_adapted(self, hardware_auto, monkeypatch):
         context, rates = hardware_auto
         monkeypatch.setattr(type(context), 'renderingForCapture', property(lambda self: True))
-        context._webgpuPass._adapted_ibl.controller = None
+        context._devicePass._adapted_ibl.controller = None
         rates['fps'] = 5.0
         assert [self.mode_of(context) for _ in range(40)] == [2] * 40
 

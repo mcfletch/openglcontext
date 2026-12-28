@@ -6,7 +6,7 @@ import logging
 import numpy as np
 import pytest
 
-from OpenGLContext.passes import webgpulayers, webgpuweather
+from OpenGLContext.passes.device import layerplan, weatherblock
 from OpenGLContext.scenegraph import texgen, texturelayers
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.helpers import scenes
@@ -29,14 +29,14 @@ def words(block, start, count):
 
 class TestThePlan:
     def test_no_chain_is_a_block_of_the_size_the_shader_reads_with_no_layers(self):
-        plan = webgpulayers.plan_layers(None, ())
-        assert len(plan.block) == webgpulayers.LAYER_BYTES == 496
+        plan = layerplan.plan_layers(None, ())
+        assert len(plan.block) == layerplan.LAYER_BYTES == 496
         assert plan.kinds == ()
         assert words(plan.block, 0, 4).tolist() == [0, 0, 0, 0]
 
     def test_a_layer_is_packed_as_the_gl_pass_packs_it(self):
         found = layer(coordinate=texturelayers.COORD_SET, set=1, generator=5, mode=3, alpha_mode=9, source=2, function=1)
-        plan = webgpulayers.plan_layers(table(found), [True])
+        plan = layerplan.plan_layers(table(found), [True])
         info = words(plan.block, 16, 4)
         assert info[0] == 1 | (0 << 2) | (1 << 5) | (5 << 6)
         assert info[1] == 3 | (9 << 5)
@@ -46,19 +46,19 @@ class TestThePlan:
         assert plan.kinds == (1,)
 
     def test_each_layer_has_its_own_place_in_the_chain(self):
-        plan = webgpulayers.plan_layers(table(layer(), layer(), layer()), [True] * 3)
+        plan = layerplan.plan_layers(table(layer(), layer(), layer()), [True] * 3)
         assert [int(words(plan.block, 16 + 16 * index, 4)[3]) for index in range(3)] == [0, 1, 2]
 
     def test_a_layer_with_no_pixels_is_left_out_unless_its_source_names_a_colour(self):
-        plan = webgpulayers.plan_layers(table(layer(), layer(source=3), layer()), [False, False, True])
+        plan = layerplan.plan_layers(table(layer(), layer(source=3), layer()), [False, False, True])
         assert plan.kinds == (0, 1, 1)
 
     def test_only_the_first_cube_map_and_the_first_volume_are_read(self, caplog):
-        webgpulayers._reported.clear()
+        layerplan._reported.clear()
         chain = table(layer(texturelayers.KIND_CUBE, texturelayers.COORD_REFLECTION), layer(texturelayers.KIND_CUBE),
                       layer(texturelayers.KIND_3D, texturelayers.COORD_BOX), layer(texturelayers.KIND_3D))
-        with caplog.at_level(logging.WARNING, logger=webgpulayers.log.name):
-            plan = webgpulayers.plan_layers(chain, [True] * 4)
+        with caplog.at_level(logging.WARNING, logger=layerplan.log.name):
+            plan = layerplan.plan_layers(chain, [True] * 4)
         assert plan.kinds == (texturelayers.KIND_CUBE, 0, texturelayers.KIND_3D, 0)
         said = [record.getMessage() for record in caplog.records]
         assert any('cube map layer is left out' in message for message in said)
@@ -67,7 +67,7 @@ class TestThePlan:
     def test_the_transforms_and_generator_parameters_are_the_layers_own(self):
         moved = np.eye(4, dtype=np.float32)[:3].copy()
         moved[0, 3] = 0.25
-        plan = webgpulayers.plan_layers(table(layer(), layer(transform=moved, parameters=(1, 2, 3, 4, 5, 6, 7, 8))), [True] * 2)
+        plan = layerplan.plan_layers(table(layer(), layer(transform=moved, parameters=(1, 2, 3, 4, 5, 6, 7, 8))), [True] * 2)
         rows = np.frombuffer(plan.block, np.float32, 12 * 4, 16 + 64).reshape(12, 4)
         assert rows[3].tolist() == [1.0, 0.0, 0.0, 0.25]
         parameters = np.frombuffer(plan.block, np.float32, 8 * 4, 16 + 64 + 192).reshape(8, 4)
@@ -76,31 +76,31 @@ class TestThePlan:
 
     def test_the_factor_and_the_bounds_follow_the_parameters(self):
         chain = table(layer(texturelayers.KIND_3D, texturelayers.COORD_BOX), factor=(0.1, 0.2, 0.3, 0.4))
-        plan = webgpulayers.plan_layers(chain, [True], bounds=((-1.0, -2.0, -3.0), (2.0, 4.0, 6.0)))
+        plan = layerplan.plan_layers(chain, [True], bounds=((-1.0, -2.0, -3.0), (2.0, 4.0, 6.0)))
         tail = np.frombuffer(plan.block, np.float32, 12, 16 + 64 + 192 + 128).reshape(3, 4)
         assert tail[0].tolist() == pytest.approx([0.1, 0.2, 0.3, 0.4])
         assert tail[1].tolist() == [-1.0, -2.0, -3.0, 0.0]
         assert tail[2].tolist() == [2.0, 4.0, 6.0, 0.0]
 
     def test_bounds_are_read_only_where_a_layer_reads_across_the_geometry(self):
-        plan = webgpulayers.plan_layers(table(layer()), [True], bounds=((-1.0, -2.0, -3.0), (2.0, 4.0, 6.0)))
+        plan = layerplan.plan_layers(table(layer()), [True], bounds=((-1.0, -2.0, -3.0), (2.0, 4.0, 6.0)))
         tail = np.frombuffer(plan.block, np.float32, 12, 16 + 64 + 192 + 128).reshape(3, 4)
         assert tail[1].tolist() == [0.0, 0.0, 0.0, 0.0]
         assert tail[2].tolist() == [1.0, 1.0, 1.0, 0.0]
 
     def test_a_generator_for_the_first_coordinate_set_is_the_end_of_the_block(self):
-        plan = webgpulayers.plan_layers(None, (), generator=texgen.TexGen(8, (1, 2, 3, 4, 5, 6, 0, 0)))
-        assert words(plan.block, webgpulayers.LAYER_BYTES - 48, 1)[0] == 8
-        parameters = np.frombuffer(plan.block, np.float32, 8, webgpulayers.LAYER_BYTES - 32)
+        plan = layerplan.plan_layers(None, (), generator=texgen.TexGen(8, (1, 2, 3, 4, 5, 6, 0, 0)))
+        assert words(plan.block, layerplan.LAYER_BYTES - 48, 1)[0] == 8
+        parameters = np.frombuffer(plan.block, np.float32, 8, layerplan.LAYER_BYTES - 32)
         assert parameters.tolist() == [1, 2, 3, 4, 5, 6, 0, 0]
 
     def test_bounds_are_the_box_of_the_positions(self):
-        low, size = webgpulayers.bounds_of([(0, 0, 0), (2, 4, 6), (1, 1, 1)])
+        low, size = layerplan.bounds_of([(0, 0, 0), (2, 4, 6), (1, 1, 1)])
         assert low == (0.0, 0.0, 0.0) and size == (2.0, 4.0, 6.0)
 
     @pytest.mark.parametrize('positions', [[], [(0, float('nan'), 0)]])
     def test_bounds_of_nothing_or_of_a_point_that_is_not_a_number_are_the_unit_cube(self, positions):
-        assert webgpulayers.bounds_of(positions) == ((0.0, 0.0, 0.0), (1.0, 1.0, 1.0))
+        assert layerplan.bounds_of(positions) == ((0.0, 0.0, 0.0), (1.0, 1.0, 1.0))
 
 
 class TestTheProjectors:
@@ -117,11 +117,11 @@ class TestTheProjectors:
         intensity = 0.75
 
     def test_the_block_is_the_size_the_frame_reads_and_empty_without_projectors(self):
-        assert len(webgpulayers.NO_PROJECTORS) == webgpulayers.PROJECTOR_BYTES == 464
-        assert webgpulayers.pack_projectors([]) == webgpulayers.NO_PROJECTORS
+        assert len(layerplan.NO_PROJECTORS) == layerplan.PROJECTOR_BYTES == 464
+        assert layerplan.pack_projectors([]) == layerplan.NO_PROJECTORS
 
     def test_a_projector_is_its_matrix_colour_place_and_aim(self):
-        block = webgpulayers.pack_projectors([(self.Node(), self.projection())])
+        block = layerplan.pack_projectors([(self.Node(), self.projection())])
         matrices = np.frombuffer(block, np.float32, 64)
         assert matrices[:16].tolist() == list(range(16))
         colours, places, aims = (np.frombuffer(block, np.float32, 16, 256 + 64 * index).reshape(4, 4) for index in range(3))
@@ -131,24 +131,24 @@ class TestTheProjectors:
         assert words(block, 448, 1)[0] == 1
 
     def test_the_bounds_are_a_bit_for_each_of_near_and_far_and_a_parallel_projector_has_no_perspective_bit(self):
-        block = webgpulayers.pack_projectors([(self.Node(), self.projection(bounded=(True, True), perspective=False))])
+        block = layerplan.pack_projectors([(self.Node(), self.projection(bounded=(True, True), perspective=False))])
         places = np.frombuffer(block, np.float32, 16, 256 + 64).reshape(4, 4)
         aims = np.frombuffer(block, np.float32, 16, 256 + 128).reshape(4, 4)
         assert places[0, 3] == 0.0 and aims[0, 3] == 3.0
 
     def test_no_more_than_the_most_projectors_cast(self):
-        found = [(self.Node(), self.projection())] * (webgpulayers.MAX_PROJECTORS + 2)
-        assert words(webgpulayers.pack_projectors(found), 448, 1)[0] == webgpulayers.MAX_PROJECTORS
+        found = [(self.Node(), self.projection())] * (layerplan.MAX_PROJECTORS + 2)
+        assert words(layerplan.pack_projectors(found), 448, 1)[0] == layerplan.MAX_PROJECTORS
 
 
 @contextlib.contextmanager
 def prepared(children, **definition):
     """A drawn context, its WebGPU pass and the pass's plan of one more frame."""
-    from OpenGLContext.passes.renderpass import webgpu_pass
+    from OpenGLContext.passes.renderpass import device_pass
 
     with scene_context(children, size=(48, 48), api='webgpu', ibl='off', **definition) as context:
         drawn_image(context)
-        pass_ = webgpu_pass(context)
+        pass_ = device_pass(context)
         yield context, pass_, pass_.prepare(context)
 
 
@@ -157,21 +157,21 @@ def mesh_draw(planned):
 
 
 def projectors_of(scene):
-    from OpenGLContext.passes import webgpuscene
+    from OpenGLContext.passes.device import framescene
 
-    return [node for node, _path in webgpuscene.walk(scene.renderedChildren()).projectors]
+    return [node for node, _path in framescene.walk(scene.renderedChildren()).projectors]
 
 
 #: What follows the projectors in a ``Frame`` block: the view's area, its target and fill, the weather and the three rows of the environment's turn.
-AFTER_PROJECTORS = 3 * 16 + webgpuweather.WEATHER_BYTES + 3 * 16
+AFTER_PROJECTORS = 3 * 16 + weatherblock.WEATHER_BYTES + 3 * 16
 
 
 @pytest.mark.needs_api('webgpu')
 class TestInAFrame:
     def test_a_projector_is_walked_when_it_is_on_and_is_not_a_light(self):
-        from OpenGLContext.passes import webgpuscene
+        from OpenGLContext.passes.device import framescene
 
-        walked = webgpuscene.walk(scenes.a_projector_on_the_ground().renderedChildren())
+        walked = framescene.walk(scenes.a_projector_on_the_ground().renderedChildren())
         assert len(walked.projectors) == 1
         assert all(not hasattr(node, 'fieldOfView') for node, _path in walked.lights)
 
@@ -179,17 +179,17 @@ class TestInAFrame:
         assert not projectors_of(scenes.a_projector_that_is_off())
 
     def test_the_frame_block_holds_the_projectors_that_cast(self):
-        from OpenGLContext.passes import webgpuscene
+        from OpenGLContext.passes.device import framescene
 
         with prepared(scenes.two_projectors()) as (_context, _pass, planned):
-            assert words(planned.frame_block, webgpuscene.PROJECTORS_OFFSET + webgpulayers.PROJECTOR_BYTES - 16, 1)[0] == 2
+            assert words(planned.frame_block, framescene.PROJECTORS_OFFSET + layerplan.PROJECTOR_BYTES - 16, 1)[0] == 2
 
     @pytest.mark.parametrize('scene', ['a_projector_that_is_off', 'a_projector_without_a_picture'])
     def test_a_frame_with_no_projector_that_casts_has_none_in_its_block(self, scene):
-        from OpenGLContext.passes import webgpuscene
+        from OpenGLContext.passes.device import framescene
 
         with prepared(getattr(scenes, scene)()) as (_context, _pass, planned):
-            assert planned.frame_block[webgpuscene.PROJECTORS_OFFSET:][:webgpulayers.PROJECTOR_BYTES] == webgpulayers.NO_PROJECTORS
+            assert planned.frame_block[framescene.PROJECTORS_OFFSET:][:layerplan.PROJECTOR_BYTES] == layerplan.NO_PROJECTORS
 
     def test_a_projector_sends_its_pictures_proportions(self):
         wide = scenes.pixels([[0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00]] * 2)
@@ -209,12 +209,12 @@ class TestInAFrame:
             assert pass_._projector_pictures[0] is not held
 
     def test_a_still_frame_decodes_no_projector_picture(self, monkeypatch):
-        from OpenGLContext.passes import webgpuscene
+        from OpenGLContext.passes.device import framescene
 
         with prepared(scenes.two_projectors()) as (context, _pass, _planned):
             decoded = []
-            real = webgpuscene.texture_texels
-            monkeypatch.setattr(webgpuscene, 'texture_texels', lambda node: decoded.append(node) or real(node))
+            real = framescene.texture_texels
+            monkeypatch.setattr(framescene, 'texture_texels', lambda node: decoded.append(node) or real(node))
             drawn_image(context)
             assert not decoded
 
@@ -248,12 +248,12 @@ class TestInAFrame:
             assert mesh_draw(planned).resources.layers.volume.depth == 2
 
     def test_a_changed_texture_of_a_layer_is_drawn_again(self):
-        from OpenGLContext.passes import webgpuscene
+        from OpenGLContext.passes.device import framescene
 
         scene = scenes.modulated_layers()
         with scene_context(scene, size=(48, 48), api='webgpu', ibl='off') as context:
             before = drawn_image(context)
-            shape = webgpuscene.walk(scene.renderedChildren()).shapes[0][0]
+            shape = framescene.walk(scene.renderedChildren()).shapes[0][0]
             shape.appearance.texture.texture[0].image = [1, 1, 3, 0x0000FF]
             after = drawn_image(context)
         assert np.abs(before.astype(int) - after.astype(int)).max() > 40
@@ -272,7 +272,7 @@ class TestInAFrame:
 
     def test_a_generator_for_the_first_coordinate_set_is_in_the_mapping_block(self):
         with prepared(scenes.a_generator_for_the_first_set()) as (_context, _pass, planned):
-            assert words(mesh_draw(planned).mapping, 336 + webgpulayers.LAYER_BYTES - 48, 1)[0] == texgen.MODES['SPHERE']
+            assert words(mesh_draw(planned).mapping, 336 + layerplan.LAYER_BYTES - 48, 1)[0] == texgen.MODES['SPHERE']
 
     def test_shapes_with_stage_chains_are_drawn_apart_whatever_their_textures(self):
         from OpenGLContext.loaders.loader import Loader

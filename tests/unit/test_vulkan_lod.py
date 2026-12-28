@@ -44,7 +44,7 @@ def test_a_level_the_camera_reaches_is_drawn_in_the_first_frame_that_chooses_it(
 
 def test_a_glowing_level_that_is_not_drawn_lights_nothing():
     """Every level is made once, so the neon of the second is held by the store while the first is the one drawn."""
-    from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: PLC0415 only this test reads the lights
+    from OpenGLContext.passes.renderpass import device_pass  # noqa: PLC0415 only this test reads the lights
     from tests.unit import webgpu_light_scenes as lights  # noqa: PLC0415 as above
 
     reason = vulkan_unavailable(prefer='software')
@@ -57,14 +57,14 @@ def test_a_glowing_level_that_is_not_drawn_lights_nothing():
     children[3] = chain
     with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', lights={'emissive': True}) as context:
         settled_image(context)
-        assert chain.whichLevel == 0 and webgpu_pass(context).prepare(context).view_lights.count == 0
+        assert chain.whichLevel == 0 and device_pass(context).prepare(context).view_lights.count == 0
         chain.range = [0.001]
         settled_image(context)
-        assert chain.whichLevel == 1 and webgpu_pass(context).prepare(context).view_lights.count > 0
+        assert chain.whichLevel == 1 and device_pass(context).prepare(context).view_lights.count > 0
 
 
 def test_a_frame_that_changes_one_level_asks_the_store_about_that_node_and_not_the_whole_scene(monkeypatch):
-    from OpenGLContext.passes import webgpustore  # noqa: PLC0415 only this test reads the store
+    from OpenGLContext.passes.device import staticstore  # noqa: PLC0415 only this test reads the store
 
     reason = vulkan_unavailable(prefer='software')
     if reason:
@@ -72,8 +72,8 @@ def test_a_frame_that_changes_one_level_asks_the_store_about_that_node_and_not_t
     crowd = still_shapes()
     node = basenodes.LOD(level=pooled_levels(), range=[10.0, 20.0])
     asked = []
-    find = webgpustore.StaticStore.find
-    monkeypatch.setattr(webgpustore.StaticStore, 'find', lambda self, shape, at=None: asked.append(shape) or find(self, shape, at))
+    find = staticstore.StaticStore.find
+    monkeypatch.setattr(staticstore.StaticStore, 'find', lambda self, shape, at=None: asked.append(shape) or find(self, shape, at))
     with scene_context([scenes.seen_from(5.0), scenes.sun(), *crowd, node], size=SIZE, api='vulkan', software=True, ibl='off', tessellationLOD=False) as context:
         assert is_red(centre(settled_image(context)))
         asked.clear()

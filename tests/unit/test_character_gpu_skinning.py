@@ -249,26 +249,26 @@ class TestTheBoundsOfAPosedMesh:
         assert np.allclose(corners.min(axis=0), low) and np.allclose(corners.max(axis=0), high)
 
     def test_the_extents_of_a_crowd_are_each_figures_own(self):
-        from OpenGLContext.passes import webgpuskin
+        from OpenGLContext.passes.device import jointpalette
 
         figures = [self.figure() for _ in range(5)]
         for index, mesh in enumerate(figures):
             mesh.set_skin_matrices(self.pose(0.1 + 0.3 * index))
-        found = webgpuskin.posed_corners_of(figures)
+        found = jointpalette.posed_corners_of(figures)
         for mesh, corners in zip(figures, found, strict=True):
             low, high = mesh.posed_extent()
             assert np.allclose(corners.min(axis=0), low) and np.allclose(corners.max(axis=0), high)
             assert corners.shape == (8, 3)
 
     def test_a_crowd_with_a_figure_the_joints_do_not_bound_is_bounded_figure_by_figure(self):
-        from OpenGLContext.passes import webgpuskin
+        from OpenGLContext.passes.device import jointpalette
 
         figures = [self.figure(), self.figure(morphed=True)]
         for mesh in figures:
             mesh.set_skin_matrices(self.pose(0.5))
-        found = webgpuskin.posed_corners_of(figures)
+        found = jointpalette.posed_corners_of(figures)
         for mesh, corners in zip(figures, found, strict=True):
-            assert np.allclose(corners, webgpuskin.posed_corners(mesh))
+            assert np.allclose(corners, jointpalette.posed_corners(mesh))
 
     def test_a_morphed_figure_has_no_extent_from_its_joints(self):
         mesh = self.figure(morphed=True)

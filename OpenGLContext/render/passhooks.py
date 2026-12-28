@@ -20,7 +20,7 @@ from typing import Any, Optional
 Box = tuple[tuple[float, ...], tuple[float, ...]]
 
 #: What submits the compute passes recorded so far on a device, for a device that has a batch of them open
-#: (``character.webgpuskeleton.dispatch_batch``): a skin palette that is made again waits for them, which write the buffer it replaces.
+#: (``character.deviceskeleton.dispatch_batch``): a skin palette that is made again waits for them, which write the buffer it replaces.
 OPEN_BATCHES: dict[Any, Callable[[], None]] = {}
 
 _skin_palette: Optional[Callable[[Any], Any]] = None
@@ -39,7 +39,7 @@ def register_skin_palette(find: Callable[[Any], Any]) -> None:
 
 
 def skin_palette(context: Any) -> Any:
-    """The joint palette (:class:`~OpenGLContext.passes.webgpuskin.SkinPalette`) of the device that draws ``context``.
+    """The joint palette (:class:`~OpenGLContext.passes.device.jointpalette.SkinPalette`) of the device that draws ``context``.
 
     Raises :class:`RuntimeError` where no pass has registered one.
     """

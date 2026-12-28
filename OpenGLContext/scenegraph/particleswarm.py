@@ -242,7 +242,7 @@ class Swarms:
     def __init__(self, minimum: int = SWARM_MINIMUM, additive_minimum: Optional[int] = None, changes: Any = None,
                  release: Optional[Callable[[Swarm], None]] = None) -> None:
         self.minimum = int(minimum)
-        #: What the swarms are given to count the signals of their members with (``passes.webgpuwatch.Changes``), None where a pass has none.
+        #: What the swarms are given to count the signals of their members with (``passes.device.changewatch.Changes``), None where a pass has none.
         self._changes = changes
         #: How many emitters of an additive look are drawn before they are a swarm: ``minimum`` where it is not given.
         self.additive_minimum = self.minimum if additive_minimum is None else min(int(additive_minimum), self.minimum)

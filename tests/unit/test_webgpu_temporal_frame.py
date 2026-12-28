@@ -10,7 +10,7 @@ from OpenGLContext.events.mouseevents import MouseButtonEvent
 from OpenGLContext.loaders.loader import Loader
 from OpenGLContext.scenegraph import basenodes
 from tests.helpers import scenes
-from OpenGLContext.passes.webgputemporal import WebGPUResolve
+from OpenGLContext.passes.device.temporalresolve import HistoryResolve
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.helpers.taau_quality import CONVERGED, SCALED, SIZE, bilinear, checkered_floor, error, far_from_edges, psnr, slanted_edge, to_display, to_linear
@@ -190,7 +190,7 @@ class TestWhenTheOptionStops:
         with scene_context(scene, size=(96, 96), api='webgpu', ibl='off', quality={'temporalAA': 'taau', 'renderScale': 0.5}) as context:
             for _ in range(3):
                 drawn_image(context)
-            held = context._webgpuPass.screen.temporal
+            held = context._devicePass.screen.temporal
             assert held._scene is not None and held._resolve.size == (96, 96)
             context.contextDefinition.quality.temporalAA = 'off'
             image = drawn_image(context).astype('d').mean(axis=2)
@@ -202,7 +202,7 @@ class TestWhenTheOptionStops:
         scene = Loader.loads(SPHERE, 'sphere.x3d')
         with scene_context(scene, size=(96, 96), api='webgpu', ibl='off', quality={'temporalAA': 'taa'}) as context:
             drawn_image(context)
-            run = check_failing_layer(lambda: drawn_image(context), WebGPUResolve, 'resolve', context=context)
+            run = check_failing_layer(lambda: drawn_image(context), HistoryResolve, 'resolve', context=context)
             image = drawn_image(context).astype('d').mean(axis=2)
             assert run.drawn == 10
             assert context.framesToConverge() == 0

@@ -149,7 +149,7 @@ def test_a_module_that_does_not_ask_is_left_as_it_is_compiled(modules):
 
 @pytest.mark.parametrize('module', ['terrain', 'vegetation'])
 def test_the_layers_the_gbuffer_redraws_are_invariant(module):
-    """passes/webgpugbuffer.py draws them again testing depth for equality."""
+    """passes/device/gbuffertargets.py draws them again testing depth for equality."""
     if not slang.compiler_found():
         pytest.skip('no slangc')
     assert '@invariant @builtin(position)' in slang.load(module, 'wgsl').code

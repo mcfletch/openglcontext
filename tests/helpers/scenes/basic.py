@@ -12,7 +12,7 @@ def shadows_every_frame(context):
     A test that reads the draws of a map from a frame drawn before it has to ask this first: the second frame of a still scene
     keeps its maps and plans no draw.
     """
-    context._webgpuPass.shadows.memory.reuse = False
+    context._devicePass.shadows.memory.reuse = False
 
 
 def lit(geometry, colour=(0.8, 0.2, 0.1), **material):

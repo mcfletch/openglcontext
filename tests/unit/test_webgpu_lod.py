@@ -2,7 +2,7 @@
 import numpy as np
 import pytest
 
-from OpenGLContext.passes import webgpuscene
+from OpenGLContext.passes.device import framescene
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.testing.scenes import drawn_image, scene_context, settled_image
 from tests.unit import webgpu_lod_scenes as scenes
@@ -12,7 +12,7 @@ from tests.helpers.webgpu_lod import SIZE, centre, is_green, is_red
 def test_the_walk_finds_the_paths_of_the_lod_nodes():
     near = basenodes.LOD(level=scenes.levels(), range=[10.0])
     coverage = basenodes.ScreenCoverageLOD(level=scenes.levels(), screenCoverage=[0.3], radius=1.0)
-    found = webgpuscene.walk([basenodes.Group(children=[near]), coverage])
+    found = framescene.walk([basenodes.Group(children=[near]), coverage])
     assert [path[-1] for path in found.levelled] == [near, coverage]
 
 
@@ -100,13 +100,13 @@ class TestWhatEditingDoes:
         with scene_context([scenes.seen_from(5.0), scenes.sun(), node], size=SIZE, api='webgpu', ibl='off') as context:
             settled_image(context)
             walks = []
-            real = webgpuscene._walk_part
-            webgpuscene._walk_part = lambda *arguments, **named: walks.append(1) or real(*arguments, **named)
+            real = framescene._walk_part
+            framescene._walk_part = lambda *arguments, **named: walks.append(1) or real(*arguments, **named)
             try:
                 context.getViewPlatform().position = (0, 0.5, 14.0)
                 drawn_image(context)
             finally:
-                webgpuscene._walk_part = real
+                framescene._walk_part = real
         assert walks == [1]
 
     def test_a_frame_that_changes_no_level_does_not_walk_the_scene(self):
@@ -114,15 +114,15 @@ class TestWhatEditingDoes:
         with scene_context([scenes.seen_from(5.0), scenes.sun(), node], size=SIZE, api='webgpu', ibl='off') as context:
             settled_image(context)
             walks = []
-            real = webgpuscene._walk_part
+            real = framescene._walk_part
 
             def counting(*arguments, **named):
                 walks.append(1)
                 return real(*arguments, **named)
 
-            webgpuscene._walk_part = counting
+            framescene._walk_part = counting
             try:
                 drawn_image(context)
             finally:
-                webgpuscene._walk_part = real
+                framescene._walk_part = real
         assert walks == []

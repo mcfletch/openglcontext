@@ -4,7 +4,7 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
-from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
+from OpenGLContext.passes.renderpass import device_pass  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
 from tests.unit import webgpu_mirror_scenes as scenes  # noqa: E402 after the skip
 
@@ -19,7 +19,7 @@ def screen(x):
 
 
 def mirror_views(context):
-    return len(webgpu_pass(context).prepare(context).generated_plans)
+    return len(device_pass(context).prepare(context).generated_plans)
 
 
 def test_a_mirror_behind_a_wall_is_drawn_no_view_until_it_is_seen_again():
@@ -50,7 +50,7 @@ def test_a_mirror_in_view_keeps_its_view():
 @pytest.mark.parametrize('rays', ['1', '0'])
 def test_a_mirror_view_traces_shadows_unless_the_setting_says_not(monkeypatch, rays):
     from OpenGLContext import renderoptions
-    from OpenGLContext.passes.devicepipelines import DevicePipelines
+    from OpenGLContext.passes.device.drawpipelines import DevicePipelines
 
     monkeypatch.setenv('OPENGLCONTEXT_MIRROR_RAYS', rays)
     renderoptions.reset_env_cache()
@@ -69,4 +69,4 @@ def test_a_mirror_view_traces_shadows_unless_the_setting_says_not(monkeypatch, r
         if not context.windowsystem.device.ray_queries:
             pytest.skip('no ray queries')
         assert seen and set(seen) == {rays == '1'}
-        assert webgpu_pass(context).report().traced
+        assert device_pass(context).report().traced

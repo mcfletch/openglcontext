@@ -1,4 +1,4 @@
-// Reflections applied to a lit frame: ssr_apply.frag in Slang (passes/webgpureflections.py). Where the filtered rays cover a pixel, the
+// Reflections applied to a lit frame: ssr_apply.frag in Slang (passes/device/screenreflections.py). Where the filtered rays cover a pixel, the
 // part of its image-based specular light they cover is replaced by what they found, which the specular lobe weights as it weights the
 // environment. What is left of the image-based specular light is written for ambient occlusion to scale: a reflection of the scene
 // is not occluded.

@@ -1,4 +1,4 @@
-// The lights that can reach each cell of a grid about a view's lights (passes/webgpulightgrid.py), a bit a light, for the surfaces a ray
+// The lights that can reach each cell of a grid about a view's lights (passes/device/raylightgrid.py), a bit a light, for the surfaces a ray
 // meets (_rt_scene_hit.slang): a hit weighs the lights of its cell in place of every light of the view.  A light is listed in each cell its
 // sphere of reach touches, which is every light that gives a point of the cell anything, and a light with no end is listed in all of them.
 // The cells at the sides of the grid go on without end, so a point outside it reads the nearest cell and finds the lights that reach it.

@@ -12,7 +12,7 @@ import pytest
 pytest.importorskip('OpenGL.vk')
 
 from OpenGLContext.passes import shadowmath, temporalaa  # noqa: E402 after the skip
-from OpenGLContext.passes.webgputemporal import HDR_FORMAT, WebGPUResolve  # noqa: E402 after the skip
+from OpenGLContext.passes.device.temporalresolve import HDR_FORMAT, HistoryResolve  # noqa: E402 after the skip
 from OpenGLContext.render.device import TextureFormat, TextureUsage  # noqa: E402 after the skip
 
 _USAGE = TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC | TextureUsage.COPY_DST
@@ -48,7 +48,7 @@ class Scene:
 def resolved(device, compute, output, mode, scale, frames=6):
     """The history after each of ``frames`` frames, resolved with the compute shader or the draw."""
     plan = temporalaa.TemporalPlan(mode=mode, scale=scale)
-    resolve = WebGPUResolve(device, compute=compute)
+    resolve = HistoryResolve(device, compute=compute)
     projection = shadowmath.perspective_matrix(1.0, output[0] / output[1], 0.1, 50.0).astype('d')
     scene = None
     found = []
@@ -82,7 +82,7 @@ def test_a_vulkan_device_resolves_with_the_compute_shader_unless_asked_not_to(de
     plan = temporalaa.TemporalPlan(mode='taau', scale=0.5)
     planned = plan.begin_frame(size=(32, 32), fov=1.0, layout='one', scene=1)
     scene = Scene(device, planned.internal_size, 1)
-    resolve = WebGPUResolve(device)
+    resolve = HistoryResolve(device)
     frame = device.begin_frame()
     resolve.begin(frame)
     shown = resolve.resolve(scene.colour, scene.depth, planned, np.identity(4), plan.accumulation)
@@ -96,7 +96,7 @@ def test_a_scene_larger_than_the_picture_is_resolved_by_the_draw(device):
     planned = plan.begin_frame(size=(32, 32), fov=1.0, layout='one', scene=1)
     larger = dataclasses.replace(planned, internal_size=(64, 64))
     scene = Scene(device, (64, 64), 1)
-    resolve = WebGPUResolve(device)
+    resolve = HistoryResolve(device)
     frame = device.begin_frame()
     resolve.begin(frame)
     shown = resolve.resolve(scene.colour, scene.depth, larger, np.identity(4), plan.accumulation)
@@ -112,7 +112,7 @@ def glowing(device, output, glow_size, compute=True, threshold=1.0, usage=_USAGE
     scene = Scene(device, planned.internal_size, 1)
     scene.colour.write(scene.colours[0])
     glow = device.create_texture(*glow_size, HDR_FORMAT, usage)
-    resolve = WebGPUResolve(device, compute=compute)
+    resolve = HistoryResolve(device, compute=compute)
     resolve.glow = (glow, threshold)
     frame = device.begin_frame()
     resolve.begin(frame)

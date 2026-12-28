@@ -11,7 +11,7 @@ pytest.importorskip('OpenGL.vk')
 
 from OpenGLContext import renderoptions  # noqa: E402 after the skip
 from OpenGLContext.context import Context  # noqa: E402 after the skip
-from OpenGLContext.passes.webgpupass import WebGPUPass  # noqa: E402 after the skip
+from OpenGLContext.passes.device.devicepass import DevicePass  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.basenodes import (  # noqa: E402 after the skip
     Appearance, Background, Box, DirectionalLight, Material, NavigationInfo, Shape, Transform, Viewpoint,
     sceneGraph,
@@ -63,7 +63,7 @@ def test_a_scenegraph_is_drawn_by_the_device_pass(context):
     red, green, blue = picture[SIZE // 2, SIZE // 2]
     assert red > 120 and green < 80 and blue < 80
     assert tuple(picture[2, 2]) == (0, 0, 255)
-    assert type(context.backend.drawing_pass(context)) is WebGPUPass
+    assert type(context.backend.drawing_pass(context)) is DevicePass
 
 
 def test_a_context_that_has_drawn_nothing_has_no_pass_until_one_is_asked_for(context):

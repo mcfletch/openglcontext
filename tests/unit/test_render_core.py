@@ -2,7 +2,7 @@
 import numpy as np
 import pytest
 
-from OpenGLContext.passes import webgpustore
+from OpenGLContext.passes.device import staticstore
 from tests.unit.requirednative import native_core
 from OpenGLContext import nativecore
 
@@ -47,10 +47,10 @@ def turn(angle, x):
 
 def held(count=40):
     rng = np.random.default_rng(7)
-    store = webgpustore.StaticStore()
+    store = staticstore.StaticStore()
     entries = []
     for number in range(count):
-        tail = rng.random(webgpustore.TAIL_FLOATS).astype(np.float32)
+        tail = rng.random(staticstore.TAIL_FLOATS).astype(np.float32)
         world = turn(rng.random() * 6.0, number * 0.3)
         if number % 7 == 0:
             world[0, 0] *= -1.0
@@ -162,7 +162,7 @@ def test_the_native_loop_culls_the_shapes_the_numpy_loop_does():
 
 
 def test_the_planes_of_a_view_hold_what_it_shows():
-    from OpenGLContext.passes.webgpustore import frustum_planes
+    from OpenGLContext.passes.device.staticstore import frustum_planes
 
     projection = np.array([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, -1.02, -1], [0, 0, -0.2, 0]], np.float64)
     planes = frustum_planes(np.eye(4), projection, pad=0.0)
@@ -173,7 +173,7 @@ def test_the_planes_of_a_view_hold_what_it_shows():
 
 @pytest.mark.parametrize('native', [False, True])
 def test_a_runs_records_are_nearest_first(native):
-    from OpenGLContext.passes.webgpustore import TAIL_FLOATS
+    from OpenGLContext.passes.device.staticstore import TAIL_FLOATS
 
     store, entries = held(40)
     slots = np.array([entry.slot for _shape, entry in entries], np.int64)

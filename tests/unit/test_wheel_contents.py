@@ -44,8 +44,8 @@ NOT_PACKAGES = frozenset(['OpenGLContext/tests', 'OpenGLContext/demos/packaging'
 #: The packages the render API and its backends are made of.
 RENDER_PACKAGES = (
     'OpenGLContext.render',
-    'OpenGLContext.renderapi',
-    'OpenGLContext.renderapi.webgpu',
+    'OpenGLContext.passes.device',
+    'OpenGLContext.backends.webgpu',
     'OpenGLContext.backends',
     'OpenGLContext.backends.common',
     'OpenGLContext.backends.gl',

@@ -1,4 +1,4 @@
-"""The selection of the lights that shade each 2 by 2 pixels (``passes/webgpulightselect.py``, ``shaders/slang/light_select.slang``).
+"""The selection of the lights that shade each 2 by 2 pixels (``passes/device/lightselection.py``, ``shaders/slang/light_select.slang``).
 
 The arithmetic of the records and of the frame block's light word needs no device; the pictures are drawn on the software Vulkan device with
 traced shadows, which is where the pass runs: a view with a prepass whose tiles list more lights than ``lights.sampleFrom``.
@@ -12,43 +12,43 @@ import pytest
 
 from OpenGLContext import renderoptions
 from OpenGLContext.contextdefinition import ContextDefinition
-from OpenGLContext.passes import webgpulightbin, webgpulightselect, webgpulights, webgpurayshadows, webgpuscene
+from OpenGLContext.passes.device import lightbinning, lightselection, lighttiles, rayshadows, framescene
 
-SLANG = Path(webgpulightselect.__file__).parents[1] / 'shaders' / 'slang'
+SLANG = Path(lightselection.__file__).parents[1] / 'shaders' / 'slang'
 
 
 class TestRecordArithmetic:
     def test_a_view_has_a_block_for_each_two_by_two_pixels(self):
-        assert webgpulightselect.blocks_of((1920, 1080)) == (960, 540)
+        assert lightselection.blocks_of((1920, 1080)) == (960, 540)
 
     def test_a_view_of_odd_size_has_a_block_for_the_odd_pixel(self):
-        assert webgpulightselect.blocks_of((5, 3)) == (3, 2)
+        assert lightselection.blocks_of((5, 3)) == (3, 2)
 
     def test_a_view_of_one_pixel_has_one_block(self):
-        assert webgpulightselect.blocks_of((1, 1)) == (1, 1)
+        assert lightselection.blocks_of((1, 1)) == (1, 1)
 
     def test_a_records_first_word_follows_the_rows_before_it(self):
-        assert webgpulightselect.record_offset(3, 2, 10) == 23 * webgpulightselect.RECORD_WORDS
+        assert lightselection.record_offset(3, 2, 10) == 23 * lightselection.RECORD_WORDS
 
     def test_the_constants_are_the_shaders(self):
         select = (SLANG / '_light_select.slang').read_text()
         records = (SLANG / '_select_records.slang').read_text()
-        assert int(re.search(r'#define SELECT_TOP (\d+)', select).group(1)) == webgpulightselect.SELECT_TOP
-        assert int(re.search(r'#define SELECT_PICKS (\d+)', select).group(1)) == webgpulightselect.SELECT_PICKS
-        assert int(re.search(r'RECORD_WORDS = (\d+)u', records).group(1)) == webgpulightselect.RECORD_WORDS
+        assert int(re.search(r'#define SELECT_TOP (\d+)', select).group(1)) == lightselection.SELECT_TOP
+        assert int(re.search(r'#define SELECT_PICKS (\d+)', select).group(1)) == lightselection.SELECT_PICKS
+        assert int(re.search(r'RECORD_WORDS = (\d+)u', records).group(1)) == lightselection.RECORD_WORDS
 
     def test_a_record_holds_every_word_the_pass_writes(self):
         """The last word of the sampled shadow pass's share is inside the record."""
-        top, picks = webgpulightselect.SELECT_TOP, webgpulightselect.SELECT_PICKS
+        top, picks = lightselection.SELECT_TOP, lightselection.SELECT_PICKS
         sampled_at = top + 2 * picks + 4 * 4
-        assert sampled_at + 11 <= webgpulightselect.RECORD_WORDS
+        assert sampled_at + 11 <= lightselection.RECORD_WORDS
 
 
 class TestRayBlock:
     @pytest.mark.parametrize('shared, word', [(False, 0.0), (True, 1.0)])
     def test_the_rays_block_says_whether_pixels_fall_back_on_the_blocks_about_theirs(self, shared, word):
         written = []
-        rays = webgpurayshadows.RayShadows.__new__(webgpurayshadows.RayShadows)
+        rays = rayshadows.RayShadows.__new__(rayshadows.RayShadows)
         rays.block = types.SimpleNamespace(write=written.append)
         rays.update(0, shared=shared)
         assert written[-1][7] == word
@@ -56,44 +56,44 @@ class TestRayBlock:
 
 class TestFrameBlock:
     def block(self):
-        return webgpuscene.pack_frame(np.eye(4), [], (0.0, 0.0, 0.0), 1.0, 0, False)
+        return framescene.pack_frame(np.eye(4), [], (0.0, 0.0, 0.0), 1.0, 0, False)
 
     def info(self, block):
-        offset = webgpuscene.LIGHT_INFO_OFFSET
+        offset = framescene.LIGHT_INFO_OFFSET
         return np.frombuffer(block[offset:offset + 16], dtype=np.uint32)
 
     def test_the_light_word_holds_the_frames_number_and_the_length_selected_from(self):
-        told = webgpuscene.with_light_info(self.block(), 5, 7, 20, seed=0x123456, select_from=24)
+        told = framescene.with_light_info(self.block(), 5, 7, 20, seed=0x123456, select_from=24)
         first, base, width, word = self.info(told)
         assert (first, base, width) == (5, 7, 20)
         assert word & 0xFFFFFF == 0x123456 and word >> 24 == 24
 
     def test_a_frame_number_past_24_bits_wraps_and_leaves_the_length_alone(self):
-        told = webgpuscene.with_light_info(self.block(), 0, seed=(1 << 24) + 9, select_from=3)
+        told = framescene.with_light_info(self.block(), 0, seed=(1 << 24) + 9, select_from=3)
         word = int(self.info(told)[3])
         assert word & 0xFFFFFF == 9 and word >> 24 == 3
 
     def test_a_length_past_255_is_the_most_a_word_holds(self):
-        told = webgpuscene.with_light_info(self.block(), 0, select_from=1000)
+        told = framescene.with_light_info(self.block(), 0, select_from=1000)
         assert int(self.info(told)[3]) >> 24 == 255
 
     def test_a_block_of_no_selection_has_a_zero_word(self):
-        assert int(self.info(webgpuscene.with_light_info(self.block(), 0))[3]) == 0
+        assert int(self.info(framescene.with_light_info(self.block(), 0))[3]) == 0
 
 
 class TestWhichViewsSelect:
     def lights(self, count, select_from, side=40.0):
         """``count`` lights over the view, each reaching all of it."""
-        rows = np.zeros((count, webgpulights.ROW_FLOATS), dtype=np.float32)
-        rows[:, webgpulights.KIND] = 2.0
-        rows[:, webgpulights.INTENSITY] = 1.0
-        rows[:, webgpulights.COLOUR] = 1.0
-        rows[:, webgpulights.POSITION] = (0.0, 0.0, -5.0)
-        rows[:, webgpulights.ATTENUATION] = (0.0, 0.0, 1.0)
-        rows[:, webgpulights.FLOOR] = 1.0
-        rows[:, webgpulights.RANGE] = side
+        rows = np.zeros((count, lighttiles.ROW_FLOATS), dtype=np.float32)
+        rows[:, lighttiles.KIND] = 2.0
+        rows[:, lighttiles.INTENSITY] = 1.0
+        rows[:, lighttiles.COLOUR] = 1.0
+        rows[:, lighttiles.POSITION] = (0.0, 0.0, -5.0)
+        rows[:, lighttiles.ATTENUATION] = (0.0, 0.0, 1.0)
+        rows[:, lighttiles.FLOOR] = 1.0
+        rows[:, lighttiles.RANGE] = side
         clip = np.array([[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, -1.0, -1.0], [0.0, 0.0, -1.0, 0.0]])
-        return webgpulights.view_lights(rows, clip, (0.0, 0.0, 128.0, 128.0), select_from=select_from)
+        return lighttiles.view_lights(rows, clip, (0.0, 0.0, 128.0, 128.0), select_from=select_from)
 
     def test_the_longest_tile_list_is_what_selects(self):
         view = self.lights(30, 24)
@@ -109,14 +109,14 @@ class TestWhichViewsSelect:
         assert not self.lights(5, 1).selects
 
     def test_the_definition_names_the_limit(self):
-        assert ContextDefinition().lights.sampleFrom == webgpulights.SELECT_FROM
+        assert ContextDefinition().lights.sampleFrom == lighttiles.SELECT_FROM
         assert ContextDefinition(lights={'sampleFrom': 0}).lights.sampleFrom == 0
         assert renderoptions.number(ContextDefinition(lights={'sampleFrom': 40}), 'lights.sampleFrom', 24) == 40.0
 
 
 pytest.importorskip('OpenGL.vk')
 
-from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
+from OpenGLContext.passes.renderpass import device_pass  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
 from tests.unit import webgpu_light_scenes as scenes  # noqa: E402 after the skip
 from OpenGLContext.rendersettings import merged
@@ -140,7 +140,7 @@ def frames(children, count, skip=8, size=SIZE, **definition):
                 if number >= skip:
                     pictures.append(picture)
                 if number == 0 and skip == 0:
-                    complete = not webgpu_pass(context).shapes.unbuilt
+                    complete = not device_pass(context).shapes.unbuilt
             assert not context.windowsystem.device.messages
         if skip or complete:
             return pictures
@@ -234,21 +234,21 @@ def test_the_environment_names_the_length_of_a_list_that_is_sampled_from(monkeyp
 
 class TestWhichBlocksAFrameChoosesFor:
     def test_a_view_s_first_frame_chooses_for_every_block(self):
-        assert webgpulightselect.Alternation().next(2, ('view', 200)) == 0
+        assert lightselection.Alternation().next(2, ('view', 200)) == 0
 
     def test_the_frames_after_it_choose_for_each_half_in_turn(self):
         """Whatever the pass's frame number does between them: a frame that draws mirror views counts more than once."""
-        alternation = webgpulightselect.Alternation()
+        alternation = lightselection.Alternation()
         assert [alternation.next(2, ('view', 200)) for _ in range(5)] == [0, 1, 2, 1, 2]
 
     def test_records_of_another_view_or_other_lights_are_all_chosen_again(self):
-        alternation = webgpulightselect.Alternation()
+        alternation = lightselection.Alternation()
         alternation.next(2, ('view', 200))
         assert alternation.next(2, ('view', 201)) == 0
         assert alternation.next(2, ('view', 201)) != 0
 
     def test_a_share_of_one_chooses_for_every_block_every_frame(self):
-        alternation = webgpulightselect.Alternation()
+        alternation = lightselection.Alternation()
         assert [alternation.next(1, ('view', 200)) for _ in range(3)] == [0, 0, 0]
 
 
@@ -274,13 +274,13 @@ class TestHalfTheBlocksAFrame:
     def test_the_lit_surfaces_are_told_to_fall_back_on_the_blocks_about_theirs(self, share, monkeypatch):
         """A record kept from the frame before may be of another surface, and a pixel that finds no record walks every light of its tile."""
         told = []
-        update = webgpurayshadows.RayShadows.update
+        update = rayshadows.RayShadows.update
 
         def noting(rays, *args, **named):
             told.append(named.get('shared'))
             update(rays, *args, **named)
 
-        monkeypatch.setattr(webgpurayshadows.RayShadows, 'update', noting)
+        monkeypatch.setattr(rayshadows.RayShadows, 'update', noting)
         frames(crowd(), 1, lights={'sampleFrom': 24, 'sampleShare': share})
         assert told and all(each is (share > 1) for each in told)
 
@@ -373,7 +373,7 @@ class TestTilesMadeOnTheDevice:
     """The lists of the tiles a view's lights reach, made by ``light_bin.slang`` and by ``bin_rows``, give the picture the same lights."""
 
     def lit(self, monkeypatch, children, on_device, **definition):
-        monkeypatch.setattr(webgpulightbin, 'supported', lambda _device: on_device)
+        monkeypatch.setattr(lightbinning, 'supported', lambda _device: on_device)
         return frames(children, 1, **merged({'shadowing': {'method': 'maps'}, 'lights': {'sampleFrom': 0}}, definition))[0]
 
     def overhead_ortho(self, lamps):
@@ -404,60 +404,60 @@ class TestTilesMadeOnTheDevice:
     @pytest.mark.needs_api('vulkan', prefer='software', validation=True)
     def test_a_view_whose_lists_overflow_the_room_has_the_same_lights_listed_each_way(self, monkeypatch):
         """Thirty lights that reach all twenty tiles want 600 words and the lists have room for 359: the device does not make them, so which tiles find no room is not left to the order its groups run in."""
-        monkeypatch.setattr(webgpulights, 'TILE_WORDS', 400)
+        monkeypatch.setattr(lighttiles, 'TILE_WORDS', 400)
         lamps = scenes.lamps(30, side=2.0, radius=40.0, intensity=0.5)
         device = self.lit(monkeypatch, scenes.lit_floor(lamps), True, size=(160, 120))
         host = self.lit(monkeypatch, scenes.lit_floor(scenes.lamps(30, side=2.0, radius=40.0, intensity=0.5)), False, size=(160, 120))
         assert np.abs(device - host).max() <= 1.0 and device.mean() > 10.0
 
     def test_a_view_whose_lists_overflow_the_room_is_listed_by_the_host_with_the_weakest_left_out(self):
-        view = webgpulights.view_lights(self.every_tile_lights(40), np.eye(4), (0.0, 0.0, 128.0, 128.0), on_device=True, budget=300)
+        view = lighttiles.view_lights(self.every_tile_lights(40), np.eye(4), (0.0, 0.0, 128.0, 128.0), on_device=True, budget=300)
         assert view.on_device is None and view.tiles is not None
         assert view.tiles.dropped > 0 and view.tiles.longest < 40
-        assert (view.rows[:, webgpulights.REACH] == 0.0).all()
+        assert (view.rows[:, lighttiles.REACH] == 0.0).all()
 
     def test_a_view_whose_lists_fit_the_room_is_binned_on_the_device(self):
-        view = webgpulights.view_lights(self.every_tile_lights(40), np.eye(4), (0.0, 0.0, 128.0, 128.0), on_device=True, budget=700)
+        view = lighttiles.view_lights(self.every_tile_lights(40), np.eye(4), (0.0, 0.0, 128.0, 128.0), on_device=True, budget=700)
         assert view.on_device is not None and view.tiles is None
         assert view.on_device.capacity == 40 * 16
 
     def every_tile_lights(self, count):
-        rows = np.zeros((count, webgpulights.ROW_FLOATS), dtype=np.float32)
-        rows[:, webgpulights.KIND] = 2.0
-        rows[:, webgpulights.INTENSITY] = 4.0
-        rows[:, webgpulights.COLOUR] = 1.0
-        rows[:, webgpulights.ATTENUATION] = (0.0, 0.0, 1.0)
-        rows[:, webgpulights.FLOOR] = 1.0
-        rows[:, webgpulights.INTENSITY] = np.linspace(1.0, 2.0, count)
+        rows = np.zeros((count, lighttiles.ROW_FLOATS), dtype=np.float32)
+        rows[:, lighttiles.KIND] = 2.0
+        rows[:, lighttiles.INTENSITY] = 4.0
+        rows[:, lighttiles.COLOUR] = 1.0
+        rows[:, lighttiles.ATTENUATION] = (0.0, 0.0, 1.0)
+        rows[:, lighttiles.FLOOR] = 1.0
+        rows[:, lighttiles.INTENSITY] = np.linspace(1.0, 2.0, count)
         return rows
 
     def test_a_view_binned_on_the_device_has_no_host_lists_and_each_lights_reach(self):
-        rows = np.zeros((12, webgpulights.ROW_FLOATS), dtype=np.float32)
-        rows[:, webgpulights.KIND] = 2.0
-        rows[:, webgpulights.INTENSITY] = 4.0
-        rows[:, webgpulights.COLOUR] = 1.0
-        rows[:, webgpulights.ATTENUATION] = (0.0, 0.0, 1.0)
-        rows[:, webgpulights.FLOOR] = 1.0
-        rows[0, webgpulights.KIND] = 1.0
+        rows = np.zeros((12, lighttiles.ROW_FLOATS), dtype=np.float32)
+        rows[:, lighttiles.KIND] = 2.0
+        rows[:, lighttiles.INTENSITY] = 4.0
+        rows[:, lighttiles.COLOUR] = 1.0
+        rows[:, lighttiles.ATTENUATION] = (0.0, 0.0, 1.0)
+        rows[:, lighttiles.FLOOR] = 1.0
+        rows[0, lighttiles.KIND] = 1.0
         clip = np.array([[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, -1.0, -1.0], [0.0, 0.0, -1.0, 0.0]])
-        view = webgpulights.view_lights(rows, clip, (0.0, 0.0, 128.0, 128.0), on_device=True)
+        view = lighttiles.view_lights(rows, clip, (0.0, 0.0, 128.0, 128.0), on_device=True)
         assert view.tiles is None and view.on_device is not None and view.tiled
         assert view.on_device.grid == (4, 4) and view.on_device.clip[6] == 1
-        reaches = view.rows[:, webgpulights.REACH]
+        reaches = view.rows[:, lighttiles.REACH]
         assert reaches[0] >= 1e20
-        assert np.allclose(reaches[1:], webgpulights.reaches(rows)[1:], rtol=1e-5)
-        assert rows[:, webgpulights.REACH].max() == 0.0
+        assert np.allclose(reaches[1:], lighttiles.reaches(rows)[1:], rtol=1e-5)
+        assert rows[:, lighttiles.REACH].max() == 0.0
 
     def test_the_words_a_device_view_takes_are_its_counter_its_tiles_pairs_and_the_lists(self):
         general = np.diag([1.0, 1.0, 1.0, 2.0])
-        shape = webgpulights.device_tiles(100, general, (0.0, 0.0, 640.0, 480.0))
+        shape = lighttiles.device_tiles(100, general, (0.0, 0.0, 640.0, 480.0))
         assert shape.tiles == 300 and shape.words == 1 + 600 + shape.capacity
         assert shape.capacity == 100 * 300 and shape.clip[6] == 0
 
     def test_the_lists_of_a_device_view_take_the_budget_and_no_more(self):
-        shape = webgpulights.device_tiles(3000, np.diag([1.0, 1.0, 1.0, 2.0]), (0.0, 0.0, 3840.0, 2160.0))
-        assert shape.words == webgpulights.TILE_WORDS
+        shape = lighttiles.device_tiles(3000, np.diag([1.0, 1.0, 1.0, 2.0]), (0.0, 0.0, 3840.0, 2160.0))
+        assert shape.words == lighttiles.TILE_WORDS
 
     def test_an_orthographic_projection_is_the_kind_the_shader_bins_by(self):
         clip = np.array([[0.1, 0.0, 0.0, 0.0], [0.0, 0.1, 0.0, 0.0], [0.0, 0.0, -0.02, 0.0], [0.0, 0.0, -1.0, 1.0]])
-        assert webgpulights.device_tiles(5, clip, (0.0, 0.0, 64.0, 64.0)).clip[6] == 2
+        assert lighttiles.device_tiles(5, clip, (0.0, 0.0, 64.0, 64.0)).clip[6] == 2

@@ -6,7 +6,8 @@ from typing import Any
 import numpy as np
 import pytest
 
-from OpenGLContext.passes import temporalaa, webgpurayfilter, webgputemporal
+from OpenGLContext.passes import temporalaa
+from OpenGLContext.passes.device import rayfilter, temporalresolve
 from OpenGLContext.passes.dynamicresolution import DynamicResolution
 from OpenGLContext.passes.taapass import camera_motion_pixels, colour_box_sigmas, kernel_sigma
 from tests.unit.guide_examples import load
@@ -177,7 +178,7 @@ def test_the_resolve_block_of_a_still_camera_at_half_size() -> None:
     plan = temporalaa.TemporalPlan('taau', 0.5)
     plan.begin_frame((3840, 2160), 1.0, 'one', 0)
     frame = plan.begin_frame((3840, 2160), 1.0, 'one', 0)
-    settings = webgputemporal.resolve_settings(frame, np.identity(4), np.identity(4), plan.accumulation)
+    settings = temporalresolve.resolve_settings(frame, np.identity(4), np.identity(4), plan.accumulation)
     assert kernel_sigma(0.5) == pytest.approx(0.12)
     assert settings.clip[0] == 2.0
     assert settings.clip[1] == pytest.approx(1.0 / (2.0 * 0.12 ** 2))
@@ -192,7 +193,7 @@ def test_a_camera_that_moves_four_pixels_narrows_the_box_to_three_quarters_of_a_
     shift = np.identity(4)
     shift[3, 0] = 2.0 * 4.0 / 1000.0
     assert camera_motion_pixels(shift, (1000, 1000)) == pytest.approx(4.0)
-    settings = webgputemporal.resolve_settings(frame, np.identity(4), shift, plan.accumulation)
+    settings = temporalresolve.resolve_settings(frame, np.identity(4), shift, plan.accumulation)
     assert settings.clip[0] == 0.75
 
 
@@ -219,16 +220,16 @@ def test_the_render_scale_steps_up_after_thirty_frames_that_leave_room() -> None
 
 
 def test_the_ray_filter_averages_12_frames_evenly_and_then_weighs_a_frame_0_08_while_the_view_moves() -> None:
-    assert webgpurayfilter.NEW_FRAME == 0.08 and webgpurayfilter.SETTLE == 64
-    weights = [webgpurayfilter.frame_weight(age, 0) for age in range(14)]
+    assert rayfilter.NEW_FRAME == 0.08 and rayfilter.SETTLE == 64
+    weights = [rayfilter.frame_weight(age, 0) for age in range(14)]
     assert weights[:12] == [1.0 / (age + 1) for age in range(12)]
     assert weights[12:] == [0.08, 0.08]
 
 
 def test_a_still_view_averages_up_to_64_frames_of_the_ray_filter() -> None:
-    weights = [webgpurayfilter.frame_weight(age, age) for age in range(80)]
+    weights = [rayfilter.frame_weight(age, age) for age in range(80)]
     assert weights[:64] == [1.0 / (age + 1) for age in range(64)]
-    assert weights[64:] == [webgpurayfilter.SETTLED_FRAME] * 16
+    assert weights[64:] == [rayfilter.SETTLED_FRAME] * 16
 
 
 # the engine script
@@ -281,18 +282,18 @@ def test_the_upscale_script_main_prints_the_sizes(half: Any, capsys: Any, monkey
 
 
 def test_a_camera_move_over_an_unchanged_world_keeps_most_of_the_ray_filters_history() -> None:
-    weight = webgpurayfilter.view_weight
-    assert weight(500, unchanged=500, still=0, moved=True) == webgpurayfilter.MOVED_FRAME
-    assert webgpurayfilter.SETTLED_FRAME < webgpurayfilter.MOVED_FRAME < webgpurayfilter.NEW_FRAME
+    weight = rayfilter.view_weight
+    assert weight(500, unchanged=500, still=0, moved=True) == rayfilter.MOVED_FRAME
+    assert rayfilter.SETTLED_FRAME < rayfilter.MOVED_FRAME < rayfilter.NEW_FRAME
     # stopping does not raise the weight, and the average goes on down
-    assert weight(500, unchanged=500, still=1, moved=False) == webgpurayfilter.MOVED_FRAME
-    assert weight(500, unchanged=500, still=200, moved=False) == webgpurayfilter.SETTLED_FRAME
+    assert weight(500, unchanged=500, still=1, moved=False) == rayfilter.MOVED_FRAME
+    assert weight(500, unchanged=500, still=200, moved=False) == rayfilter.SETTLED_FRAME
 
 
 def test_a_change_of_the_world_weighs_a_new_frame_of_the_ray_filter_0_08_whether_the_camera_moves() -> None:
     for moved in (True, False):
-        assert webgpurayfilter.view_weight(500, unchanged=0, still=0, moved=moved) == webgpurayfilter.NEW_FRAME
+        assert rayfilter.view_weight(500, unchanged=0, still=0, moved=moved) == rayfilter.NEW_FRAME
 
 
 def test_the_first_frames_of_the_ray_filter_are_averaged_evenly_while_the_camera_moves() -> None:
-    assert [webgpurayfilter.view_weight(age, unchanged=age, still=0, moved=True) for age in range(4)] == [1.0, 0.5, 1 / 3, 0.25]
+    assert [rayfilter.view_weight(age, unchanged=age, still=0, moved=True) for age in range(4)] == [1.0, 0.5, 1 / 3, 0.25]

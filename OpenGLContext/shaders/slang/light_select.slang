@@ -1,4 +1,4 @@
-// The lights that shade each 2 x 2 pixels of a view (passes/webgpulightselect.py), chosen once for the block from its lights in the
+// The lights that shade each 2 x 2 pixels of a view (passes/device/lightselection.py), chosen once for the block from its lights in the
 // tile lists, after the prepass: the block's record in a storage buffer holds
 //
 //  - the SELECT_TOP strongest lights that have no ray of their own, the SELECT_PICKS lights chosen among the rest by their strength and
@@ -12,7 +12,7 @@
 // strength is the brightness it gives a rough surface of any colour.  The lit surface shades each of the lights it is given with its
 // own normal and material.  A work group of 8 x 8 blocks lies inside one tile of the tile lists, so the group reads one list.
 //
-// The record's words are RECORD_WORDS of them: see the offsets below, which passes/webgpulightselect.py names too.
+// The record's words are RECORD_WORDS of them: see the offsets below, which passes/device/lightselection.py names too.
 //
 // Blocks are counted from the top as the target's rows are, as the pass that fills the sampled shadows counts them.
 //

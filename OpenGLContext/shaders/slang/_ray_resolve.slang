@@ -1,4 +1,4 @@
-// What the filters of the traced samples share (ao_resolve.slang, rt_gi_resolve.slang; passes/webgpurayfilter.py): the textures they read, their block,
+// What the filters of the traced samples share (ao_resolve.slang, rt_gi_resolve.slang; passes/device/rayfilter.py): the textures they read, their block,
 // where a pixel's surface is and how much a neighbour counts.
 #ifndef OGLC_RAY_RESOLVE
 #define OGLC_RAY_RESOLVE

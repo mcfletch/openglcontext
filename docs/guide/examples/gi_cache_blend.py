@@ -1,7 +1,7 @@
 """The irradiance cache's blend of one texel over frames, with the bounces it carries.
 
 Each frame a probe face receives the light of its rays and blends it into what the texel held with the weight
-:func:`~OpenGLContext.passes.webgpuraygi.cache_blend` gives (``WebGPURayGI.trace`` computes it, ``cache_at`` of ``rt_gi.slang`` applies it).
+:func:`~OpenGLContext.passes.device.raybounce.cache_blend` gives (``RayBounce.trace`` computes it, ``cache_at`` of ``rt_gi.slang`` applies it).
 The first frames of a cache are an even average, and later frames weigh ``CACHE_BLEND``; a cache whose window and light stay as they are
 goes on averaging evenly past ``SETTLE_AFTER`` frames, down to ``SETTLED_BLEND``. The functions here run that rule on a texel fed a fixed light through a one-ray estimate, and on a texel
 that also reads its own light back as the next bounce.
@@ -15,7 +15,7 @@ from typing import Callable, Optional
 import numpy as np
 from numpy.typing import NDArray
 
-from OpenGLContext.passes.webgpuraygi import CACHE_BLEND, cache_blend
+from OpenGLContext.passes.device.raybounce import CACHE_BLEND, cache_blend
 
 __all__ = ['blend_weight', 'accumulate', 'noisy_samples', 'bounce_series', 'equivalent_samples', 'frames_to_reach', 'steady_ratio', 'main']
 

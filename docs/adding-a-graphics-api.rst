@@ -64,7 +64,7 @@ APIs come in two families, and the family decides how much a backend implements:
 
 A call-driven API reuses every pass the engine has. A device-driven API draws
 nothing from a scenegraph until its backend supplies a pass: the engine's
-WebGPU pass is ``passes/webgpupass.py`` and the ``passes/webgpu*.py`` modules
+device pass is ``passes/device/devicepass.py`` and the modules
 beside it, and there is no pass for an API the engine does not know.
 
 The layers, the selection flow, the registry and a table of which module of each
@@ -230,7 +230,7 @@ in the device, the window system that makes it and the pass that draws with it:
   ``release``, and answers ``liveDevice()`` for the pass: the open device, or a
   new one where the driver took the first away.
 - The pass is ``drawing_pass(context)``. It reads the scene through the engine's
-  per-frame records (``passes/drawrecords.py``, ``passes/webgpuscene.py``),
+  per-frame records (``passes/drawrecords.py``, ``passes/device/framescene.py``),
   records the frame on the device and ends by calling ``context.presentFrame()``.
 
 Registering
@@ -546,8 +546,8 @@ The boundary rules
 A graphics API's binding is imported in the backend package and nowhere else:
 
 - ``render/`` and ``backends/common`` import no graphics API.
-- A backend imports its own binding and ``backends/common``, and never another
-  backend. ``backends/gles`` imports no desktop binding.
+- A backend imports its own binding, ``backends/common`` and
+  ``backends/windowing``, and never another backend. ``backends/gles`` imports no desktop binding.
 - Code outside ``backends/`` reaches a backend through ``context.backend``,
   ``render.backend.current()`` and ``render.api.for_api``, and imports no backend
   package of one API.

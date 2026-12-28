@@ -8,7 +8,7 @@ import pytest
 pytest.importorskip('OpenGL.vk')
 
 from OpenGLContext.backends.vulkan import device as vulkan_device  # noqa: E402 the import skips above
-from OpenGLContext.backends.webgpu import pipelines  # noqa: E402 the import skips above
+from OpenGLContext.backends.common import pipelines  # noqa: E402 the import skips above
 from OpenGLContext.render.device import (  # noqa: E402 the import skips above
     BindingKind, BindingLayout, ComputePipelineDescription, ProgramDescription, ShaderStage, ShaderStages, ShaderStageSource,
     SourceProgram, TextureBinding, TextureFormat, TextureUsage,

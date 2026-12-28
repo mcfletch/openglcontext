@@ -1,4 +1,4 @@
-// The filter of the half-size ambient occlusion, ao_denoise.frag in Slang (passes/webgpuambientocclusion.py). The search turns
+// The filter of the half-size ambient occlusion, ao_denoise.frag in Slang (passes/device/screenocclusion.py). The search turns
 // its two slices by a pattern that repeats every few texels, so one texel of it is a rough estimate; this averages the 4 x 4
 // texels about each, weighting each by how alike its surface is to the texel's (_upsample.slang).
 //

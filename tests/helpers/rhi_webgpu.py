@@ -5,7 +5,7 @@ from OpenGLContext.render.device import DeviceUnavailable
 
 def webgpu_unavailable():
     """Why this machine has no WebGPU software adapter, or None where it has one."""
-    from OpenGLContext.renderapi.webgpu import device as webgpudevice
+    from OpenGLContext.backends.webgpu import device as webgpudevice
 
     try:
         webgpudevice.WebGPUDevice.create(prefer='software').close()

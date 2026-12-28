@@ -4,7 +4,7 @@ A surface whose light is a fixed share ``light`` of a wall of radiance 1 gives e
 where it leaves (the estimate of ``gi_bounce_estimate``). The pixels are traced in a checkerboard that swaps each frame, as ``trace_fragment``
 of ``rt_gi.slang`` does. ``rt_gi_resolve.slang`` weighs the 5 x 5 pixels about a pixel by their distance (a surface of one plane has no depth or
 normal weights to apply), first with the neighbours 1 pixel apart and then 3 pixels apart, and ``RayFilter`` blends the second draw's result with
-the frames before it with the weight :func:`~OpenGLContext.passes.webgpurayfilter.frame_weight` gives a still view. A flat patch has no edges, so the weights of depth and normal are 1.
+the frames before it with the weight :func:`~OpenGLContext.passes.device.rayfilter.frame_weight` gives a still view. A flat patch has no edges, so the weights of depth and normal are 1.
 The third draw, ``STRIDES[2]`` apart, takes neighbours only for a pixel of few frames, and is left out here.
 
 Run it with ``python docs/guide/examples/gi_filter.py``.
@@ -14,8 +14,8 @@ from __future__ import annotations
 import numpy as np
 from numpy.typing import NDArray
 
-from OpenGLContext.passes.webgpuraygi import STRIDES
-from OpenGLContext.passes.webgpurayfilter import SETTLE, frame_weight
+from OpenGLContext.passes.device.raybounce import STRIDES
+from OpenGLContext.passes.device.rayfilter import SETTLE, frame_weight
 
 __all__ = ['REACH', 'spatial_weights', 'traced_mask', 'ray_samples', 'filter_pass', 'filtered_frame', 'noise_by_stage', 'main']
 

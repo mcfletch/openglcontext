@@ -51,7 +51,7 @@ def drawn(monkeypatch, children, join, **definition):
         parts: list[int] = []
         for frame in range(MOST_FRAMES):
             picture = drawn_image(context)
-            block = context._webgpuPass._ray_scene.made._placed_block
+            block = context._devicePass._ray_scene.made._placed_block
             parts = [len(each.geometry.parts) for each in (block.placements if block else ()) if isinstance(each.geometry, JoinedRayGeometry)]
             if frame + 1 >= FRAMES and (parts or not join):
                 break

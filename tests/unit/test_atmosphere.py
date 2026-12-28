@@ -4,7 +4,8 @@ import math
 import numpy as np
 import pytest
 
-from OpenGLContext.passes import atmosphere, webgpulights, webgpuscene
+from OpenGLContext.passes import atmosphere
+from OpenGLContext.passes.device import lighttiles, framescene
 from OpenGLContext.passes.atmosphere import Atmosphere, Haze
 from OpenGLContext.scenegraph.fog import Aerial, Fog
 
@@ -150,17 +151,17 @@ class TestTheComposite:
 class TestTheSun:
 
     def test_the_brightest_directional_light_is_the_sun(self):
-        rows = webgpulights.rows_of([
-            webgpuscene.LightRecord(kind=2, intensity=50.0),
-            webgpuscene.LightRecord(kind=1, intensity=0.5, direction=(0.0, -1.0, 0.0)),
-            webgpuscene.LightRecord(kind=1, intensity=3.0, color=(1.0, 0.5, 0.25), direction=(1.0, 0.0, 0.0))])
+        rows = lighttiles.rows_of([
+            framescene.LightRecord(kind=2, intensity=50.0),
+            framescene.LightRecord(kind=1, intensity=0.5, direction=(0.0, -1.0, 0.0)),
+            framescene.LightRecord(kind=1, intensity=3.0, color=(1.0, 0.5, 0.25), direction=(1.0, 0.0, 0.0))])
         toward, radiance = atmosphere.sun_of(rows)
         assert toward == pytest.approx((-1.0, 0.0, 0.0))
         assert radiance == pytest.approx((3.0, 1.5, 0.75))
 
     def test_a_frame_with_no_directional_light_has_no_sun(self):
-        assert not atmosphere.sun_of(webgpulights.rows_of([webgpuscene.LightRecord(kind=2)]))[1].any()
-        assert not atmosphere.sun_of(webgpulights.rows_of([]))[1].any()
+        assert not atmosphere.sun_of(lighttiles.rows_of([framescene.LightRecord(kind=2)]))[1].any()
+        assert not atmosphere.sun_of(lighttiles.rows_of([]))[1].any()
 
 
 class TestTheBlock:
@@ -210,19 +211,19 @@ def test_aerial_perspective_travels_through_an_x3d_document(encoding):
 
 
 def spot_row(position, direction, *, beam=0.2, cutoff=0.4, intensity=60.0, colour=(1.0, 1.0, 1.0), attenuation=(0.0, 0.0, 1.0)):
-    return webgpulights.rows_of([webgpuscene.LightRecord(
+    return lighttiles.rows_of([framescene.LightRecord(
         kind=3, intensity=intensity, color=colour, position=position, direction=direction, attenuation=attenuation, beam_width=beam,
         cutoff_angle=cutoff)])[0]
 
 
 def point_row(position, intensity=60.0):
-    return webgpulights.rows_of([webgpuscene.LightRecord(kind=2, intensity=intensity, position=position, attenuation=(0.0, 0.0, 1.0))])[0]
+    return lighttiles.rows_of([framescene.LightRecord(kind=2, intensity=intensity, position=position, attenuation=(0.0, 0.0, 1.0))])[0]
 
 
 def reaching_row(position, *, radius=0.0, light_range=0.0, intensity=60.0):
     """A point light that reaches no farther than ``radius`` (cut off) or ``light_range`` (faded out) metres, where either is above 0."""
-    return webgpulights.rows_of([webgpuscene.LightRecord(kind=2, intensity=intensity, position=position, attenuation=(1.0, 0.0, 0.5),
-                                                         radius=radius, light_range=light_range)])[0]
+    return lighttiles.rows_of([framescene.LightRecord(kind=2, intensity=intensity, position=position, attenuation=(1.0, 0.0, 0.5),
+                                                      radius=radius, light_range=light_range)])[0]
 
 
 def quadrature(row, direction, end, medium, anisotropy, eye_to_world, steps=40_000):
@@ -344,15 +345,15 @@ class TestTheSkyAFrameHas:
         return SimpleNamespace(studio=studio, max_lod=4.0)
 
     def test_a_frame_with_no_probe_or_the_studio_has_no_sky_of_its_own(self):
-        from OpenGLContext.passes import webgpufog  # noqa: PLC0415 kept with its use
+        from OpenGLContext.passes.device import fogpasses  # noqa: PLC0415 kept with its use
 
-        assert webgpufog.sky_for(None, self.walked()) == atmosphere.NO_SKY
-        assert webgpufog.sky_for(self.probe(studio=True), self.walked()) == atmosphere.NO_SKY
+        assert fogpasses.sky_for(None, self.walked()) == atmosphere.NO_SKY
+        assert fogpasses.sky_for(self.probe(studio=True), self.walked()) == atmosphere.NO_SKY
 
     def test_the_sky_is_drawn_at_the_exposure_of_the_bound_panorama(self):
-        from OpenGLContext.passes import webgpufog  # noqa: PLC0415 kept with its use
+        from OpenGLContext.passes.device import fogpasses  # noqa: PLC0415 kept with its use
         from OpenGLContext.scenegraph.hdrbackground import HDRBackground  # noqa: PLC0415 kept with its use
 
-        sky = webgpufog.sky_for(self.probe(), self.walked(HDRBackground(exposure=2.5)))
+        sky = fogpasses.sky_for(self.probe(), self.walked(HDRBackground(exposure=2.5)))
         assert sky.available and sky.scale == 2.5 and sky.lod == atmosphere.HAZE_LOD
-        assert webgpufog.sky_for(self.probe(), self.walked()).scale == 1.0
+        assert fogpasses.sky_for(self.probe(), self.walked()).scale == 1.0

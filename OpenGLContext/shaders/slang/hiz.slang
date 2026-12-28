@@ -1,4 +1,4 @@
-// The nearest-depth pyramid of hiz.frag in Slang (passes/webgpureflections.py): level 0 holds the least depth of each 2 x 2 texels of the
+// The nearest-depth pyramid of hiz.frag in Slang (passes/device/screenreflections.py): level 0 holds the least depth of each 2 x 2 texels of the
 // scene's depth, each level above it the least depth of the texels of the level below it that it covers.
 //
 // The pyramid's rows are counted from the bottom, as the trace's arithmetic counts them: level 0 turns the depth texture's rows over

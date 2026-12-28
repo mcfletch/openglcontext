@@ -195,7 +195,7 @@ class TestTheCrowdOnTheDevice:
         crowd = load('animation_crowd')
         small = crowd.draw_crowd(4, frames=6, size=48)
         large = crowd.draw_crowd(16, frames=6, size=48)
-        assert small.compute_passes == large.compute_passes == ['webgpuskeleton._dispatch']
+        assert small.compute_passes == large.compute_passes == ['deviceskeleton._dispatch']
         assert (small.groups, small.instances) == (1, 4)
         assert (large.groups, large.instances) == (1, 16)
         assert 'motion' in small.targets and 'output' in small.targets

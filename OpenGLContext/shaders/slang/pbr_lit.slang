@@ -1,4 +1,4 @@
-// The metallic/roughness surface of pbr.frag, for the WebGPU and Vulkan devices (passes/webgpupass.py).
+// The metallic/roughness surface of pbr.frag, for the WebGPU and Vulkan devices (passes/device/devicepass.py).
 //
 // What it computes: the glTF GGX/Smith/Schlick specular and Lambert diffuse
 // over the engine's directional, point and spot lights in eye space, a flat
@@ -52,7 +52,7 @@ float4 fragment_instanced(VertexOutput input, bool front : SV_IsFrontFace) : SV_
 }
 
 // The eye-space point of a back face of glass, 1 in w, into the back faces the glass measures its thickness against
-// (webgpuglass.BackFaces); the pipeline culls the front faces.
+// (glassdraws.BackFaces); the pipeline culls the front faces.
 [shader("fragment")]
 float4 fragment_back_face(VertexOutput input) : SV_Target {
     return float4(input.eye, 1.0);
@@ -68,7 +68,7 @@ float4 fragment_instanced_scatter(VertexOutput input, bool front : SV_IsFrontFac
     return shade(input, front, instances[input.instance], true);
 }
 
-// The G-buffer pass's fragment (webgpugbuffer.py): the surface `shade` found, in the attachments of passes/gbuffer.py less the motion.
+// The G-buffer pass's fragment (gbuffertargets.py): the surface `shade` found, in the attachments of passes/gbuffer.py less the motion.
 struct GBufferOutput {
     float4 colour : SV_Target0;
     float4 normal : SV_Target1;
@@ -78,7 +78,7 @@ struct GBufferOutput {
     float4 weight : SV_Target5;
 };
 
-// The colour pass of a frame whose prepass drew depth alone (webgpupass.py): the colour of the surface, and the attachments of
+// The colour pass of a frame whose prepass drew depth alone (devicepass.py): the colour of the surface, and the attachments of
 // the G-buffer that GBufferOutput holds, which this pass writes as it shades.
 struct LitGBufferOutput {
     float4 colour : SV_Target0;

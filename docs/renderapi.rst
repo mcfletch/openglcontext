@@ -371,8 +371,7 @@ variable, an import function reached through another name, an API read from anot
 module's namespace, or ``OpenGL_accelerate``. ``pyproject.toml`` puts the engine
 in the rule's ``boundary`` scope, exempts ``backends/**``, and lists the modules that
 still import one as ``per-file-ignores`` lines between the ``graphics-api imports``
-markers, one path to a line. The list holds ``renderapi/webgpu/device.py``, which makes the
-wgpu device, and ``testing/esreadback.py``, the test helper that makes ``glReadPixels``
+markers, one path to a line. The list holds ``testing/esreadback.py``, the test helper that makes ``glReadPixels``
 answer RGB reads for the suite's desktop-GL tests on an OpenGL ES run. The fixed-function
 pipeline (the matrix stack, client arrays, lights and materials, texture environments and
 generation, display lists, bitmap and pixel fonts, the clip planes) is in
@@ -388,14 +387,13 @@ imports a desktop binding, and when a module outside ``backends/`` imports a bac
 package of one API (``backends.gl``, ``backends.gles``, ``backends.webgpu``). Code
 outside ``backends/`` reaches a backend through ``render.backend.current`` and the
 ``render/`` protocols; ``backends.common`` and ``backends.windowing`` are open to every
-module. The only importers of a backend package are the WebGPU pass modules in
-``passes/webgpu*.py``, which build their pipelines with ``backends.webgpu.pipelines``;
-they are listed in ``BACKEND_IMPORTERS`` in ``tools/gl_surface.py``, each with its reason,
-and a new WebGPU pass module is added there. Tests and tutorials that are about desktop OpenGL keep
+module. The only importers of a backend package are the window systems that make a
+WebGPU or Vulkan device and ``testing/glcontext.py``; they are listed in
+``BACKEND_IMPORTERS`` in ``tools/gl_surface.py``, each with its reason. Tests and tutorials that are about desktop OpenGL keep
 importing ``OpenGL.GL``; the rule covers the engine's package only.
 
 The same test fails when a module of ``scenegraph/`` or ``character/`` imports a render
-pass (a ``*pass`` or ``webgpu*`` module of ``passes/``) outside ``if TYPE_CHECKING:``. A node
+pass (a ``*pass`` module of ``passes/``, or one of ``passes/device/``) outside ``if TYPE_CHECKING:``. A node
 gets what only a pass has through :mod:`OpenGLContext.render.passhooks`, where
 ``passes.renderpass`` registers it: the joint palette of a WebGPU device, a panorama made
 ahead of its frame, the frame's lights, the box of a geometry and the draw of a volume. What
@@ -433,7 +431,7 @@ context to key one on.
 ``render.backend.use(backend)`` activates one for the body of a ``with`` block.
 ``render.backend.current_gl()`` answers the current backend as one driven by
 calls on the current context (``gl`` and ``gles``), and raises for ``webgpu``,
-whose device is a ``WebGPUDevice`` (``renderapi.webgpu.device``), made by its window system.
+whose device is a ``WebGPUDevice`` (``backends.webgpu.device``), made by its window system.
 ``RenderCapabilities.detect()``, ``render.shading`` and ``render.immediate`` act
 through the current backend. A context made outside ``Context`` (the test
 fixtures ``gl_window``, ``es_window`` and ``hidden_window`` make them) names its
@@ -478,7 +476,7 @@ render and compute passes, and submits it. Placed geometry for ray queries is in
 ``FrameList`` (``OpenGLContext.render.framelist``) is a ``Frame`` that keeps the passes opened on it as a
 list and records them into a device's frame when it is played (:ref:`guide-frame-list`).
 
-``WebGPUDevice`` (``OpenGLContext.renderapi.webgpu``) implements ``Device``. Its calls take
+``WebGPUDevice`` (``OpenGLContext.backends.webgpu``) implements ``Device``. Its calls take
 plain arguments where a frame makes many of them (``create_buffer``, ``create_texture``,
 ``create_bind_group``, ``Frame.render_pass``) and a description where a pipeline is made once
 (``create_pipeline(PipelineDescription)``). A ``BlendState`` has an operation for the colour
@@ -538,13 +536,13 @@ A GL-family frame, as ``gl`` and ``gles`` draw it.
        participant L as Main loop
        participant C as Context
        participant B as WebGPUBackend
-       participant P as WebGPUPass (passes/webgpupass.py)
+       participant P as DevicePass (passes/device/devicepass.py)
        participant W as WebGPUWindowSystem
        participant D as WebGPUDevice
        L->>C: OnDraw(force)
        C->>C: DoEventCascade(), setCurrent()
        C->>B: drawing_pass(context)
-       B-->>C: the WebGPUPass held on the context
+       B-->>C: the DevicePass held on the context
        C->>P: pass(context)
        P->>W: liveDevice()
        W-->>P: the device, a new one after a loss
@@ -616,7 +614,7 @@ Paths are relative to ``OpenGLContext/backends/`` unless they name another packa
    * - Role (protocol)
      - ``gl/``
      - ``gles/``
-     - ``webgpu/`` and ``renderapi/webgpu/``
+     - ``webgpu/``
      - Shared, ``common/``
    * - Backend object (``render.backend.Backend``)
      - ``backend.py``: ``GLBackend``
@@ -686,17 +684,17 @@ Paths are relative to ``OpenGLContext/backends/`` unless they name another packa
    * - Device (``render.device.Device``)
      - none
      - none
-     - ``renderapi/webgpu/device.py``: ``WebGPUDevice``
+     - ``backends/webgpu/device.py``: ``WebGPUDevice``
      -
    * - Surface (``render.device.Surface``)
      - none
      - none
-     - ``renderapi/webgpu/surface.py``: ``WgpuSurface``
+     - ``backends/webgpu/surface.py``: ``WgpuSurface``
      -
    * - Render pass
      - ``FlatPass`` of ``passes/``
      - ``FlatPass`` of ``passes/``
-     - ``passes/webgpupass.py``: ``WebGPUPass``
+     - ``passes/device/devicepass.py``: ``DevicePass``
      -
    * - Window systems (``WindowSystem.apis``)
      - every one that lists ``gl``
@@ -1227,7 +1225,7 @@ GPU where ``ready()`` is false. One occlusion query is active at a time on a con
 whatever was bound. The window target draws into the default framebuffer, or into
 ``render.state.cache().default_framebuffer`` where the toolkit gives the context one of its own.
 
-The WebGPU backend answers the same protocol (``backends/webgpu/targets.py``): ``begin(..., frame=frame)`` records the
+The WebGPU backend answers the same protocol (``backends/common/renderpasses.py``): ``begin(..., frame=frame)`` records the
 pass in a frame and the pass's ``encoder`` draws, viewports and scissors count from the lower left and are turned
 over for WebGPU, ``read_points(..., frame=frame)`` records its copies in the frame, and ``blit`` is a texture copy
 of equal rectangles. It has no clear in the middle of a pass (begin another pass with a ``CLEAR`` load), no
@@ -1547,12 +1545,12 @@ sections below give the rules it follows where a feature takes a decision.
 
 The WebGPU pass shares its per-frame state with the GL passes.  Its pipelines are made from a
 :class:`~OpenGLContext.render.state.PipelineState` (topology, culling, winding, depth, blend), which
-``backends/webgpu/pipelines.py`` turns into the device's pipeline description with the shader entries, vertex layouts and
+``backends/common/pipelines.py`` turns into the device's pipeline description with the shader entries, vertex layouts and
 attachment formats; a colour write mask or a stencil state raises ``DeviceUnavailable``, since the device has neither.  Each draw's
 model-view and normal matrices are the rows of a :class:`~OpenGLContext.passes.drawrecords.DrawRecords` (``DrawRecords.of_stack``), so a
 singular matrix has the normal matrix the GL passes give it, its upper 3 by 3 itself.  Whether a shape draws and casts a shadow is the
 shape state's (``passes/shapestate.py``).  The colour, scatter, weighted, pick and shadow depth passes begin through
-``backends/webgpu/targets.begin_pass``, which begins a render pass in the frame on the device's textures and yields its
+``backends/common/renderpasses.begin_pass``, which begins a render pass in the frame on the device's textures and yields its
 encoder, with the viewport and scissor of its ``rect`` counted from the lower left and a ``TargetIncomplete`` for attachments of different sizes
 or of the wrong kind of texel; mesh draws record through
 :class:`~OpenGLContext.backends.common.passdraws.PassDraws`.  What stays in the WebGPU pass is the device's own resources: mesh
@@ -1575,7 +1573,7 @@ the user's cache directory (:doc:`diskcache`), so ``slangc`` runs only for the m
 ``slang.COMPILER_VERSION``, which ``shaders/compiled/manifest.json`` records: a ``slangc`` that reports another release is
 refused, by the build and by a compile on demand, since two releases translate one source differently.  The releases are at
 https://github.com/shader-slang/slang/releases.  ``pbr_lit`` has a variant for each value of ``LAYERS`` and
-``BLOCKERS`` (``passes.devicepipelines.lit_defines``), and says ``// invariant: position``: its positions are invariant in both
+``BLOCKERS`` (``passes.device.drawpipelines.lit_defines``), and says ``// invariant: position``: its positions are invariant in both
 languages, since the G-buffer and motion passes test depth equal against the colour pass's.
 
 .. _webgpu-device-loss:
@@ -1583,7 +1581,7 @@ languages, since the G-buffer and motion passes test depth equal against the col
 Closing a device (``WebGPUDevice.close``, which a window system's ``release`` calls) destroys it and gives the driver
 its device and queue back at once, with their memory: some 200 MB on a discrete GPU, which wgpu-py would otherwise hold until the
 cycle collector next runs, since the device and its queue refer to each other.  ``held_devices()`` in
-``OpenGLContext.renderapi.webgpu.device`` counts the devices of the process that still hold the driver's.
+``OpenGLContext.backends.webgpu.device`` counts the devices of the process that still hold the driver's.
 
 What the passes of every context on a device share, made of the device's own resources (the depth pyramids of the screen-space
 passes, the skeletons that pose a batch of crowds together), is held by the device: ``device.kept(key, make)`` answers what
@@ -1631,12 +1629,12 @@ the first free range that holds a mesh's joints is split for it, ranges that tou
 so characters of different joint counts that come and go reuse one another's space.  The collector runs on whichever thread dropped the mesh, so it queues the
 range, and ``flush``, ``stamp`` and a new reservation put the queued ranges in the free ranges on the render thread.
 
-Pass state: ``WebGPUPass.__init__`` sets only ``WebGPUPass.PERSISTENT`` (the context, the frame statistics, the log of what was said and the controllers
+Pass state: ``DevicePass.__init__`` sets only ``DevicePass.PERSISTENT`` (the context, the frame statistics, the log of what was said and the controllers
 that follow the frame rate), and ``_reset_device_state`` sets every other attribute.  A pass given a new device calls it, so it holds what a new pass holds
 and an attribute added there cannot be left behind.  A pick still in flight at the change is answered as finding no surface, and its staging
 buffer is given back without waiting for the GPU.
 
-Pass report: ``WebGPUPass.report()`` returns a ``PassReport`` (``passes/devicereport.py``), a frozen copy of what the pass holds: the names of the
+Pass report: ``DevicePass.report()`` returns a ``PassReport`` (``passes/device/passreport.py``), a frozen copy of what the pass holds: the names of the
 targets and stages it has made (``stages``), the counts of its shapes, textures, pipelines, bind groups, state rows, picks in flight and crowd
 groups, and whether the last frame traced its shadows or the scene is still loading.  Tests and tools read it in place of the pass's attributes.
 It covers the device pass only.
@@ -1766,7 +1764,7 @@ fail on that backend and pass on Vulkan.
 
 View dimensions: the OpenGL backend takes the dimension a texture is bound as from its layer count (1 layer is a 2D texture, 6 a
 cube, a multiple of 6 above that a cube array), and the view's own dimension is ignored.  ``create_texture`` allocates an array of
-1 layer or of a multiple of 6 with one more layer, and one cube with a second, on that backend (``gl_layers`` in ``renderapi/webgpu/device.py``).  The environment
+1 layer or of a multiple of 6 with one more layer, and one cube with a second, on that backend (``gl_layers`` in ``backends/webgpu/device.py``).  The environment
 probe's levels are read as the cube, by the direction of each texel's centre with a nearest sampler, since the same texture cannot also
 be read as a 2D array.
 
@@ -1829,7 +1827,7 @@ Material maps
 
 A lit surface samples the base colour, metallic-roughness, normal, occlusion,
 emissive and light maps of its material, the six channels
-``webgpuscene.MAP_CHANNELS`` names, with the arithmetic of ``pbr.frag``:
+``framescene.MAP_CHANNELS`` names, with the arithmetic of ``pbr.frag``:
 
 * The base colour and emissive texels are decoded from sRGB where the frame is
   lit in linear light, and the metallic-roughness map scales roughness by its
@@ -1861,7 +1859,7 @@ emissive and light maps of its material, the six channels
   linear blit from each level to the next) makes those of the material pictures, the
   terrain's detail layers, and the vegetation and particle pictures.  An sRGB
   picture is filtered as linear light.  Elsewhere (WebGPU) the processor makes them
-  (``webgpuscene.mip_chain``), about 0.15 s for a 2048 by 2048 sRGB picture.
+  (``framescene.mip_chain``), about 0.15 s for a 2048 by 2048 sRGB picture.
 
 The appearance's ``alphaMode`` is GL's: ``BLEND`` draws the shape blended, back
 to front, ``MASK`` discards the fragments whose alpha (the material's opacity times
@@ -1915,7 +1913,7 @@ A ``PhysicalMaterial``'s glTF extensions are drawn with the formulas of ``pbr.fr
   ``dispersion`` are :ref:`webgpu-transmission`; the transmission and thickness maps scale
   the factors.
 
-The maps of the extensions (17 channels, ``webgpumaterial.EXTENSION_CHANNELS``) are the
+The maps of the extensions (17 channels, ``materialextensions.EXTENSION_CHANNELS``) are the
 layers of one ``rgba8unorm`` array texture with a mip chain, a layer for each map the material
 has.  The block of factors, and the layer of each map, are at the end of the draw's ``Mapping``
 block, so two draws with different extension factors are separate instanced groups.
@@ -1938,12 +1936,12 @@ Volume scatter
 
 A material with a ``VolumeScatterMaterialExtension`` (``scatter.has_volume_scatter``, flag bit 256) is drawn as
 ``pbr.frag`` draws it.  Before the colour passes the opaque and glass draws of such materials are drawn into a 32-bit float
-target of the frame's size with a depth buffer of its own (``webgpuscatter.ScatterTargets``, the ``fragment_scatter`` entry
+target of the frame's size with a depth buffer of its own (``scattertargets.ScatterTargets``, the ``fragment_scatter`` entry
 points): the light their diffuse transmission takes in, lit from the front by the single scatter and from behind through the
 volume, and from the environment, in the colour channels, and the distance in front of the eye in the alpha.  The
 light scattered many times leaves the back lobes (``back_share``).  The colour passes read the buffer texel by texel
 (``textureLoad``, as GL's buffer is read with nearest filtering) at the 55 golden-angle offsets of
-``scatter.scatter_samples`` (the uniform of ``webgpuscatter.samples_block``), weighting each by the Burley profile over the
+``scatter.scatter_samples`` (the uniform of ``scattertargets.samples_block``), weighting each by the Burley profile over the
 distance between the two points (``subsurface_light``) and adding the result, tinted by the diffuse transmission colour and by
 the multiscatter colour over the single-scatter albedo the buffer was written with, to the lit colour.  The blended draws, the pick draws and the scatter pass itself read an empty buffer, so a scattering material
 that blends gets no subsurface light, as on GL.  The buffer is bound at binding 6 of group 3 and the samples at binding 7; the
@@ -1957,7 +1955,7 @@ The six scenes of ``VOLUME_SCATTER_SCENES`` match desktop GL to 1 of 255.
 The walk of the scene
 ~~~~~~~~~~~~~~~~~~~~~
 
-The frame draws from a walk of the scene's nodes: every shape, light, background, fog, viewpoint, LOD, layer node and the rest, each with its path.  ``webgpuscene.SceneWalk``
+The frame draws from a walk of the scene's nodes: every shape, light, background, fog, viewpoint, LOD, layer node and the rest, each with its path.  ``framescene.SceneWalk``
 keeps the walk across frames.  It is made again when a child is added or removed, a ``Switch`` or ``LOD`` chooses, the children of a node are replaced (the messages the GL
 pass's observer of the scenegraph acts on, counted by ``StructureWatch``), the scene's own nodes are not those it was made from, or a node that chooses its rendered
 children by more than its children field (a ``Switch``, an ``Inline``, a node that overrides ``renderedChildren``) answers differently.  Every frame reads the shapes and
@@ -1975,7 +1973,7 @@ others stay as they are::
 
 A node that chooses its rendered children (a ``LOD``, a ``Switch``) has the children it chose walked as a part of their own, so that choosing
 others costs the walk of those and not of the group that holds the node: a town of hundreds of LOD nodes in one tile re-walks only the levels
-that changed.  The parts of a walk are merged sixteen at a time (``webgpuscene.BUNCH``), which keeps the lists a change remakes to the
+that changed.  The parts of a walk are merged sixteen at a time (``framescene.BUNCH``), which keeps the lists a change remakes to the
 bunch it is in.
 
 Nodes made on a loading thread, in a block of ``unattached.building()``, change no scene's walk (:ref:`building-off-the-scene`).
@@ -1986,7 +1984,7 @@ Skinned meshes
 ~~~~~~~~~~~~~~
 
 A ``PBRMesh`` with ``skin_joints`` and ``skin_weights`` (a glTF skin, a character's body, an X3D ``HAnimHumanoid``'s skin) is posed in the
-vertex stage as ``_skinning_inc.glsl`` poses it, from the matrices of ``set_skin_matrices`` (``webgpuskin``).  The mesh's arrays keep
+vertex stage as ``_skinning_inc.glsl`` poses it, from the matrices of ``set_skin_matrices`` (``jointpalette``).  The mesh's arrays keep
 the rest pose and nothing is uploaded when the pose changes except the matrices:
 
 * The matrices of every skinned mesh of the device are one storage buffer, the joint palette (binding 30 of group 1, 64 bytes a
@@ -2018,21 +2016,21 @@ the rest pose and nothing is uploaded when the pose changes except the matrices:
 * A ``PBRMesh`` with a normal map and no ``tangents`` is drawn without the map, as GL draws it; the meshes of the procedural geometries and the
   other node types are given estimated tangents, as GL's are.
 
-The shadow maps are kept between frames (``webgpushadow.ShadowMemory``).  A layer of the depth array, or a face of the cube array, is drawn from the light's view and
+The shadow maps are kept between frames (``shadowlayers.ShadowMemory``).  A layer of the depth array, or a face of the cube array, is drawn from the light's view and
 projection, the size of the map and the casters; the key of a layer holds the bytes of the two matrices, the size of the part and the set of casters
 (``CasterSet``, one object while each caster's mesh, world matrix, skin version and, for a layer node, ``NodeDrawer.shadow_key`` are the same objects and values).
 A layer whose key is what it was last drawn from, in the texture it is in, is left out of the frame: no pass, no clear, no draws planned.  A frame whose lamps (their nodes,
-world matrices and, through ``webgpushadow.watch_light``, any field set), casters, camera and settings are as the frame before's reuses the plan and the ``Shadows`` block
+world matrices and, through ``shadowlayers.watch_light``, any field set), casters, camera and settings are as the frame before's reuses the plan and the ``Shadows`` block
 as well, so that it fits and culls nothing.  The memory records a frame once the queue has it, so a frame that fails before it is submitted leaves the record of the one before.
 A skinned caster's ``skin_version`` is among the casters' inputs, so its maps follow the pose the processor holds (every frame for figures the processor poses, every ``Crowd.BOUNDS_INTERVAL`` frames
 for figures a compute pass poses).  A clipped or waving caster, or a layer node with no ``shadow_key``, makes the casters' inputs unequal to any other: its maps are drawn in every frame.
-``WebGPUPass.shadow_passes_drawn`` counts the depth passes a frame encoded.
-The world points and the box of each caster, which the maps are fitted and culled by, are rows kept in ``webgpushadow.CasterRows`` for as long as the caster's world matrix object and
+``DevicePass.shadow_passes_drawn`` counts the depth passes a frame encoded.
+The world points and the box of each caster, which the maps are fitted and culled by, are rows kept in ``shadowlayers.CasterRows`` for as long as the caster's world matrix object and
 bounding volume are the same objects.  A frame whose casters differ from the frame before's by the shapes a tile brought works out the rows of those shapes and joins them to the rest; a shape that moved,
 or whose volume was replaced, has its row worked out again.  ``CasterRows.made`` counts the rows worked out.
 A directional light's cascades are counted by ``shadowcascades.CascadeCount`` from ``context.frameCounter.recentFps()`` (one, two with sustained headroom), the GL pass's thresholds; ``shadowCascades`` pins the count.
 
-A ``Crowd`` composes its figures' skeletons and palettes in compute passes (``character/webgpuskeleton.py`` with the Slang modules ``skeleton_world``,
+A ``Crowd`` composes its figures' skeletons and palettes in compute passes (``character/deviceskeleton.py`` with the Slang modules ``skeleton_world``,
 ``skeleton_palette`` and ``pose_blend``), with the dispatches and tables of GL's ``gpuskeleton``: one thread per joint composes the worlds by walking to the root, one thread per
 joint of each skin writes ``inverse_bind * world * inverse(world of the mesh node)`` straight into the joint palette, and the blend samples the clips for every figure.  The palette is the
 device's ``SkinPalette``: ``reserve`` gives a mesh a range for a pass to fill (``PBRMesh.skin_from_gpu``), the draw reads the range without writing it (``joint_base``), and a palette that outgrows its buffer
@@ -2043,18 +2041,18 @@ masked layers, two clips at unequal weights, linear and cubic-spline clips and a
 
 A crowd is drawn from a table (``DeviceCrowds.crowd_batches``).  Shapes that draw alike (``Static.crowd_key``, and the winding of their placement), in a number that
 instancing collapses, are made into one instanced draw from their matrices and material tails with no draw object for each shape, and into one ``_CasterBatch`` (mesh,
-worlds, first joints and boxes as arrays) for the shadow maps, whose world points also fit the maps (``webgpushadow.plan_shadows(bounded=...)``).  A frame whose draws
+worlds, first joints and boxes as arrays) for the shadow maps, whose world points also fit the maps (``shadowlayers.plan_shadows(bounded=...)``).  A frame whose draws
 carry state of their own (a LocalFog, ClipPlanes, zones, picking, the wireframe, a capture) draws each shape as a draw of its own.  The boxes of a crowd's figures whose
-pose has moved are one product over their poses (``webgpuskin.posed_corners_of``).
+pose has moved are one product over their poses (``jointpalette.posed_corners_of``).
 
 .. _webgpu-crowd-columns:
 
-The groups are kept as columns (``webgpucrowd.CrowdRows``, one ``CrowdGroup`` for each set of shapes that draw alike and wind alike): the worlds of the figures, the material half of
+The groups are kept as columns (``crowdrows.CrowdRows``, one ``CrowdGroup`` for each set of shapes that draw alike and wind alike): the worlds of the figures, the material half of
 each record, each figure's first joint and its palette range.  A frame whose shapes (the walk's, node for node), shape states
 (``shapestate.generation``) and palette ranges (``SkinPalette.stamp``) are those of the frame that made them asks no shape for its static, its state or its joint.
 Each path's matrix is read from the cache holder it was answered from, and a figure whose holder answers another matrix is read again; the records are made again for the
 figures that moved or, as one product, for all of them where the camera has.  The poses of figures the processor poses are one block: the poses that moved are stacked once
-(``SkinPalette.place_block``) and the same stack bounds them (``webgpuskin.posed_corners_stack``).  A group is not kept where a figure's tail is its own (a scoped light), a texture of
+(``SkinPalette.place_block``) and the same stack bounds them (``jointpalette.posed_corners_stack``).  A group is not kept where a figure's tail is its own (a scoped light), a texture of
 its material is generated, or its figures are posed by both a compute pass and the processor.  A frame is 5 or 6 Python and C calls for each figure of a group
 (``test_webgpu_crowd_rows.py`` holds it to 8 and 9).
 
@@ -2069,14 +2067,14 @@ Local fog, clip planes, fog coordinates, baked light and billboards
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 A lit draw reads four things that belong to the draw and not to the frame, as ``pbr.frag`` and ``pbr.vert`` read them
-(``webgpustate``).  The draws of a frame that have any of them are given an index into a table of states (a storage buffer, binding 31 of
+(``statetable``).  The draws of a frame that have any of them are given an index into a table of states (a storage buffer, binding 31 of
 group 1) in ``Object.scope.y``; the state at index 0 is all zeros, which a draw with none reads, and equal states are one entry.  A state
 is 16 vectors of four floats (256 bytes): the fog colour and density, the LocalFog's mode plus one, flags, the grid's light, up to 8 planes and the
 water's wave (:ref:`webgpu-water`).
 A frame whose scene has none of the nodes below draws as before: its table is the empty state and its draws carry index 0.
 
 The vertex and fragment stages read the table, the planes, the zones, the mirror, the wave and the impostor's card only in a pipeline compiled for them: the shader's
-``FEATURES`` (a pipeline constant, ``webgpustate.shader_features``) has a bit for each of those six, and a pipeline is made for the union of what its draws
+``FEATURES`` (a pipeline constant, ``statetable.shader_features``) has a bit for each of those six, and a pipeline is made for the union of what its draws
 carry (``PipelineDescription.constants``).  A draw with no state is drawn by a pipeline with none of the reads.  Each read left in costs
 a fragment about 0.15 ms of a 4K frame of 24 large spheres on a Radeon 8060S (0.85 ms with none, 1.2 ms with the first four): a state read in
 a branch of a uniform value is not removed by the driver's compiler, a constant is.
@@ -2124,12 +2122,12 @@ Zones
 ~~~~~
 
 A ``Zone`` (:doc:`zones`) is placed once a frame by ``placed_zones``, and the arithmetic that says what each draw, the camera and the lights get of
-it is :mod:`OpenGLContext.passes.zonelayers`, the GL pass's own (``webgpuzones``).  A draw is asked once, and again when its object has new bounds,
+it is :mod:`OpenGLContext.passes.zonelayers`, the GL pass's own (``framezones``).  A draw is asked once, and again when its object has new bounds,
 a zone is placed again or edited, a probe layer changes or the lights are bound to other slots, or when the object has moved further than its slack (the
 distance its bounding sphere had to the nearest edge of a zone's reach when it was classified, ``zonelayers.ZoneTable.sphere_slack``) or has been scaled up; an
 object that has not moved, has turned in place or has moved within its slack is a dictionary lookup.  The objects of a frame that are stale are measured
 and classified against every zone together (``FrameZones.refresh``, ``zonelayers.measure_objects`` and ``ZoneTable.classify_many``) before the draws ask, as the GL pass's ``refreshZones`` does:
-500 objects moving near the edges of eight zones cost 9.1 ms a frame classified one at a time and 2.7 ms together (CPU, Python).  A scene with no zone pays nothing a frame beyond one test.  A frame in which no node on a zone's path and no setting of a zone had a field set places no zone and asks no path for its matrix (``webgpuwatch.Stamp``, ``FrameZones.place(paths, stamp)``).
+500 objects moving near the edges of eight zones cost 9.1 ms a frame classified one at a time and 2.7 ms together (CPU, Python).  A scene with no zone pays nothing a frame beyond one test.  A frame in which no node on a zone's path and no setting of a zone had a field set places no zone and asks no path for its matrix (``changewatch.Stamp``, ``FrameZones.place(paths, stamp)``).
 
 * The environment layers that reach a draw (at most 4, ``zonelayers.MAX_ZONE_LAYERS``) are a ``ZoneState`` of the table of zone states (a storage
   buffer, binding 32 of group 1, 416 bytes a state, equal states one entry); the draw's state names it in the last float of ``grid_direction``
@@ -2139,7 +2137,7 @@ and classified against every zone together (``FrameZones.refresh``, ``zonelayers
   it keeps and a layer's own probe at the layer's share, the analytic sky and the flat ambient fill are scaled by all of them, as ``pbr.frag`` does.  A
   layer whose setting is not enabled has no environment.
 * The probe is an array of cubes, 1 until a zone needs more and then the next power of two, which is made again, and every layer filled again from
-  what it was filled from, where a zone needs more (``Probe.layers``, ``webgpuibl.convolve_cube``, ``upload_light``).  Layer 0 is the scene's
+  what it was filled from, where a zone needs more (``Probe.layers``, ``environmentprobe.convolve_cube``, ``upload_light``).  Layer 0 is the scene's
   environment.  A zone that names an ``ImageBasedLight`` has it in a layer, uploaded as the scene's own light is.  A zone with ``capture``
   has the scene drawn into a 128 texel ``rgba16float`` cube from its capture centre, a face being the plan of a part through a fixed camera as a generated
   texture's is (:ref:`webgpu-generated`): linear HDR (the frame's ``hdr`` flag), the opaque draws and the background, a transmissive surface as an
@@ -2173,9 +2171,9 @@ Planar reflections
 
 A surface whose material carries a ``PlanarReflector`` (:doc:`reflections`) reflects the scene on WebGPU as it does on GL.  The planner, the tile packer and the
 mirror's camera are the GL pass's own and hold no GL (``reflectionplanner.ReflectionPlanner``, ``reflectiontiles``, ``reflection.plan_mirror``); the WebGPU
-pass makes the draw records they read (``webgpumirrors.mirror_record``) and draws what they plan, with the strategy that draws each mirror view as a pass of its own.
+pass makes the draw records they read (``mirroratlas.mirror_record``) and draws what they plan, with the strategy that draws each mirror view as a pass of its own.
 
-* The atlas (``webgpumirrors.Atlas``) is one ``rgba16float`` texture and its depth, sized from the window by ``reflectionAtlas`` as on GL.  A tile is cleared
+* The atlas (``mirroratlas.Atlas``) is one ``rgba16float`` texture and its depth, sized from the window by ``reflectionAtlas`` as on GL.  A tile is cleared
   with its gutter to alpha 0 and the far plane, and its mirror view is the scene's opaque draws through the mirror's camera, as linear HDR, with no sky and no
   transparent shapes.  The mirror's own surface is left out of its view, and a mirror seen in a mirror view is left out until the reflection it would
   show has been drawn (the view is drawn again the next frame).  The rows of the atlas run as GL's, so a tile's rectangle and a lookup's matrix and bounds are
@@ -2192,7 +2190,7 @@ pass makes the draw records they read (``webgpumirrors.mirror_record``) and draw
 * The budget is the definition's (:doc:`reflections`): ``reflectionViews`` mirror views a frame, 2 where it is 0 (each view is a pass, as under GL's ``sequential`` strategy),
   ``reflectionBounces``, ``reflectionSeparateViews``, ``reflectionAtlas``.  A frame that cannot draw every reflection draws the rest in the frames after, in the planner's
   order.  ``planarReflections`` switches every mirror to the probe.  ``reflectionMilliseconds`` adjusts the planner's time scale by the GPU time of the frame's mirror views, as on GL
-  (``DeviceMirrors``, ``passes/devicemirrors.py``): the views are bracketed by two timestamps (``render.device.GpuTimer``, ``Frame.stamp``, ``Frame.resolve``; wgpu's ``timestamp-query`` feature, which the device asks the
+  (``DeviceMirrors``, ``passes/device/mirrorstage.py``): the views are bracketed by two timestamps (``render.device.GpuTimer``, ``Frame.stamp``, ``Frame.resolve``; wgpu's ``timestamp-query`` feature, which the device asks the
   adapter for), the measurement is read a frame or two later with no wait, and a frame is not timed while a measurement is outstanding.  An adapter with no timestamp queries measures
   nothing and the scale stays at 1.  An exception drawing a mirror view is logged once and switches planar reflections off for the session
   (``LayerGuard``), as on GL.  ``ZoneMirrors`` is the planner's ``allowed`` (``FrameZones.mirror_allowed``).
@@ -2215,7 +2213,7 @@ Water
 
 A mesh with a ``waveStyle`` (:doc:`water`: ``water_surface``, ``water_ribbon`` and ``water_glints`` with ``on_gpu=True``, a tagged glTF surface) is
 moved and shaded as GL moves and shades it.  Its draw carries the style's amplitude, wavelength, speed, steepness, ripple scale, flow, seed, spread, crest
-and wind, the geometry's ``wave_time`` and the metres between its vertices (``wave_spacing``), in four vectors of its state (``webgpustate.wave_rows``), read from
+and wind, the geometry's ``wave_time`` and the metres between its vertices (``wave_spacing``), in four vectors of its state (``statetable.wave_rows``), read from
 the table once a frame, so that advancing ``wave_time`` uploads nothing but the table.
 
 * The vertex stage (``waved`` in ``_lit_waves.slang``, from ``_wave_inc.glsl``'s ``applyWave``) sums the swell's 40 waves at the vertex's own x and z, moves the
@@ -2225,7 +2223,7 @@ the table once a frame, so that advancing ``wave_time`` uploads nothing but the 
   pixels to two, measured by ``fwidth`` of the position in the sheet) along the sheet's own axes, before a normal map is read.  The position is the vertex's
   place in the undisturbed sheet.
 * A shadow map moves water as the lit pass does (``shadow_waved_vertex``).  The caster's bounds are raised and lowered by four standard deviations of the swell
-  (``webgpustate.wave_reach``) where the map is fitted, and where a map determines whether the sheet is in its view.  The desktop shadow pass
+  (``statetable.wave_reach``) where the map is fitted, and where a map determines whether the sheet is in its view.  The desktop shadow pass
   sets the wave of every caster as well.
 * Water is a mirror (``reflection.shape_reflector``), so it reflects the scene through the mirror machinery of :ref:`webgpu-mirrors`, and the
   environment probe where nothing was mirrored; a camera under the surface gets no reflection.  A draw of water is never part of an instanced group.
@@ -2263,8 +2261,8 @@ Layer nodes
 ~~~~~~~~~~~
 
 Terrain, vegetation, particles and the other layers of ``scenegraph/`` draw through programs and buffers of their own
-(``GLLayer`` on GL).  On WebGPU a :class:`~OpenGLContext.passes.webgpunodes.NodeDrawer` makes those for one node on one
-device, and ``passes/webgpunodes.py`` is how the frame finds and drives it.  ``register(node_class, drawer)`` names the
+(``GLLayer`` on GL).  On WebGPU a :class:`~OpenGLContext.passes.device.nodedrawers.NodeDrawer` makes those for one node on one
+device, and ``passes/device/nodedrawers.py`` is how the frame finds and drives it.  ``register(node_class, drawer)`` names the
 renderer of a node class by module path, the class of the node and its parents are looked up (``drawer_class``), and the
 renderer's module is imported when a node of the class is first drawn.  A shape whose geometry has a renderer is left out
 of the lit draws and handed to it.
@@ -2300,7 +2298,7 @@ pass writes can be read by a render pass recorded after it, as vertex data or as
 Terrain
 ^^^^^^^
 
-``SplatTerrain`` and the ``GroundPatch`` meshes of a streamed world's tiles are drawn by ``passes/webgputerrain.py`` and
+``SplatTerrain`` and the ``GroundPatch`` meshes of a streamed world's tiles are drawn by ``passes/device/terraindrawer.py`` and
 ``shaders/slang/terrain.slang``, which follow ``terrain_splat.frag``: up to four detail materials blended by the control map over world
 XZ, each read at a detail and a macro scale, the detail normals perturbing the surface normal, the baked sun term, the hemispheric
 ambient, and the display and fog of the frame.  The detail colours and normals are array textures with their mip levels
@@ -2325,7 +2323,7 @@ Vegetation
 ^^^^^^^^^^
 
 ``InstancedMeshLOD`` (the trees near the camera, an opaque and a foliage part for each species), ``InstancedClumps`` (grass-clump meshes) and
-``InstancedBillboards`` (cards that face the camera) are drawn by ``passes/webgpuvegetation.py`` with ``shaders/slang/vegetation.slang``, which follows
+``InstancedBillboards`` (cards that face the camera) are drawn by ``passes/device/vegetationdrawer.py`` with ``shaders/slang/vegetation.slang``, which follows
 ``veg_mesh``, ``veg_clump`` and ``veg_billboard``: an alpha cutout, the hemispheric ambient and the sun on the instance's shade, the dithered
 cross-fades between a mesh, its clump's coarse level and its cards (counted from the lower left of the target, as ``gl_FragCoord`` is, so the
 pattern is GL's), and the display and fog of the frame.  The pictures are sRGB textures with their mip levels; a card's is clamped to its edges and
@@ -2353,13 +2351,13 @@ Particles
 ^^^^^^^^^
 
 ``ParticleEmitter`` and X3D's ``ParticleSystem`` (every ``geometryType`` but GEOMETRY, whose copies of the geometry are drawn as shapes) are drawn by
-``passes/webgpuparticles.py`` with ``shaders/slang/particles.slang``, which follows ``particle.vert`` and ``particle.frag``.  The node simulates as it does on
+``passes/device/particledrawer.py`` with ``shaders/slang/particles.slang``, which follows ``particle.vert`` and ``particle.frag``.  The node simulates as it does on
 GL, from its draw, and the living particles are the rows of its pool: one instanced draw of a quad strip for a sprite or a quad, of two vertices for a line, or of a
 quad of ``size`` pixels for a point (WebGPU has no point size; the attenuation and the least and most size of ``PointProperties`` apply as they do on GL), and a strip
 across a line wider than a pixel.  The particle is its texture, a soft round dot or its flat colour, times its colour between the two ends of its life, with the
 texture's frames and transform, and a fragment at or below the alpha cutoff is discarded.  A system whose Material is lit by X3D's rules is shaded by X3D's Phong equation under the
 frame's lights (``NodeFrame.lights``), a quad along its +z and a sprite facing the viewer.  An additive or alpha-blended system is depth tested and writes no depth and is ordered
-farthest first with the blended shapes; an opaque system writes depth.  A system's rows are written once a frame however many parts the frame draws.  The view's frustum planes, the packed lights, the clip matrix and the camera's matrices are made once for a frame (``NodeFrame.shared``) however many systems it draws, a system's block bytes are kept while its look, the size of the part and the count of lights stay as they were, and a system's sphere is measured when the system is stepped.  An emitter's pose (its world matrix and ``direction``) is worked out again when its path's matrix is another object or its ``direction`` differs, and its look when a field of it was set (``webgpuparticles.EmitterSaid``, over a ``webgpuwatch.Stamp``); a field edited in place without being set is not seen.  The frame's layer nodes with the emitters gathered into swarms are kept while the nodes and their paths are the same objects and no emitter had a field set (``webgpuparticles.HeldSwarms``).  A system whose sphere has a radius under ``FAR_PIXELS`` (150) pixels on screen is stepped every ``FAR_INTERVAL``-th (third) frame, as :ref:`stepping` says for GL.  Emitters of one look that the frame draws (four or more) are one ``Swarm`` there: one pool, one step, one upload and one draw, as :ref:`particle-swarms` says. A swarm of this pass is given the pass's changes (``swarms_of(pass, changes=...)``) and counts the signals of its members and of the nodes above them with a stamp: the arrays it emits from (the members' places, rates and velocities) are made again when a signal was counted, or any emitter was restarted, fired or burst, and are otherwise kept without reading the members' matrices or counts.
+farthest first with the blended shapes; an opaque system writes depth.  A system's rows are written once a frame however many parts the frame draws.  The view's frustum planes, the packed lights, the clip matrix and the camera's matrices are made once for a frame (``NodeFrame.shared``) however many systems it draws, a system's block bytes are kept while its look, the size of the part and the count of lights stay as they were, and a system's sphere is measured when the system is stepped.  An emitter's pose (its world matrix and ``direction``) is worked out again when its path's matrix is another object or its ``direction`` differs, and its look when a field of it was set (``particledrawer.EmitterSaid``, over a ``changewatch.Stamp``); a field edited in place without being set is not seen.  The frame's layer nodes with the emitters gathered into swarms are kept while the nodes and their paths are the same objects and no emitter had a field set (``particledrawer.HeldSwarms``).  A system whose sphere has a radius under ``FAR_PIXELS`` (150) pixels on screen is stepped every ``FAR_INTERVAL``-th (third) frame, as :ref:`stepping` says for GL.  Emitters of one look that the frame draws (four or more) are one ``Swarm`` there: one pool, one step, one upload and one draw, as :ref:`particle-swarms` says. A swarm of this pass is given the pass's changes (``swarms_of(pass, changes=...)``) and counts the signals of its members and of the nodes above them with a stamp: the arrays it emits from (the members' places, rates and velocities) are made again when a signal was counted, or any emitter was restarted, fired or burst, and are otherwise kept without reading the members' matrices or counts.
 
 Parity with desktop GL (``tests/unit/webgpu_layer_scenes.py``, 96 by 96 on llvmpipe and lavapipe): fifteen engine and X3D scenes (additive, alpha-blended and ramped sprites, a
 system in a transform, textured sprites, sprites before a box, quads, translucent sprites, quads under a point light, a texture and a moved texture, points, wide lines) are
@@ -2373,13 +2371,13 @@ an X3D quad system) match GL within 7 of 255 (the lines as coverage).
 The overlay UI
 ^^^^^^^^^^^^^^
 
-The HUD layers, the developer overlay and the panels of the overlay stack are drawn over the finished frame by ``passes/webgpuoverlay.py``.  Every widget paints
+The HUD layers, the developer overlay and the panels of the overlay stack are drawn over the finished frame by ``passes/device/overlayrenderer.py``.  Every widget paints
 through the calls of :class:`~OpenGLContext.ui.draw.OverlayRenderer` (``rect``, ``frame``, ``ninepatch``, ``disc``, ``pill``, ``segment``, ``glow``, ``text``,
-``pushScissor``), and ``WebGPUOverlayRenderer`` keeps that batching and records the batches where the GL renderer draws them: the frame's vertices go to one buffer, and one
+``pushScissor``), and ``DeviceOverlayRenderer`` keeps that batching and records the batches where the GL renderer draws them: the frame's vertices go to one buffer, and one
 render pass over the frame's colour target (its colour kept) draws each batch from its range with its texture, its blend (alpha, or additive for the focus glow) and its scissor
 rectangle, which counts from the lower left as the GL box does.  ``shaders/slang/overlay.slang`` is the GL program: a glyph carries its coverage in alpha, artwork modulates in full colour.  The
-font is the shader font's atlas read as a device texture (``WebGPUFont``), the pictures of nine-slice skins come through the same ``PictureCache`` and are device textures, and a context with
-no GL makes its renderer through ``OverlayRenderer.createFor``.  The pass gives the renderer the frame and the target (``WebGPUPass.overlay_frame``, ``overlay_target``) while it asks the context to draw
+font is the shader font's atlas read as a device texture (``DeviceFont``), the pictures of nine-slice skins come through the same ``PictureCache`` and are device textures, and a context with
+no GL makes its renderer through ``OverlayRenderer.createFor``.  The pass gives the renderer the frame and the target (``DevicePass.overlay_frame``, ``overlay_target``) while it asks the context to draw
 the overlay, after the bloom composite.  A renderer that fails to build leaves the frame without an overlay.
 
 Parity with desktop GL (``tests/unit/webgpu_layer_scenes.py``, 256 by 192): a HUD of read-outs, a meter and a text block over a lit world, the same over an empty one, and a panel of a label, a focused
@@ -2391,7 +2389,7 @@ the run medians): 3.15 ms on GL and 3.09 ms on WebGPU, with 2.37 and 2.24 ms of 
 Gaussian splats
 ^^^^^^^^^^^^^^^
 
-X3D's ``GaussianSplats`` are drawn by ``passes/webgpusplats.py`` with ``shaders/slang/splats.slang``, which follows ``gaussian_splat.vert`` and ``gaussian_splat.frag``.  The packed set
+X3D's ``GaussianSplats`` are drawn by ``passes/device/splatdrawer.py`` with ``shaders/slang/splats.slang``, which follows ``gaussian_splat.vert`` and ``gaussian_splat.frag``.  The packed set
 (``GaussianSplats.splats()``) is kept as two storage buffers of ``float4``, three texels of geometry and the harmonic coefficients a splat (half floats widened to 32 bits, as a GL
 texel fetch widens them), made again when the node's ``generation`` moves and cut to what the device's ``storage_limit`` holds.  A draw is one instanced strip of four vertices, an instance
 a splat, in a back-to-front order the node keeps for the view (``splatmath.DepthOrder``, sorted again when the camera has moved far enough), which the vertex stage reads as an instance
@@ -2412,7 +2410,7 @@ run medians): 30,000 splats 7.01 ms on GL and 5.52 ms on WebGPU (four alternatin
 Volume rendering
 ^^^^^^^^^^^^^^^^
 
-``VolumeData``, ``SegmentedVolumeData`` and ``IsoSurfaceVolumeData`` with every render style (:ref:`x3d-volume-rendering`) are drawn by ``passes/webgpuvolume.py`` with
+``VolumeData``, ``SegmentedVolumeData`` and ``IsoSurfaceVolumeData`` with every render style (:ref:`x3d-volume-rendering`) are drawn by ``passes/device/volumedrawer.py`` with
 ``shaders/volume.wgsl``, which follows ``volume.vert`` and ``volume.frag``.  The styles are generated from the same ``volumestyles.Plan`` that makes the GLSL
 (``passes/volumewgsl.py``: the block, the texture bindings and a function for each style, with the march and the lights hand-written in ``volume.wgsl``), so a plan
 that GL draws is drawn here by the same equations, palettes and transfer tables.  The module of a plan is made once for each ``Plan.signature`` and compiled with the node's first draw.
@@ -2447,14 +2445,14 @@ A ``Text`` node chooses its font as a core-profile GL pass does (``FontProvider.
 APIs: ``texture`` (the default), ``solid`` and ``bitmap``.  An ``outline`` or ``polygon`` format has no provider that a core-profile pass can run, and the text is drawn in the
 ``texture`` font on both.  ``DeviceShapes.text_draws`` draws each:
 
-* ``texture``: Pillow draws each line into an atlas of lines (``webgputext.TextPages``), and each line is a quad over its ink, coloured and lit by the shape's material.
+* ``texture``: Pillow draws each line into an atlas of lines (``textpages.TextPages``), and each line is a quad over its ink, coloured and lit by the shape's material.
 * ``solid``: the font's glyph triangles (``ToolsSolidFont.placed_vertices``: rows of a normal and a position, each glyph placed by the layout's line offset and the advances before it, as
-  ``renderShader`` places them) are one lit mesh (``webgputext.solid_arrays``), kept while the string, the layout and the font's geometry are the same.  It is drawn with the shape's material,
+  ``renderShader`` places them) are one lit mesh (``textpages.solid_arrays``), kept while the string, the layout and the font's geometry are the same.  It is drawn with the shape's material,
   back faces culled (the winding follows a mirroring transform), blended in order with the other transparent shapes.  ``FontStyle3D``'s ``thickness``, ``renderFront``, ``renderBack`` and
   ``renderSides`` are the font's, read when a character's geometry is first built, so a style that changes afterwards reaches the characters not yet drawn.  A ``ScreenFontStyle`` text is
   placed in pixels facing the screen.
-* ``bitmap``: white glyph quads of the shader font's atlas in pixels of the part's viewport, from the pixel the node's origin projects to (``webgputext.anchor_of``), upright at the atlas's own
-  size, with no depth test, blended in order with the transparent shapes (``webgputext.BitmapText``).  A node behind the eye draws nothing.  The overlay's program and vertex layout are used.
+* ``bitmap``: white glyph quads of the shader font's atlas in pixels of the part's viewport, from the pixel the node's origin projects to (``textpages.anchor_of``), upright at the atlas's own
+  size, with no depth test, blended in order with the transparent shapes (``textpages.BitmapText``).  A node behind the eye draws nothing.  The overlay's program and vertex layout are used.
 
 Parity with desktop GL (``tests/unit/webgpu_layer_scenes.py``, 192 by 128): nine scenes (solid text, extruded and turned, in two lines, in a mirrored group, in the screen style; bitmap text, behind a box, of a larger size; an outline font)
 match: the solid and outline scenes within 1 of 255 (a mean under 0.02) and the bitmap scenes identical but for the box edge.
@@ -2466,7 +2464,7 @@ The furniture of several views
 
 A window of several views (``MultiViewContext.startViews``) puts its furniture on the overlay stack: each view's name, axes and expand button and the splitters between them
 (``ui/viewchrome.py``).  The overlay draws on WebGPU (:ref:`webgpu-overlay`), so a window's furniture is drawn as any panel is; the scene of four views with its furniture matches GL within 1 of 255.  The grid of
-a view (``ViewStyle.grid`` with a ``Grid`` node in the scene, ``multiview/grid.py``) is the scene's: ``passes/webgpugrid.py`` draws the node's own lines (``Grid.linesFor`` and ``vertices``, ruled to the view of each part,
+a view (``ViewStyle.grid`` with a ``Grid`` node in the scene, ``multiview/grid.py``) is the scene's: ``passes/device/griddrawer.py`` draws the node's own lines (``Grid.linesFor`` and ``vertices``, ruled to the view of each part,
 ``NodeFrame.view``) as one list of lines under the part's camera, depth tested, with ``shaders/slang/grid.slang`` fogging each colour by the scene's Fog (none where the scene binds none) and displaying it as the GL line program does.  A
 window of one view draws no grid, as on GL.  Four scenes (the furniture alone, a grid by each view's scale, a pinned grid in its own colours, a grid in fog; 256 by 256) match GL within 2 of 255
 except along a grid line that lies on a view's lower edge, which Vulkan puts on the view's last row and GL's diamond-exit rule leaves out (42 pixels).
@@ -2477,7 +2475,7 @@ Temporal anti-aliasing and upscaling
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 ``quality.temporalAA`` of ``taa`` or ``taau`` with ``quality.renderScale`` (:ref:`temporal-aa`) is drawn by
-:mod:`OpenGLContext.passes.webgputemporal`. The frame plan, the Halton jitter and the settings of the resolve
+:mod:`OpenGLContext.passes.device.temporalresolve`. The frame plan, the Halton jitter and the settings of the resolve
 (the colour box's width, the Gaussian's deviation of 0.24 window pixels and the history length) are the GL
 resolve's; the resolve is ``shaders/slang/taa_resolve.slang``, a draw, and on a device that runs SPIR-V ``shaders/slang/taa_compute.slang``,
 which also writes the bloom's bright pass (:ref:`vulkan-post-passes`).
@@ -2514,10 +2512,10 @@ Motion of shapes
 
 A shape that moves on its own needs its own motion in the resolve: where its surface point projected in the frame before, less where it
 projects now. The G-buffer has no room for it (a seventh attachment takes 36 bytes a sample, over the 32 a device guarantees), so
-:mod:`OpenGLContext.passes.webgpumotion` draws it in a pass of its own, after the colour passes, in every frame the resolve runs
+:mod:`OpenGLContext.passes.device.motionbuffers` draws it in a pass of its own, after the colour passes, in every frame the resolve runs
 (``taa`` or ``taau``), with or without the G-buffer options.
 
-* :class:`~OpenGLContext.passes.webgpumotion.ShapeHistory` keeps each shape's world transform and pose from one resolved frame to the next, by a
+* :class:`~OpenGLContext.passes.device.motionbuffers.ShapeHistory` keeps each shape's world transform and pose from one resolved frame to the next, by a
   token on the shape's path, with the camera's model-view and unjittered projection of the frame before. A shape whose transform or pose changed
   has moved; one that did not is carried by the camera, which the resolve's own reprojection follows. A skinned mesh's pose is its
   ``skin_version``, and a pose a compute pass writes (a ``Crowd`` posed on the GPU) is new in every frame.
@@ -2526,7 +2524,7 @@ projects now. The G-buffer has no room for it (a seventh attachment takes 36 byt
   with the depth the colour passes left held read-only and tested for equality, and ``GBUFFER_ONLY`` skipping the lights. The vertex entry places
   the vertex's own position by the matrices of the frame before and writes the clip position that gives in ``previous``; the fragment writes the
   difference from where the vertex is now in normalised device coordinates in red and green and 1 in alpha. The frame group of the pass holds three
-  storage buffers beside the frame block (:class:`~OpenGLContext.passes.webgpumotion.MotionBuffers`):
+  storage buffers beside the frame block (:class:`~OpenGLContext.passes.device.motionbuffers.MotionBuffers`):
 
   - ``motion_table``, this frame's unjittered projection, the frame before's, and the model-view each draw of one shape had; that draw's first
     instance is its place in the table.
@@ -2571,7 +2569,7 @@ corrections are recorded after the colour passes and before the temporal resolve
 
 The G-buffer pass
     A colour pass is the pass of every pipeline of a frame (terrain, vegetation, particles, text, lines), and a pipeline's
-    targets must match its pass, so the lit pass keeps its one colour target. :mod:`OpenGLContext.passes.webgpugbuffer`
+    targets must match its pass, so the lit pass keeps its one colour target. :mod:`OpenGLContext.passes.device.gbuffertargets`
     describes a second pass that draws the frame's opaque lit draws again (instanced groups and crowds included), and the opaque draws of
     the layers that write it (terrain, vegetation meshes and clumps), into six attachments, with the depth the colour passes left held
     read-only and tested for equality. The lit draws' pipelines are the lit pipelines with the fragment entries ``fragment_gbuffer`` and ``fragment_instanced_gbuffer`` of ``shaders/slang/pbr_lit.slang``;
@@ -2596,32 +2594,32 @@ The G-buffer pass
     target, the window's or ``quality.renderScale`` of it, and ``DeviceScreen.gbuffer_textures`` answers them for a frame that wrote them.
 
 Ambient occlusion
-    :mod:`OpenGLContext.passes.webgpuambientocclusion` records two draws, ``shaders/slang/gtao.slang`` at half size and
+    :mod:`OpenGLContext.passes.device.screenocclusion` records two draws, ``shaders/slang/gtao.slang`` at half size and
     ``shaders/slang/ao_apply.slang`` at the scene's size. They are ``gtao.frag`` and ``ao_apply.frag`` with the pixels counted from the
     bottom, as the GL passes count them, so each texel is the pixel the GL pass computes: on the floor and wall of
     ``test_ambient_occlusion.py`` the half-size result differs from the GL pass's by at most 0.0005 and the corrected colour by 0.
     The projection is the one the frame was drawn with, the jittered one under ``quality.temporalAA``.
 
 Reflections
-    :mod:`OpenGLContext.passes.webgpureflections` builds the nearest-depth pyramid (``shaders/slang/hiz.slang``, a draw a level over an
+    :mod:`OpenGLContext.passes.device.screenreflections` builds the nearest-depth pyramid (``shaders/slang/hiz.slang``, a draw a level over an
     R32F texture with a mip chain from half the depth's size, rows from the bottom), traces one ray a pixel at half size
     (``ssr_trace.slang``), filters and blends the rays at their size (``ssr_resolve.slang``) and corrects the colour (``ssr_apply.slang``,
     two targets: the colour and the specular light left uncovered, which the occlusion correction then scales). A hit is checked against
     the pyramid of the frame before, which the pass keeps beside this frame's. The finished frame's colour is copied to
-    :class:`~OpenGLContext.passes.webgpuframehistory.WebGPUFrameHistory` after the resolve, for the rays of the next frame. The first
+    :class:`~OpenGLContext.passes.device.colorhistory.ColorHistory` after the resolve, for the rays of the next frame. The first
     frame, a frame after a resize and a frame after the option was off trace nothing.
 
 Reflections, bounce light and occlusion together
     A frame with ``reflections.method='screen'`` and ``occlusion.method`` on applies both in one draw,
-    ``shaders/slang/screen_apply.slang`` (:mod:`OpenGLContext.passes.webgpuscreenapply`), which weighs the four half-size texels nearest
+    ``shaders/slang/screen_apply.slang`` (:mod:`OpenGLContext.passes.device.screencorrections`), which weighs the four half-size texels nearest
     a pixel by how alike their surface is once for the two signals. Where the frame has bounce light too, screen-space or ray traced,
     ``screen_apply_bounced.slang`` applies it between them in the same draw. The colour each leaves and the image-based light it leaves
     uncovered pass to the next as values. The picture is the one the draws make apart, to the rounding of the half-float textures between
     them (``tests/unit/test_webgpu_screen_apply.py``), and the frame has none of those textures: three of the frame's size for the bounce
-    light. ``webgpuscreenapply.FUSE`` set false gives each option a draw of its own, as a frame with only some of them has.
+    light. ``screencorrections.FUSE`` set false gives each option a draw of its own, as a frame with only some of them has.
 
 Bounce light
-    :mod:`OpenGLContext.passes.webgpugi` gathers the light of what is on screen: ``ssgi_trace.slang`` searches two slices through each
+    :mod:`OpenGLContext.passes.device.screenbounce` gathers the light of what is on screen: ``ssgi_trace.slang`` searches two slices through each
     pixel at half size and lends each surface it sees the colour it had a frame ago (the same history the reflections read),
     ``ssgi_resolve.slang`` filters and blends the estimates, and ``ssgi_apply.slang`` replaces the covered share of the image-based
     diffuse light by the seen colour times the diffuse colour attachment, leaving the rest for the occlusion correction to scale.
@@ -2750,7 +2748,7 @@ offers 16, which wgpu's OpenGL backend does, draws a surface with a chain as its
 
 A ``TextureProjector`` or ``TextureProjectorParallel`` that is ``on`` casts its picture as ``_projectors_inc.glsl`` does:
 ``projectorpass.cast_projectors`` chooses up to 4, each picture is stretched to 512 by 512 texels with a bilinear
-read at the texel centres (``webgpuscene.blit_linear``, what ``glBlitFramebuffer`` does) into a layer of one array, and
+read at the texel centres (``framescene.blit_linear``, what ``glBlitFramebuffer`` does) into a layer of one array, and
 the projectors' matrices, colours and places are the end of the ``Frame`` block.  A projector multiplies the diffuse
 colour on the faces turned toward it, the Phong diffuse colour of a document and the emissive colour of an unlit surface; its
 scope is a light's and its bit of the scope mask is 16 and up.  It sends its picture's proportions as ``aspectRatio``.  A picture that
@@ -2801,7 +2799,7 @@ Environment probe
 
 ``ibl='full'`` (and ``auto`` on a hardware adapter, where GL chooses the same) lights a
 surface from a probe built on the device with render passes, as ``IBLProbe`` builds it
-for GL.  ``shaders/slang/ibl.slang`` holds the passes, ``passes/webgpuibl.py`` the choice of
+for GL.  ``shaders/slang/ibl.slang`` holds the passes, ``passes/device/environmentprobe.py`` the choice of
 environment and the build, and ``pbr_lit.slang`` reads the result as ``pbr.frag``'s
 ``iblMode`` 2 does.  The probe is three textures of half floats:
 
@@ -2855,7 +2853,7 @@ does not give a black probe.  The probe is built on the first frame that asks fo
 one submission of 85 passes, and again when the light or its fields, the registered
 panorama or the face set changes.  A panorama that replaces the one a probe was made from is
 drawn 8 passes a frame (``PROBE_STEP_PASSES``, about 4 ms of recording) by
-``webgpuibl.ProbeBuild``, and the previous probe lights the frames until the last pass is
+``environmentprobe.ProbeBuild``, and the previous probe lights the frames until the last pass is
 submitted; every other change is drawn in the frame that finds it.  A build that fails is logged once and the frame is lit
 by the analytic sky.  With ``ibl`` ``auto`` on an adapter that would choose ``full``, the mode drops to
 ``analytic`` while the median frame rate of the last frames stays under 45 for 30 frames and climbs back
@@ -2881,7 +2879,7 @@ answer is kept for the life of the device.
   drawn over the same colour and depth targets, farthest first by the eye-space depth of each
   draw's origin.  The backdrop has 8-bit channels where the frame is drawn for the display and
   half floats where it is drawn as linear HDR for the bloom and screen-space passes, so light
-  past 1 reaches the glass (``webgpuglass.backdrop_format``), as on GL.  Level 0 is the picture,
+  past 1 reaches the glass (``glassdraws.backdrop_format``), as on GL.  Level 0 is the picture,
   and each level is one bilinear read of the level above at the middle of its texels, which is how a GPU blit
   makes it: the 2 by 2 average where the level above has even sides.  A device that makes mip levels
   (``generates_mipmaps``) makes them with blits in one step of the frame (``Frame.generate_mipmaps``), and
@@ -2912,15 +2910,15 @@ its dielectric F0 from ``ior``.
 
 In ``full``, the thickness is measured as on GL (:ref:`pbr-volume-thickness`).  After the backdrop
 is copied, the glass draws are drawn once more, front faces culled, into a 32-bit float target of
-the frame's size with a depth buffer of its own (``webgpuglass.BackFaces``, the ``fragment_back_face``
+the frame's size with a depth buffer of its own (``glassdraws.BackFaces``, the ``fragment_back_face``
 entry point): the eye-space point of the nearest back face at each pixel, 1 in its alpha.  A
 front-facing glass fragment reads its pixel there and is drawn with the smaller of its declared
 thickness and its distance to that point; a pixel with no back face, or one whose face is nearer
-the eye than the fragment, keeps the declared thickness (``webgpuglass.measured_thickness``).  The
+the eye than the fragment, keeps the declared thickness (``glassdraws.measured_thickness``).  The
 target is read in the scatter buffer's binding, which adds no texture to the fragment stage, so
 glass whose material scatters light beneath its surface reads the scatter buffer there and keeps
 its declared thickness.  Lines, points, the edges of the ``wireframe`` shading and draws that
-``ClipPlanes`` clip are not drawn as back faces (``webgpuglass.back_face_draws``).  A frame with no
+``ClipPlanes`` clip are not drawn as back faces (``glassdraws.back_face_draws``).  A frame with no
 glass in ``full`` draws no back faces, and a device that cannot render to ``rgba32float`` draws
 none and keeps the declared thickness.
 
@@ -3013,7 +3011,7 @@ Layer stacks and views
 ~~~~~~~~~~~~~~~~~~~~~~~
 
 A context with several views (:doc:`multiview`) draws each view of its ``ViewLayout`` as parts too, and a scene with a ``LayerSet``, or with ``Viewport`` nodes or ``LayoutGroup`` viewports that clip their children, is drawn as a stack
-of parts (``webgpuparts``, ``multiview/layers.py``), as :mod:`OpenGLContext.passes.layerpass` draws it.  Each part is a rectangle of
+of parts (``frameparts``, ``multiview/layers.py``), as :mod:`OpenGLContext.passes.layerpass` draws it.  Each part is a rectangle of
 the target drawn through a camera with its own ``Frame`` block, draws, lights, background, fog and bindables:
 
 * The layers of ``order`` are drawn bottom first, each over the one beneath it.  A layer above the bottom clears the depth in its
@@ -3063,7 +3061,7 @@ Generated textures
 
 A ``GeneratedCubeMapTexture`` is the scene drawn into the six faces of a cube from the local origin of the shape wearing it, and a
 ``RenderedTexture`` the scene, or its own ``scene``, drawn into a picture from its ``viewpoint`` or the camera's, with its own
-``background`` and ``fog`` where it has them (``webgpugenerated``, ``generatedtextures``).  They are drawn as the GL pass draws them:
+``background`` and ``fog`` where it has them (``generatedtargets``, ``generatedtextures``).  They are drawn as the GL pass draws them:
 
 * A shape that wears one asks for it each frame it is drawn, and a texture asked for last frame that its ``update`` makes due is
   drawn before anything else this frame (``GeneratedSchedule``): ``NONE`` once, ``NEXT_FRAME_ONLY`` once more and then ``NONE``,
@@ -3078,7 +3076,7 @@ A ``GeneratedCubeMapTexture`` is the scene drawn into the six faces of a cube fr
   scene that is drawn and its headlight the one its NavigationInfo says (a ``scene`` of a ``RenderedTexture`` with none has the default
   headlight).  In a scene with a ``LayerSet`` the frame's own scene is drawn in the layer navigation drives, and its Billboards are turned for the cameras of the frame that draws it.
 * A ``RenderedTexture`` is read through a copy with a mip chain, each level the bilinear read of the one above
-  (``webgpuglass.Backdrop``).  A ``GeneratedCubeMapTexture`` has a mip chain down to one texel, made after its six faces are drawn: each level of
+  (``glassdraws.Backdrop``).  A ``GeneratedCubeMapTexture`` has a mip chain down to one texel, made after its six faces are drawn: each level of
   a face is the bilinear read of the one above (``face_downsample_fragment`` in ``shaders/slang/generated.slang``, one pass for each level and
   face), the 2 by 2 average of a face of even sides, as ``glGenerateMipmap`` makes the GL cube's.  A cube read at a distance blurs
   as GL's does.  A ``RenderedTexture`` with ``depthMap`` true is read as the depth buffer as a grey picture (``depth_fragment`` writes the
@@ -3178,12 +3176,12 @@ none stay offscreen, as the suite needs them to.
   lost is configured again and the frame skipped; a window with nothing to show (wgpu's ``DrawCancelled``, which a hidden or covered
   window raises from ``get_current_texture``) skips the frame with the surface left as it is (``render.device.SurfaceOccluded``).
 * ``windowsystem.webgpupresent`` holds the decisions and the copy as a plain object over the
-  ``render.device.Surface`` interface (``capabilities``, ``configure``, ``acquire``, ``present``); ``renderapi.webgpu.surface``
+  ``render.device.Surface`` interface (``capabilities``, ``configure``, ``acquire``, ``present``); ``backends.webgpu.surface``
   is that interface over wgpu's canvas context, which wgpu-py makes from the native window and display handles
   GLFW gives (X11, Wayland, Windows, macOS).
 * The adapter must be able to present to the window.  The window system makes the canvas context first and
   asks wgpu, once for each backend that has an adapter, which adapters can render to its surface
-  (``renderapi/webgpu/presentable.py``).  Where the adapter that ``OPENGLCONTEXT_WEBGPU_ADAPTER`` or
+  (``backends/webgpu/presentable.py``).  Where the adapter that ``OPENGLCONTEXT_WEBGPU_ADAPTER`` or
   ``webgpuAdapter`` chose is not among them, ``open`` raises ``NotPresentable`` (a ``DeviceUnavailable``)
   naming the adapter, the ``webgpu-glfw`` window system and the adapters that can present, and no surface is
   configured.  wgpu configures a surface for any adapter and aborts the process when the adapter cannot
@@ -3200,7 +3198,7 @@ none stay offscreen, as the suite needs them to.
   after presenting through wgpu calls ``terminateGLFW()`` in place of ``glfw.terminate()``, after the window system's
   ``release()``.
 * ``release()`` gives back the presenter's surface, the device, the canvas context's native surface (the wgpu-py context's
-  ``_release``, through ``renderapi.webgpu.surface.release_canvas``) and then the window, in that order.  The canvas
+  ``_release``, through ``backends.webgpu.surface.release_canvas``) and then the window, in that order.  The canvas
   context is released there rather than with its Python object, so a reference that outlives the window system cannot
   put the release of the surface after the display has closed.
 

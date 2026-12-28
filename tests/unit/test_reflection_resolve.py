@@ -8,8 +8,9 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
-from OpenGLContext.passes import shadowmath, webgpureflections  # noqa: E402 after the skip
-from OpenGLContext.passes.webgpuscreenpass import COLOUR, SAMPLED, ScreenPass  # noqa: E402 after the skip
+from OpenGLContext.passes import shadowmath  # noqa: E402 after the skip
+from OpenGLContext.passes.device import screenreflections  # noqa: E402 after the skip
+from OpenGLContext.passes.device.fullscreenpass import COLOUR, SAMPLED, ScreenPass  # noqa: E402 after the skip
 from OpenGLContext.render.device import TextureFormat, TextureUsage  # noqa: E402 after the skip
 
 HALF = 16
@@ -37,9 +38,9 @@ def texture(device, image):
 def resolved(device, roughness, then=5.0, rays=HIT, **view):
     """The filtered pixels of a surface 5 m away of ``roughness``, whose frame before showed a surface ``then`` metres away."""
     screen = ScreenPass(device, 'ssr_resolve', 'resolve_fragment', (TextureFormat.RGBA16_FLOAT,),
-                        (COLOUR, COLOUR, COLOUR, SAMPLED, COLOUR), webgpureflections.BLOCK_BYTES, filter='linear')
+                        (COLOUR, COLOUR, COLOUR, SAMPLED, COLOUR), screenreflections.BLOCK_BYTES, filter='linear')
     output = device.create_texture(HALF, HALF, TextureFormat.RGBA16_FLOAT, USAGE)
-    packed = webgpureflections.block(PROJECTION, PROJECTION, (2 * HALF, 2 * HALF), (HALF, HALF), 0.6, 0.1, 0, 10.0, True, 1,
+    packed = screenreflections.block(PROJECTION, PROJECTION, (2 * HALF, 2 * HALF), (HALF, HALF), 0.6, 0.1, 0, 10.0, True, 1,
                                      WEIGHT, True, **view)
     try:
         frame = device.begin_frame()
@@ -89,9 +90,9 @@ def test_a_still_view_finds_each_pixels_history_on_its_own_texel(device, scene):
     ramp = np.zeros((HALF, HALF, 4), 'f2')
     ramp[...] = (np.arange(HALF) / HALF)[None, :, None]
     screen = ScreenPass(device, 'ssr_resolve', 'resolve_fragment', (TextureFormat.RGBA16_FLOAT,),
-                        (COLOUR, COLOUR, COLOUR, SAMPLED, COLOUR), webgpureflections.BLOCK_BYTES, filter='linear')
+                        (COLOUR, COLOUR, COLOUR, SAMPLED, COLOUR), screenreflections.BLOCK_BYTES, filter='linear')
     output = device.create_texture(HALF, HALF, TextureFormat.RGBA16_FLOAT, USAGE)
-    packed = webgpureflections.block(PROJECTION, PROJECTION, (scene, scene), (HALF, HALF), 0.6, 0.1, 0, 10.0, True, 1, 0.0, True,
+    packed = screenreflections.block(PROJECTION, PROJECTION, (scene, scene), (HALF, HALF), 0.6, 0.1, 0, 10.0, True, 1, 0.0, True,
                                      still=True)
     made = device.create_texture(HALF, HALF, TextureFormat.RGBA16_FLOAT, USAGE)
     made.write(ramp)

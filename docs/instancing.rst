@@ -592,5 +592,5 @@ mesh as one instanced draw per shadow map, from a table of their matrices in the
 light's view. A frame's records are kept to the device's storage binding size
 (128 MiB by default, which is 699,050 instances of 192 bytes); the groups past
 that are drawn one shape at a time. Blended shapes are never grouped, as on GL.
-``context._webgpuPass.stats`` counts the frame's shapes, draws, instance groups and
+``context._devicePass.stats`` counts the frame's shapes, draws, instance groups and
 instances as ``RenderStats`` does for GL.

@@ -144,21 +144,21 @@ def test_a_context_that_prefers_es_falls_back_to_desktop_gl_where_es_will_not_im
 
 class TestTheInstallInstruction:
     def test_desktop_gl_has_none(self):
-        from OpenGLContext.renderapi import contexts
+        from OpenGLContext.render import contexts
         from OpenGLContext.windowsystem import WindowSystemImportFailed
 
         error = WindowSystemImportFailed("The 'glfw' window system will not import: no glfw")
         assert contexts.explain_import_failure('gl', error) is error
 
     def test_a_window_system_that_is_simply_not_registered_gets_no_instruction(self):
-        from OpenGLContext.renderapi import contexts
+        from OpenGLContext.render import contexts
         from OpenGLContext.windowsystem import WindowSystemUnavailable
 
         error = WindowSystemUnavailable("No window system is registered as 'x'")
         assert contexts.explain_import_failure('webgpu', error) is error
 
     def test_webgpu_and_gles_append_what_they_need(self):
-        from OpenGLContext.renderapi import contexts
+        from OpenGLContext.render import contexts
         from OpenGLContext.windowsystem import WindowSystemImportFailed
 
         error = WindowSystemImportFailed("The 'webgpu-glfw' window system will not import: x")

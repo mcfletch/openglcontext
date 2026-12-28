@@ -1,4 +1,4 @@
-// The fog grid integrated along each column of the view (passes/webgpufog.py): the cell of slice k comes out holding the light
+// The fog grid integrated along each column of the view (passes/device/fogpasses.py): the cell of slice k comes out holding the light
 // scattered toward the eye by the medium of slices 0 to k, and the share of the light behind it that reaches the eye through them.
 // A slice is as thick as the ray through it is long, which is its depth times the length of the ray at one metre of depth
 // (eye_ray).  The light of a slice is the integral of its source against the transmittance within it, as Hillaire's

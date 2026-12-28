@@ -2,7 +2,7 @@
 
 A pixel is covered by a few transparent layers over an opaque background.  The sorted result lays the layers over the background from the
 farthest to the nearest with the ``over`` operator.  The engine draws the layers in any order into two targets and composites once
-(``passes/webgpuoit.py``, ``fragment_weighted`` of ``shaders/slang/pbr_lit.slang``, ``oit.slang``): the first target adds each layer's colour
+(``passes/device/oittargets.py``, ``fragment_weighted`` of ``shaders/slang/pbr_lit.slang``, ``oit.slang``): the first target adds each layer's colour
 times its opacity ``a`` and weight ``w`` and keeps the product of ``1 - a`` in its alpha, the second adds ``a w``, and the composite lays
 ``(1 - product) * sum(c a w) / sum(a w)`` over the background.  Both targets are 16-bit floats, which :func:`weighted_blended` rounds to
 in each addition.

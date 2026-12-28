@@ -10,7 +10,7 @@ from OpenGLContext import renderoptions
 from OpenGLContext.contextdefinition import ContextDefinition
 from OpenGLContext.passes.dynamicresolution import DynamicResolution
 from OpenGLContext.passes.qualityladder import LEVEL_DETAIL, MERGE_DISTANCE, RUNGS, SETTINGS, QualityGovernor, QualityLadder, rungs_for
-from OpenGLContext.passes.webgpuquality import VARIABLES, QualityPacer
+from OpenGLContext.passes.device.qualitypacer import VARIABLES, QualityPacer
 from OpenGLContext.ui import settings as settings_screen
 from OpenGLContext.ui.metrics import FontMetrics
 from OpenGLContext.rendersettings import merged
@@ -264,7 +264,7 @@ class TestWhatThePacerSays:
                 timer.tag = (cpu, pacer.rung, driver.dynamic.scale)
                 pacer.begin(context, device, driver, loading=loading)
 
-        caplog.set_level(logging.INFO, logger='OpenGLContext.passes.webgpuquality')
+        caplog.set_level(logging.INFO, logger='OpenGLContext.passes.device.qualitypacer')
         pacer.begin(context, device, driver)
         return pacer, driver, give
 
@@ -322,7 +322,7 @@ class TestWhatThePacerSays:
     def test_nothing_is_said_while_the_frame_is_under_the_target(self, caplog, unpinned):
         pacer, driver, give = self.pacer(caplog)
         give(9.0, frames=50)
-        assert not [each for each in caplog.records if each.name.endswith('webgpuquality') and each.levelno >= logging.INFO]
+        assert not [each for each in caplog.records if each.name.endswith('qualitypacer') and each.levelno >= logging.INFO]
 
 
 class TestWhereTheFrameStaysOverTheTarget:

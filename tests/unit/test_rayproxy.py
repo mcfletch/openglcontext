@@ -1,6 +1,6 @@
 """RayProxy: shapes the ray scene holds and the frame does not draw, and Shape.visibleToRays (no GL)."""
 from OpenGLContext.loaders.loader import Loader
-from OpenGLContext.passes import webgpuscene
+from OpenGLContext.passes.device import framescene
 from OpenGLContext.scenegraph import boundingvolume, rayproxy
 from OpenGLContext.scenegraph.basenodes import Appearance, Box, Group, Shape, Transform
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
@@ -36,7 +36,7 @@ def test_a_proxy_draws_nothing_and_has_no_extent():
 def test_a_walk_lists_the_proxies_and_not_the_shapes_under_them():
     proxy = rayproxy.RayProxy(children=[shape()])
     drawn = shape()
-    walked = webgpuscene.walk([Group(children=[drawn, proxy])])
+    walked = framescene.walk([Group(children=[drawn, proxy])])
     assert [path[-1] for path in walked.ray_proxies] == [proxy]
     assert [found for found, _path in walked.shapes] == [drawn]
 
@@ -54,7 +54,7 @@ class TestTheShapesUnderTheProxiesOfAFrame:
     """:class:`~OpenGLContext.scenegraph.rayproxy.ProxyShapes`: found once, and again where a field they were found through is set."""
 
     def frame(self, proxy):
-        walked = webgpuscene.walk([Group(children=[proxy])])
+        walked = framescene.walk([Group(children=[proxy])])
         return rayproxy.ProxyShapes(), walked.ray_proxies
 
     def test_each_shape_comes_with_the_path_that_places_it(self):

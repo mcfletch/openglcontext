@@ -1,18 +1,18 @@
-// The alpha test of rays (passes/webgpurays.py): a placement whose material is alpha-masked (glTF's MASK) is not opaque to a ray
+// The alpha test of rays (passes/device/rayrecords.py): a placement whose material is alpha-masked (glTF's MASK) is not opaque to a ray
 // query, which offers each triangle it meets as a candidate; `alpha_keeps` reads the placement's hit record, interpolates the
 // triangle's texture coordinates at the candidate and commits the hit where the base colour map's alpha, times the vertex colours' where the material
 // has them, is at least the cutoff, which is the material's over the base colour factor's alpha.
 //
 // A module declares `ray_scene`, defines RAY_ALPHA_GROUP and RAY_ALPHA_BASE, the group and first binding of the five bindings below, and
 // includes this file.  Its pipeline's layout has, from that binding on, the hit records, the vertices and the indices of the hit meshes, the
-// table of their textures and the sampler that reads it (webgpurays.FrameRays; webgpurays.alpha_layout and alpha_bindings).
+// table of their textures and the sampler that reads it (rayrecords.FrameRays; rayrecords.alpha_layout and alpha_bindings).
 #ifndef OGLC_RAY_ALPHA
 #define OGLC_RAY_ALPHA
 
 #define HIT_TEXTURES 1024
 
 // The masks of rays that are samples of an estimate the filters and the frames average (the bounce light, occlusion, the reflections of rough surfaces
-// and the soft shadows of sampled lights), by the placements they meet (webgpurays.THINNED_SEEN and THINNED_CASTS).  A scene whose masked meshes
+// and the soft shadows of sampled lights), by the placements they meet (rayrecords.THINNED_SEEN and THINNED_CASTS).  A scene whose masked meshes
 // are placed beside thinned copies of them gives those rays the copies, which are opaque, and the others the meshes; a scene without them gives these
 // rays the same as the others.
 static const uint THINNED_SEEN = 8u;
@@ -23,7 +23,7 @@ static const uint THINNED_CASTS = 16u;
 #define ALPHA_RAY_FLAGS RAY_FLAG_NONE
 #endif
 
-// The material and vertices of what a ray met, by the data of its placement (passes/webgpurays.py).
+// The material and vertices of what a ray met, by the data of its placement (passes/device/rayrecords.py).
 struct HitRecord {
     // rgb: the base colour factor, linear, w: 1 for a material the weather does not wet
     float4 base;

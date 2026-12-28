@@ -1,5 +1,5 @@
-// The light that reaches the eye through glass, followed by ray query through every surface of glass on its way (passes/webgpurays.py places
-// the glass of a frame whose reflections are traced, webgpurays.GLASS).  The ray bends in at the fragment, bends out or is turned back
+// The light that reaches the eye through glass, followed by ray query through every surface of glass on its way (passes/device/rayrecords.py places
+// the glass of a frame whose reflections are traced, rayrecords.GLASS).  The ray bends in at the fragment, bends out or is turned back
 // inside at each surface it meets after it, and the picture behind the glass is read where the ray ends: at the opaque surface it meets, or in
 // the direction it leaves the scene, blurred as much as the glass draws the picture together there.  Each surface adds the light it mirrors.
 // A solid ball turns what is behind it round, and the wall of a vessel shows it nearly where it is.  Glass whose material has no thickness is
@@ -9,7 +9,7 @@
 #include "_lit_environment.slang"
 #include "_lit_rays.slang"
 
-// The masks of the placements of glass and of the surfaces reflections show (webgpurays.GLASS, SEEN).
+// The masks of the placements of glass and of the surfaces reflections show (rayrecords.GLASS, SEEN).
 static const uint GLASS_MASK = 128u;
 static const uint OPAQUE_MASK = 2u;
 // The surfaces of glass a ray is followed through past the fragment's own.  Two vessels, one behind the other, have 7.

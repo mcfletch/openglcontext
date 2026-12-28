@@ -8,7 +8,7 @@
 struct WaterDraw {
     float4x4 model_view;
     float4x4 normal_matrix;
-    // the wave of the sheet's style (webgpustate.wave_rows)
+    // the wave of the sheet's style (statetable.wave_rows)
     float4 wave0;
     float4 wave1;
     float4 wave2;

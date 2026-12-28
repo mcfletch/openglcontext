@@ -1,4 +1,4 @@
-// Screen-space diffuse bounce light at half resolution: ssgi_trace.frag in Slang (passes/webgpugi.py). Two slices through each pixel, a
+// Screen-space diffuse bounce light at half resolution: ssgi_trace.frag in Slang (passes/device/screenbounce.py). Two slices through each pixel, a
 // search along each side of them as ambient occlusion's: a sample above the horizon found so far is a surface the pixel sees, and it
 // lends its colour from the frame before, taken where it was a frame ago, weighted by the cosine of the angle it makes with the normal
 // and by a falloff with distance. The output is the mean radiance of what the pixel sees, multiplied by the share of its

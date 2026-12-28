@@ -8,7 +8,7 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
-from OpenGLContext.passes.webgpupass import WebGPUPass  # noqa: E402 after the skip
+from OpenGLContext.passes.device.devicepass import DevicePass  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
 from tests.unit import webgpu_light_scenes as scenes  # noqa: E402 after the skip
 from OpenGLContext.rendersettings import merged
@@ -21,13 +21,13 @@ SIZE = (96, 72)
 def drawn(monkeypatch, count=3, **definition):
     """The last of ``count`` frames of lit floor under 30 lamps, and how many times the frames drew a prepass."""
     prepasses = []
-    kept = WebGPUPass.encode_prepass
+    kept = DevicePass.encode_prepass
 
     def encode(self, *given):
         prepasses.append(self.frame_state.traced)
         return kept(self, *given)
 
-    monkeypatch.setattr(WebGPUPass, 'encode_prepass', encode)
+    monkeypatch.setattr(DevicePass, 'encode_prepass', encode)
     fields = dict(shadowing={'method': 'maps'}, quality={'temporalAA': 'off'}, bloom=False)
     fields = merged(fields, definition)
     with scene_context(scenes.lit_floor(scenes.lamps(30, side=10.0, radius=5.0, intensity=1.0)), size=SIZE, api='vulkan', software=True, ibl='off',

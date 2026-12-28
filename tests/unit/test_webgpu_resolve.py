@@ -1,16 +1,17 @@
 """The temporal resolve on a WebGPU device: converging on the anti-aliased image, and carrying history through a moving camera.
 
 The cases of ``test_taa_resolve.py`` (GL) with the same thresholds. A slanted edge is drawn with each frame's jittered projection
-into an HDR colour and a depth target, resolved by :class:`~OpenGLContext.passes.webgputemporal.WebGPUResolve`, and compared with the
+into an HDR colour and a depth target, resolved by :class:`~OpenGLContext.passes.device.temporalresolve.HistoryResolve`, and compared with the
 same edge drawn at eight times the size and averaged down, which is the coverage each pixel should converge to.
 """
 import numpy as np
 import pytest
 
-from OpenGLContext.backends.webgpu import pipelines
-from OpenGLContext.passes import shadowmath, temporalaa, webgpuscene
+from OpenGLContext.backends.common import pipelines
+from OpenGLContext.passes import shadowmath, temporalaa
+from OpenGLContext.passes.device import framescene
 from OpenGLContext.passes.taapass import camera_motion_pixels
-from OpenGLContext.passes.webgputemporal import HDR_FORMAT, RESOLVE_BYTES, WebGPUResolve, resolve_settings
+from OpenGLContext.passes.device.temporalresolve import HDR_FORMAT, RESOLVE_BYTES, HistoryResolve, resolve_settings
 from OpenGLContext.render.device import (
     BindingKind, BindingLayout, BufferBinding, BufferUsage, CompareFunction, DepthState, ShaderStages, TextureFormat, TextureUsage,
 )
@@ -50,7 +51,7 @@ class Edges:
                 self.device.create_texture(size, size, TextureFormat.DEPTH24, usage))
 
     def draw(self, commands, colour, depth, view_projection):
-        self.block.write(webgpuscene.matrix_bytes(webgpuscene.webgpu_clip(view_projection)))
+        self.block.write(framescene.matrix_bytes(framescene.device_clip(view_projection)))
         with commands.render_pass(colour, depth, clear=(0.0, 0.0, 0.0, 1.0)) as encoder:
             encoder.set_pipeline(self.pipeline)
             encoder.set_bind_group(0, self.group)
@@ -89,7 +90,7 @@ def resolved_after(edges, plan, shifts, believed=None, rise=0.0):
     ``rise`` is the camera's height above where it started, in the same unit, in every frame.
     """
     device = edges.device
-    resolve = WebGPUResolve(device)
+    resolve = HistoryResolve(device)
     inside = round(SIZE * plan.effective_scale)
     colour, depth = edges.targets(inside)
     image = None
@@ -175,7 +176,7 @@ def test_a_still_edge_converges_on_the_coverage_each_pixel_has(edges):
 
 def test_a_flat_image_stays_flat_through_every_frame(edges):
     device = edges.device
-    resolve = WebGPUResolve(device)
+    resolve = HistoryResolve(device)
     colour, depth = edges.targets(SIZE)
     plan = temporalaa.TemporalPlan(mode='taa')
     for _ in range(5):
@@ -222,7 +223,7 @@ def test_a_reset_gives_the_frame_as_it_was_drawn(edges):
 
 def test_the_history_is_made_again_for_a_window_of_another_size(edges):
     device = edges.device
-    resolve = WebGPUResolve(device)
+    resolve = HistoryResolve(device)
     plan = temporalaa.TemporalPlan(mode='taa')
     for size in (SIZE, SIZE, SIZE // 2):
         colour, depth = edges.targets(size)
@@ -240,7 +241,7 @@ def test_a_resolve_with_no_frame_to_record_into_says_so(edges):
     plan = temporalaa.TemporalPlan(mode='taa')
     planned = plan.begin_frame(size=(SIZE, SIZE), fov=1.0, layout='one', scene=1)
     with pytest.raises(RuntimeError, match='begin'):
-        WebGPUResolve(edges.device).resolve(colour, depth, planned, view_projection())
+        HistoryResolve(edges.device).resolve(colour, depth, planned, view_projection())
 
 
 def bilinear_up(image, size):
@@ -270,7 +271,7 @@ class TestUpscaling:
 
     def test_a_flat_image_stays_flat_through_every_frame(self, edges):
         device = edges.device
-        resolve = WebGPUResolve(device)
+        resolve = HistoryResolve(device)
         colour, depth = edges.targets(SIZE // 2)
         plan = temporalaa.TemporalPlan(mode='taau', scale=0.5)
         for _ in range(5):

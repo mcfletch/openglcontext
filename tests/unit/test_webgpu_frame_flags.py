@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from OpenGLContext.passes.webgpupassstate import PassReads
+from OpenGLContext.passes.device.passstates import PassReads
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.helpers import scenes
 from tests.unit import webgpu_volume_scenes as volume_scenes
@@ -37,7 +37,7 @@ def test_a_frame_that_fails_while_a_pass_reads_leaves_the_next_as_it_was(childre
     with scene_context(children(), size=SIZE, api='webgpu', ibl='off', **fields) as context:
         for _ in range(3):
             before = drawn_image(context)
-        state = failing_encode(context._webgpuPass, lambda reads: getattr(reads, read) is not None)
+        state = failing_encode(context._devicePass, lambda reads: getattr(reads, read) is not None)
         with pytest.raises(RuntimeError, match='while encoding'):
             context.OnDraw(force=1)
         assert state['raised']
@@ -48,5 +48,5 @@ class TestFlagsAFrameBeginsWith:
     def test_a_stale_hdr_flag_does_not_reach_the_frame(self):
         with scene_context(scenes.sphere_that_scatters(), size=SIZE, api='webgpu', ibl='off') as context:
             expected = drawn_image(context)
-            context._webgpuPass._hdr = True
+            context._devicePass._hdr = True
             assert np.array_equal(drawn_image(context), expected)

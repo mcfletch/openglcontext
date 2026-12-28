@@ -2,7 +2,7 @@
 
 The room has a white floor, a red wall at the left that a sun lights, and a white wall at the back that the sun only grazes. The script
 draws a few frames, prints how many frames the bounce light still needs (``Context.framesToConverge``), the targets the pass wrote
-(``webgpudebug.names``) and the mean colour of the back wall with the bounce light off and on. The back wall receives light from
+(``debugtargets.names``) and the mean colour of the back wall with the bounce light off and on. The back wall receives light from
 the lit floor and the lit red wall through the bounce light alone, so it takes red with the option on.
 
 ``software=False`` draws on the graphics card; ``--size`` and ``--frames`` set the window and the frames drawn. A device without ray
@@ -17,7 +17,7 @@ from typing import Any, NamedTuple, Optional
 
 import numpy as np
 
-from OpenGLContext.passes import webgpudebug, webgpurayreflections
+from OpenGLContext.passes.device import debugtargets, rayreflections
 from OpenGLContext.scenegraph.basenodes import (
     Appearance, Box, DirectionalLight, NavigationInfo, Shape, Transform, Viewpoint,
 )
@@ -71,7 +71,7 @@ def draw(size: int = 64, frames: int = 6, software: bool = True, **options: Any)
     """
     with scene_context(room(), size=(size, size), api='vulkan', software=software, ibl='off', **merged({'shadowing': {'method': 'rays'}}, options)) as context:
         device = context.windowsystem.device
-        if not webgpurayreflections.supported(device):
+        if not rayreflections.supported(device):
             return Drawn(0, [], np.zeros((size, size, 3), np.uint8), '%s has no ray queries and a table of enough textures' % (device.description,))
         picture = drawn_image(context)
         for _ in range(BUILD_LIMIT):
@@ -80,7 +80,7 @@ def draw(size: int = 64, frames: int = 6, software: bool = True, **options: Any)
             picture = drawn_image(context)
         for _ in range(frames):
             picture = drawn_image(context)
-        return Drawn(int(context.framesToConverge()), webgpudebug.names(context), picture)
+        return Drawn(int(context.framesToConverge()), debugtargets.names(context), picture)
 
 
 def back_wall(picture: np.ndarray) -> np.ndarray:

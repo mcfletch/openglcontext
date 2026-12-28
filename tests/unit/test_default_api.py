@@ -13,7 +13,7 @@ from OpenGLContext.capture import read_back_buffer
 from OpenGLContext.contextdefinition import ContextDefinition
 from OpenGLContext.render import api as render_api, backend as render_backend
 from OpenGLContext.render.device import APIUnavailable, DeviceUnavailable
-from OpenGLContext.renderapi import contexts
+from OpenGLContext.render import contexts
 from OpenGLContext.testing.glcontext import gl_available
 from OpenGLContext.testing.scenes import scene_context
 from OpenGLContext.video import commandline, recorder

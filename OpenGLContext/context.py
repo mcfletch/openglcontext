@@ -48,7 +48,7 @@ from OpenGLContext.contextservices import ContextServices
 from OpenGLContext.sessionhooks import SessionHooks
 from OpenGLContext.events import pickqueue
 from OpenGLContext.windowopening import WindowOpening, field_is_set
-from OpenGLContext.renderapi import contexts as renderapi_contexts
+from OpenGLContext.render import contexts as render_contexts
 from vrml.vrml97 import nodetypes
 from vrml import node, cache
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Optional, TypeVar, cast
@@ -521,7 +521,7 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         every one is unavailable the error is an ``APIUnavailable`` giving each reason.
         With no ``apiFallback`` the error is the one the API raised.
 
-        Where nothing names the API (:func:`~OpenGLContext.renderapi.contexts.by_default`)
+        Where nothing names the API (:func:`~OpenGLContext.render.contexts.by_default`)
         and the platform's default cannot open here, or its backend says it is
         not to be used unasked, ``gl`` is tried after any ``apiFallback``, and the
         reason is logged once.
@@ -589,7 +589,7 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         preference = cls.getWindowSystemPreference()
         try:
             if not requested and not environment and api.windowsystem:
-                if renderapi_contexts.by_default(definition):
+                if render_contexts.by_default(definition):
                     # Nobody asked for this API, so the context opens a window as
                     # a GL one would, on the same toolkit, as this API opens it.
                     toolkit = _windowsystem.choose(
@@ -610,17 +610,17 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
                 systems=_windowsystem.load,
             )
         except _windowsystem.WindowSystemImportFailed as error:
-            raise renderapi_contexts.explain_import_failure(
+            raise render_contexts.explain_import_failure(
                 str(definition.api), error) from error
 
     def createWindowSystem(self, definition: ContextDefinition) -> WindowSystem:
         """The window system this context draws through, not yet opened."""
         name = self.chooseWindowSystem(definition)
-        renderapi_contexts.require_window_system(str(definition.api), name)
+        render_contexts.require_window_system(str(definition.api), name)
         try:
             chosen = _windowsystem.load(name)
         except _windowsystem.WindowSystemImportFailed as error:
-            raise renderapi_contexts.explain_import_failure(
+            raise render_contexts.explain_import_failure(
                 str(definition.api), error) from error
         return chosen(_composed(self))
 
@@ -836,7 +836,7 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         to set.  :attr:`profile` and :attr:`windowSystemName` are applied over
         the class's declaration, and under anything the caller passed.
         :attr:`api` and :attr:`supportedAPIs` apply to every definition: see
-        :func:`~OpenGLContext.renderapi.contexts.settle_declared`.
+        :func:`~OpenGLContext.render.contexts.settle_declared`.
 
         A declared definition is *copied*, never handed out: a context writes
         its own size back to its definition as the window is resized, and two
@@ -882,15 +882,15 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
             # whatever its base declared.
             definition.windowsystem = cls.windowSystemName
         apis = (cls.api,) if cls.api else cls.supportedAPIs
-        renderapi_contexts.settle_default(
+        render_contexts.settle_default(
             definition, apis, overrides_render=cls.Render is not ContextCore.Render,
             program=cls.__name__)
         if apis:
-            renderapi_contexts.settle_declared(
+            render_contexts.settle_declared(
                 definition, apis, named=field_is_set(definition, 'api'), program=cls.__name__)
-        renderapi_contexts.settle(
+        render_contexts.settle(
             definition, profile_named=field_is_set(definition, 'profile'))
-        renderapi_contexts.report_renderer(cls.renderer, definition.renderer)
+        render_contexts.report_renderer(cls.renderer, definition.renderer)
         return definition
 
     def setDefinition(

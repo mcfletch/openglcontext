@@ -1,4 +1,4 @@
-// The sampled shadows of a view filtered (passes/webgpurayshadows.py): one step of an a-trous filter over the shares of light that reach
+// The sampled shadows of a view filtered (passes/device/rayshadows.py): one step of an a-trous filter over the shares of light that reach
 // each pixel (rt_shadow_sampled.slang).  A pixel takes the 3 by 3 pixels that lie `step` pixels apart about it, weighted by the kernel
 // 1 2 1, by how far each is from the pixel's plane, by how alike its normal is, and by how far its share is from the pixel's against how far the
 // two can be by chance (the alpha of the normals, which the sampled pass writes), so that a shadow edge the rays found with no chance in it is kept;

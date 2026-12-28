@@ -789,7 +789,7 @@ class Crowd:
         return targets
 
     def _note_written(self) -> None:
-        """Tell a palette that counts its writes (a WebGPU device's, :meth:`~OpenGLContext.passes.webgpuskin.SkinPalette.note_written`) which
+        """Tell a palette that counts its writes (a WebGPU device's, :meth:`~OpenGLContext.passes.device.jointpalette.SkinPalette.note_written`) which
         ranges the compute pass just run fills: those of the group :meth:`_palette_targets` last found."""
         note = getattr(self._palette, 'note_written', None)
         if note is not None and self._targets is not None:

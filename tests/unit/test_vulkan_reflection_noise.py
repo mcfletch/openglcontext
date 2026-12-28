@@ -10,7 +10,7 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
-from OpenGLContext.passes import webgpureflections  # noqa: E402 after the skip
+from OpenGLContext.passes.device import screenreflections  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
 from tests.unit import webgpu_light_scenes as scenes  # noqa: E402 after the skip
 
@@ -42,5 +42,5 @@ def test_a_frame_of_filtered_reflections_is_within_a_level_and_a_half_of_the_mea
 
 
 def test_without_the_filter_a_frame_is_many_levels_from_the_mean(monkeypatch):
-    monkeypatch.setattr(webgpureflections, 'FILTER', False)
+    monkeypatch.setattr(screenreflections, 'FILTER', False)
     assert noise() > 10.0

@@ -413,7 +413,7 @@ Traced water
 
 On an ``api='vulkan'`` context whose device has ray queries over a table of textures, ``water.traced`` (env
 ``OPENGLCONTEXT_RAY_WATER=1``, off by default) draws each sheet in a pass of its own once the opaque surfaces are lit
-(``shaders/slang/water.slang``, ``passes/webgpuwater.py``). The sheet's vertices are moved by the wave field as before, and each pixel
+(``shaders/slang/water.slang``, ``passes/device/tracedwater.py``). The sheet's vertices are moved by the wave field as before, and each pixel
 of it in front of the opaque depth takes its colour from:
 
 - What is under it. The lit opaque picture is read where the view ray bends at the surface (``refract``, at the ``ior`` of

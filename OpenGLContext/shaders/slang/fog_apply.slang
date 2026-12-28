@@ -1,4 +1,4 @@
-// The fog grid over a lit frame (passes/webgpufog.py): the light scattered toward the eye and the transmittance along each pixel's
+// The fog grid over a lit frame (passes/device/fogpasses.py): the light scattered toward the eye and the transmittance along each pixel's
 // view ray, read from the integrated grid at the pixel's depth, and the frame's colour as the medium leaves it:
 // colour * transmittance + light.  A pixel past the grid's range, and a pixel that shows the sky (to `sky_reach` times the range),
 // has the medium integrated to the surface in closed form (aerial_perspective, passes/atmosphere.py): the haze's radiance, read from the

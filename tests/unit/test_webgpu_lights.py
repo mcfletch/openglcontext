@@ -6,8 +6,8 @@ import pytest
 
 from OpenGLContext.testing.scaling import check_scaling, python_calls
 
-from OpenGLContext.passes import webgpulights as lights
-from OpenGLContext.passes import webgpuscene as scene
+from OpenGLContext.passes.device import lighttiles as lights
+from OpenGLContext.passes.device import framescene as scene
 from tests.unit.requirednative import use_core
 from tests.helpers.webgpu_lights import AREA, lamp, perspective
 

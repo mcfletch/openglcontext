@@ -17,11 +17,11 @@ from OpenGLContext.passes.framehistory import FrameHistory  # noqa: E402 after t
 from OpenGLContext.passes.screenspacegi import ScreenSpaceGI  # noqa: E402 after the skip
 from OpenGLContext.passes.screenspacereflections import ScreenSpaceReflections  # noqa: E402 after the skip
 from OpenGLContext.passes.taapass import TemporalResolve  # noqa: E402 after the skip
-from OpenGLContext.passes.webgpuambientocclusion import WebGPUAmbientOcclusion  # noqa: E402 after the skip
-from OpenGLContext.passes.webgpuframehistory import WebGPUFrameHistory  # noqa: E402 after the skip
-from OpenGLContext.passes.webgpugi import WebGPUGI  # noqa: E402 after the skip
-from OpenGLContext.passes.webgpureflections import WebGPUReflections  # noqa: E402 after the skip
-from OpenGLContext.passes.webgputemporal import WebGPUResolve  # noqa: E402 after the skip
+from OpenGLContext.passes.device.screenocclusion import ScreenOcclusion  # noqa: E402 after the skip
+from OpenGLContext.passes.device.colorhistory import ColorHistory  # noqa: E402 after the skip
+from OpenGLContext.passes.device.screenbounce import ScreenBounce  # noqa: E402 after the skip
+from OpenGLContext.passes.device.screenreflections import ScreenReflections  # noqa: E402 after the skip
+from OpenGLContext.passes.device.temporalresolve import HistoryResolve  # noqa: E402 after the skip
 from OpenGLContext.render import backend  # noqa: E402 after the skip
 from OpenGLContext.render.api import for_api  # noqa: E402 after the skip
 from OpenGLContext.render.device import TextureFormat, TextureUsage  # noqa: E402 after the skip
@@ -102,14 +102,14 @@ def test_a_frame_presented_to_a_surface_holds_the_frames_display_values(api, for
 
 def test_a_pass_writes_its_blocks_to_buffers_in_turn_a_frame_at_a_time():
     """The runs of one frame write one buffer, and the next frame the next, which a frame still running does not read."""
-    from OpenGLContext.passes import webgpureflections
-    from OpenGLContext.passes.webgpuscreenpass import COLOUR, SAMPLED, ScreenPass
+    from OpenGLContext.passes.device import screenreflections
+    from OpenGLContext.passes.device.fullscreenpass import COLOUR, SAMPLED, ScreenPass
 
     device = device_of('vulkan')
     try:
         rgba = TextureFormat.RGBA16_FLOAT
         usage = TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC | TextureUsage.COPY_DST
-        size = webgpureflections.BLOCK_BYTES
+        size = screenreflections.BLOCK_BYTES
         screen = ScreenPass(device, 'ssr_resolve', 'resolve_fragment', (rgba,), (COLOUR, COLOUR, COLOUR, SAMPLED, COLOUR), size, filter='linear')
         colours = [device.create_texture(8, 8, rgba, usage) for _ in range(5)]
         output = device.create_texture(8, 8, rgba, usage)
@@ -132,13 +132,13 @@ def test_a_pass_writes_its_blocks_to_buffers_in_turn_a_frame_at_a_time():
 
 
 def test_the_screen_space_passes_of_a_device_share_one_pyramid_of_each_frames_depth():
-    from OpenGLContext.passes import webgpureflections
+    from OpenGLContext.passes.device import screenreflections
 
     device = device_of('vulkan')
     try:
         depth = device.create_texture(32, 32, TextureFormat.DEPTH24, TextureUsage.RENDER | TextureUsage.SAMPLED)
-        pair = webgpureflections.hiz_of(device)
-        assert webgpureflections.hiz_of(device) is pair
+        pair = screenreflections.hiz_of(device)
+        assert screenreflections.hiz_of(device) is pair
         built = []
         for each in pair._hizs:
             original = each.build
@@ -233,7 +233,7 @@ def reflected_on_both(device, roughness, frames, thickness=0.5):
     textures = on_device.gbuffer_textures(device, normal, hit, roughness)
     shown = on_device.colour_texture(device, stripes)
     scene = on_device.colour_texture(device, np.zeros((SIZE, SIZE, 3)))
-    passes = WebGPUReflections(device)
+    passes = ScreenReflections(device)
     for number, depth in enumerate(frames):
         drawn = on_device.depth_texture(device, depth)
 
@@ -288,7 +288,7 @@ def test_ambient_occlusion_is_searched_filtered_and_applied_alike(vulkan):
     textures = on_device.gbuffer_textures(vulkan, normal, hit, 0.5, diffuse=light, specular=light * 0.5)
     drawn = on_device.depth_texture(vulkan, depth)
     lit = on_device.colour_texture(vulkan, light[..., :3] * 1.5)
-    passes = WebGPUAmbientOcclusion(vulkan)
+    passes = ScreenOcclusion(vulkan)
     corrected = recorded(vulkan, lambda frame: passes.apply(frame, lit, drawn, textures, PROJECTION, 0.6, 1.0, 0))
     assert_alike(ours, on_device.read(vulkan, corrected))
     passes.release()
@@ -298,7 +298,7 @@ def test_a_floor_the_depth_buffer_shows_in_steps_is_all_visible_on_a_device(vulk
     depth, normal, hit, _world = ao_buffers.scene_buffers(wall=False, projection=ao_buffers.COARSE)
     textures = on_device.gbuffer_textures(vulkan, normal, hit, 0.5)
     drawn = on_device.depth_texture(vulkan, depth)
-    passes = WebGPUAmbientOcclusion(vulkan)
+    passes = ScreenOcclusion(vulkan)
     searched = recorded(vulkan, lambda frame: passes.search(frame, drawn, textures, ao_buffers.COARSE, 0.6, 0))
     ao_buffers.assert_floor_is_open(on_device.read(vulkan, searched)[..., 3], hit)
     passes.release()
@@ -331,8 +331,8 @@ def test_bounce_light_is_gathered_filtered_and_applied_alike(vulkan):
     drawn = on_device.depth_texture(vulkan, depth)
     lit = on_device.colour_texture(vulkan, np.where(hit[..., None], 1.5, 0.0) * np.ones((SIZE, SIZE, 3)))
     shown = on_device.colour_texture(vulkan, stripes)
-    history = WebGPUFrameHistory(vulkan)
-    passes = WebGPUGI(vulkan, history)
+    history = ColorHistory(vulkan)
+    passes = ScreenBounce(vulkan, history)
     for number in range(3):
         def record(frame, number=number):
             found = passes.apply(frame, lit, drawn, textures, PROJECTION, IDENTITY, 2.0, number)
@@ -365,7 +365,7 @@ def test_the_temporal_resolve_blends_alike(vulkan):
             each.delete()
 
     drawn = on_device.depth_texture(vulkan, depth)
-    passes = WebGPUResolve(vulkan, compute=False)
+    passes = HistoryResolve(vulkan, compute=False)
     for plan, picture in zip(plans, pictures):
         scene = on_device.colour_texture(vulkan, picture)
 

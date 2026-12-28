@@ -33,12 +33,12 @@ An 8-bit target loses them. ``RGBA8_UNORM`` holds 256 levels from 0 to 1 and cla
 surfaces, a blur of a lamp and a fog that mixes toward a bright sky would all be taken at 1 before they were added. The engine therefore draws the
 frame into ``RGBA16_FLOAT`` when a later pass needs the radiance:
 
-.. literalinclude:: ../../OpenGLContext/passes/devicepipelines.py
+.. literalinclude:: ../../OpenGLContext/passes/device/drawpipelines.py
    :language: python
    :start-at: #: The linear HDR format
    :end-at: HDR_FORMAT = TextureFormat.RGBA16_FLOAT
    :lineno-match:
-   :caption: OpenGLContext/passes/devicepipelines.py, the HDR format
+   :caption: OpenGLContext/passes/device/drawpipelines.py, the HDR format
 
 A 16-bit float has 1 sign bit, 5 exponent bits and 10 mantissa bits. It holds values up to 65504 with a relative step of
 :math:`2^{-10}`, about 0.1 per cent, at every magnitude. An 8-bit linear value has a step of 1/255 at every magnitude, which is 39 per cent of
@@ -59,12 +59,12 @@ When the frame is HDR
 
 The colour passes draw into the window's 8-bit colour target unless a later pass reads radiance. ``_prepare_part`` decides:
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpupass.py
+.. literalinclude:: ../../OpenGLContext/passes/device/devicepass.py
    :language: python
    :start-at: bloom = request.capture_hdr or glow
    :end-at: target_size = window if resolved_at is None else resolved_at
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpupass.py, WebGPUPass._prepare_part
+   :caption: OpenGLContext/passes/device/devicepass.py, DevicePass._prepare_part
 
 The flag is stored as ``planned.bloom`` and means "linear HDR", whatever caused it. The causes are the ``bloom`` option (``glow``), a capture of an environment
 probe, a temporal resolve (``resolved_at``), the screen-space passes, the volumetric fog and traced water. A frame with none of them skips this chapter's
@@ -121,11 +121,11 @@ The data flow of ``encode_bloom`` is four passes for a glow target of 160 texels
 All of them are full-screen triangles from ``screen_vertex`` in ``shaders/slang/bloom.slang``, with a ``Post`` uniform block of 48 bytes plus the blur's rows of taps. The block is one buffer
 written once a frame with a dynamic offset for each pass. The half-size targets and the HDR scene target are the ``_Bloom`` object:
 
-.. literalinclude:: ../../OpenGLContext/passes/devicebloom.py
+.. literalinclude:: ../../OpenGLContext/passes/device/bloomstage.py
    :language: python
    :pyobject: _Bloom
    :lineno-match:
-   :caption: OpenGLContext/passes/devicebloom.py, _Bloom
+   :caption: OpenGLContext/passes/device/bloomstage.py, _Bloom
 
 The bright pass takes the colour's luminance :math:`l = 0.2126\,r + 0.7152\,g + 0.0722\,b` (the Rec. 709 weights of linear light) and keeps a share of the colour that rises
 from 0 at the threshold :math:`t` to 1 at :math:`2t`:
@@ -209,12 +209,12 @@ two. The image is read at the window's size with a linear filter, the glow at ha
 
 The Python that records the passes is short:
 
-.. literalinclude:: ../../OpenGLContext/passes/devicebloom.py
+.. literalinclude:: ../../OpenGLContext/passes/device/bloomstage.py
    :language: python
    :start-at: composite = self.post_pipeline(device, 'composite'
    :end-at: chain.glow = glow if planned.glow else None
    :lineno-match:
-   :caption: OpenGLContext/passes/devicebloom.py, DeviceBloom.encode_bloom
+   :caption: OpenGLContext/passes/device/bloomstage.py, DeviceBloom.encode_bloom
 
 ``chain.glow`` is what the debug target ``bloom.glow`` reads. In a frame with no glow it is None and the target is absent.
 
@@ -295,12 +295,12 @@ What the engine has
 
 ``encode_bloom`` receives the choice as two numbers:
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpupass.py
+.. literalinclude:: ../../OpenGLContext/passes/device/devicepass.py
    :language: python
    :start-at: planned.tone = tonemapping.operator_code(shown.operator)
    :end-at: planned.linear = tonemapping.color_space_code(shown.color_space) != 0
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpupass.py, WebGPUPass._prepare_part
+   :caption: OpenGLContext/passes/device/devicepass.py, DevicePass._prepare_part
 
 ``planned.tone`` is the index of the curve in ``tonemapping.OPERATORS`` (0 to 4, the order of the shader's codes) and ``planned.linear`` is True for ``linear_when_physical_material`` and ``linear``. In
 ``encode_bloom`` they become ``post.settings.z`` and ``w``. ``w`` of 1 makes the composite end in ``srgb_encode``. ``w`` of 0 writes the curve's output clamped to 0 to 1 as it is, for a scene authored in sRGB
@@ -407,13 +407,13 @@ The overlay and the HUD
 
 The HUD layers, the developer overlay and the panels of the overlay stack (:doc:`overlay UI <../overlayui>`, :doc:`HUD <../hud>`) are 2D: coloured and textured quads in pixels, a glyph of the font atlas,
 a nine-slice from a game's artwork, a disc. ``ui/draw.py`` batches them. Every widget paints through the calls of ``OverlayRenderer`` (``rect``, ``frame``, ``ninepatch``, ``disc``, ``text``, ``pushScissor``),
-which gather vertices and flush them as a batch when the texture, the blend mode or the scissor rectangle changes. The GL renderer draws each batch. ``WebGPUOverlayRenderer`` keeps the batching and records instead:
+which gather vertices and flush them as a batch when the texture, the blend mode or the scissor rectangle changes. The GL renderer draws each batch. ``DeviceOverlayRenderer`` keeps the batching and records instead:
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpuoverlay.py
+.. literalinclude:: ../../OpenGLContext/passes/device/overlayrenderer.py
    :language: python
-   :pyobject: WebGPUOverlayRenderer._record
+   :pyobject: DeviceOverlayRenderer._record
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpuoverlay.py, WebGPUOverlayRenderer._record
+   :caption: OpenGLContext/passes/device/overlayrenderer.py, DeviceOverlayRenderer._record
 
 The frame's vertices go into one buffer. One render pass over the window's colour target, with ``clear=None`` so that the colour is kept, draws each batch from its range, with the batch's texture, an alpha or an additive
 blend (the focus glow is additive) and a scissor rectangle. The scissor counts from the lower left in the UI and from the top in Vulkan, hence ``height - y1``.
@@ -424,12 +424,12 @@ Why it is after the composite
 
 The call that records it comes after the composite:
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpupass.py
+.. literalinclude:: ../../OpenGLContext/passes/device/devicepass.py
    :language: python
    :start-at: image = shown or corrected
    :end-at: self.encode_overlay(context, frame, system.color)
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpupass.py, WebGPUPass.draw_frame
+   :caption: OpenGLContext/passes/device/devicepass.py, DevicePass.draw_frame
 
 The order has three reasons, each a property of the data. The overlay's colours are display values. Drawn into the HDR image they would pass through the tone curve and change. A bright HUD
 element would also feed the bloom's bright pass and glow. With ``quality.temporalAA`` on, the scene is drawn jittered at a render scale below 1 and the resolve blends it over frames, which would blur and shimmer
@@ -447,7 +447,7 @@ The pick pass
 -------------
 
 A pointer event needs the object under the pointer. The engine draws the pickable surfaces once more into two targets and reads one texel from each under each pointer. The id target is ``R32_UINT``
-(``webgpupick.ID_FORMAT``), and holds a surface's place in the frame's table of paths, from 1, with 0 for nothing. The depth target is ``R32_FLOAT``, a colour target because a depth texture can be copied
+(``picktargets.ID_FORMAT``), and holds a surface's place in the frame's table of paths, from 1, with 0 for nothing. The depth target is ``R32_FLOAT``, a colour target because a depth texture can be copied
 only whole, with its own ``DEPTH32_FLOAT`` buffer that chooses the nearest surface. The shader's side is ``fragment_pick``:
 
 .. literalinclude:: ../../OpenGLContext/shaders/slang/pbr_lit.slang
@@ -463,11 +463,11 @@ the colour target's size (``pick_targets(device, target.width, target.height)``)
 
 Reading a texel must not stall the frame. ``Targets.copy_out`` records a copy of the id and depth under each point into a staging buffer, in the frame itself, and returns a ``PickRead``:
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpupick.py
+.. literalinclude:: ../../OpenGLContext/passes/device/picktargets.py
    :language: python
    :pyobject: Targets.copy_out
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpupick.py, Targets.copy_out
+   :caption: OpenGLContext/passes/device/picktargets.py, Targets.copy_out
 
 Window ``y`` counts from the bottom and a texture's rows from the top, so ``row_of`` converts. ``queue_picks`` keeps the batch and the camera of the frame that drew it, and ``deliver_ready_picks`` delivers the
 batches the GPU has finished, oldest first, on later frames. Up to ``MAX_PICKS_IN_FLIGHT`` (4) batches are waiting before the oldest is waited for. While one is waiting, the context is asked for another frame, so an
@@ -533,7 +533,7 @@ A capture, a test and a video encode read the window's colour target. The target
    :caption: OpenGLContext/windowsystem/devicewindow.py, DeviceTargets.readFrame
 
 The result is ``(height, width, 3)`` ``uint8`` with the top row first: the encoded values, with the overlay on them. ``drawn_image`` of ``OpenGLContext.testing.scenes`` draws a frame and reads it this way. The read
-is ``device.read_texture``, which copies through a staging buffer in an immediate submission and returns when the copy has finished. ``webgpudebug.read`` uses it for the intermediate targets, whose float formats read as ``float32``
+is ``device.read_texture``, which copies through a staging buffer in an immediate submission and returns when the copy has finished. ``debugtargets.read`` uses it for the intermediate targets, whose float formats read as ``float32``
 (``bloom.glow`` is linear radiance). It stalls the frame, which suits a capture and not a frame loop. The pick readback above is the one that does not wait.
 
 .. _guide-post-alternatives:

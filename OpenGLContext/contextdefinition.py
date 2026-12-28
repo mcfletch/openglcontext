@@ -228,7 +228,7 @@ class ContextDefinition( node.Node ):
     # 'webgpu', 'vulkan', or one a package registers. env: OPENGLCONTEXT_API.
     # Unset, it reads as the platform's default, and a context may replace that
     # with 'gl'; a read stores nothing, so an assigned value is told apart. See
-    # OpenGLContext.render.api and OpenGLContext.renderapi.contexts.
+    # OpenGLContext.render.api and OpenGLContext.render.contexts.
     api = field.newField( "api", UnstoredString, 1, _get_default_api )
     # The APIs to try, in order, where `api` cannot run on this machine: a
     # context prefers `api` and accepts these. Empty requires `api`. See
@@ -238,7 +238,7 @@ class ContextDefinition( node.Node ):
     # a backend ('vulkan', 'opengl', 'metal', 'd3d12') or a part of a device name,
     # joined by ':' as in 'hardware:vulkan'. Empty takes the first hardware adapter.
     # env OPENGLCONTEXT_WEBGPU_ADAPTER outranks it. See
-    # OpenGLContext.renderapi.webgpu.device.choose_adapter.
+    # OpenGLContext.backends.webgpu.device.choose_adapter.
     webgpuAdapter = field.newField( "webgpuAdapter", "SFString", 1, '' )
     version = field.newField( "version", "SFVec2f", 1, _get_default_version )
 

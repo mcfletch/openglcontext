@@ -16,7 +16,7 @@ def device():
     reason = webgpu_unavailable()
     if reason:
         pytest.skip(reason)
-    from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
+    from OpenGLContext.backends.webgpu.device import WebGPUDevice
 
     made = WebGPUDevice.create()
     yield made
@@ -31,10 +31,10 @@ def target(device):
 @pytest.fixture
 def drawn(device, target):
     """Draw with a renderer over a target cleared to ``background``; the picture comes back top row first."""
-    from OpenGLContext.passes.webgpuoverlay import WebGPUOverlayRenderer
+    from OpenGLContext.passes.device.overlayrenderer import DeviceOverlayRenderer
 
     def draw(paint, background=(0.0, 0.0, 0.0, 1.0)):
-        renderer = WebGPUOverlayRenderer(16, device)
+        renderer = DeviceOverlayRenderer(16, device)
         frame = device.begin_frame()
         with frame.render_pass(target, None, clear=background):
             pass
@@ -120,14 +120,14 @@ class TestTheBatches:
 
 class TestARendererWithNothingToDrawInto:
     def test_it_does_not_begin(self, device):
-        from OpenGLContext.passes.webgpuoverlay import WebGPUOverlayRenderer
+        from OpenGLContext.passes.device.overlayrenderer import DeviceOverlayRenderer
 
-        assert not WebGPUOverlayRenderer(16, device).begin(SIZE)
+        assert not DeviceOverlayRenderer(16, device).begin(SIZE)
 
     def test_a_zero_viewport_does_not_begin(self, device, target):
-        from OpenGLContext.passes.webgpuoverlay import WebGPUOverlayRenderer
+        from OpenGLContext.passes.device.overlayrenderer import DeviceOverlayRenderer
 
-        renderer = WebGPUOverlayRenderer(16, device)
+        renderer = DeviceOverlayRenderer(16, device)
         renderer.attach(SimpleNamespace(overlay_frame=device.begin_frame(), overlay_target=target))
         assert not renderer.begin((0, 0))
 
@@ -135,7 +135,7 @@ class TestARendererWithNothingToDrawInto:
 class TestAContextOnWebGPU:
     def test_it_makes_the_webgpu_renderer_and_measures_the_font(self):
         from OpenGLContext.context import Context
-        from OpenGLContext.passes.webgpuoverlay import WebGPUOverlayRenderer
+        from OpenGLContext.passes.device.overlayrenderer import DeviceOverlayRenderer
         from OpenGLContext.ui.draw import OverlayRenderer
 
         reason = webgpu_unavailable()
@@ -145,7 +145,7 @@ class TestAContextOnWebGPU:
         try:
             metrics = context.overlayMetrics()
             assert metrics is not None and metrics.char_width > 0
-            assert isinstance(OverlayRenderer.forContext(context, context.overlayFontSize()), WebGPUOverlayRenderer)
+            assert isinstance(OverlayRenderer.forContext(context, context.overlayFontSize()), DeviceOverlayRenderer)
         finally:
             context.releaseWindow()
 

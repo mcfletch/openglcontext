@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Optional
 
 from OpenGLContext import renderoptions
 from OpenGLContext.render.device import DeviceUnavailable
-from OpenGLContext.renderapi.contexts import es_versions
+from OpenGLContext.render.contexts import es_versions
 from OpenGLContext.events.glfwevents import (
     GLFWKeyboardEvent, GLFWKeypressEvent, GLFWMouseButtonEvent,
     GLFWMouseMoveEvent,
@@ -93,7 +93,7 @@ def contextHints(definition: Any, version: Optional[Sequence[int]] = None) -> li
     Desktop GL names the version where the definition has one and the profile
     it asks for.  For ``api='gles'`` the client API is OpenGL ES, created
     through EGL (the only way GLFW makes one), at ``version`` or the highest
-    :func:`~OpenGLContext.renderapi.contexts.es_versions` gives the
+    :func:`~OpenGLContext.render.contexts.es_versions` gives the
     definition's; an ES context has no profile.
     """
     if str(definition.api) == 'gles':

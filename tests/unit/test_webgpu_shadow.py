@@ -3,7 +3,8 @@
 import numpy as np
 import pytest
 
-from OpenGLContext.passes import shadowmath, webgpuscene, webgpushadow
+from OpenGLContext.passes import shadowmath
+from OpenGLContext.passes.device import framescene, shadowlayers
 from OpenGLContext.scenegraph import basenodes
 from tests.helpers import scenes
 
@@ -17,15 +18,15 @@ class Mode:
 
 def planned(children, camera=None, **settings):
     """``(plan, camera view)`` of a scene's frame, from a camera 8 units back looking at the origin."""
-    walked = webgpuscene.walk(children)
+    walked = framescene.walk(children)
     view = np.identity(4) if camera is None else camera
     view = view.copy()
     view[3, 2] = -8.0
     projection = np.asarray(
         shadowmath.perspective_matrix(0.8, 1.0, 0.1, 100.0), dtype='d')
     lamps = [(node, path, np.dot(np.asarray(path.transformMatrix()), view)) for node, path in walked.lights]
-    casters = webgpushadow.caster_records(walked.shapes, Mode())
-    return webgpushadow.plan_shadows(lamps, casters, view, projection, **settings), view
+    casters = shadowlayers.caster_records(walked.shapes, Mode())
+    return shadowlayers.plan_shadows(lamps, casters, view, projection, **settings), view
 
 
 def floor_and_sphere(*lights):
@@ -42,7 +43,7 @@ SPOT = lambda **kw: basenodes.SpotLight(  # noqa: E731 a scene builder
 class TestWhichLightsCast:
     def test_a_spot_light_is_one_map_of_the_spot_matrices(self):
         plan, _view = planned(floor_and_sphere(SPOT()))
-        assert [(s.kind, s.light_index, s.cascades) for s in plan.slots] == [(webgpushadow.KIND_SPOT, 0, 1)]
+        assert [(s.kind, s.light_index, s.cascades) for s in plan.slots] == [(shadowlayers.KIND_SPOT, 0, 1)]
         (layer,) = plan.layers
         view, projection = shadowmath.look_at_matrix((0, 5, 0), (0, -1, 0)), layer.projection
         assert np.allclose(layer.view, view)
@@ -52,7 +53,7 @@ class TestWhichLightsCast:
     def test_a_directional_light_is_a_stack_of_cascades(self):
         plan, _view = planned(floor_and_sphere(SUN()), cascades=3)
         (slot,) = plan.slots
-        assert slot.kind == webgpushadow.KIND_DIRECTIONAL and slot.cascades == 3
+        assert slot.kind == shadowlayers.KIND_DIRECTIONAL and slot.cascades == 3
         assert len(plan.layers) == 3
         assert slot.splits == sorted(slot.splits) and len(set(slot.splits)) == 3
         assert all(layer.projection[2, 3] == 0.0 for layer in plan.layers), 'orthographic maps'
@@ -69,7 +70,7 @@ class TestWhichLightsCast:
 
     def test_the_cascades_never_pass_the_maximum(self):
         plan, _ = planned(floor_and_sphere(SUN()), cascades=9)
-        assert len(plan.layers) == webgpushadow.MAX_CASCADES
+        assert len(plan.layers) == shadowlayers.MAX_CASCADES
 
     def test_a_light_that_says_it_casts_no_shadow_has_no_map(self):
         plan, _ = planned(floor_and_sphere(SUN(shadows=False)))
@@ -78,7 +79,7 @@ class TestWhichLightsCast:
     def test_a_point_light_is_a_cube_of_six_faces_from_its_position(self):
         plan, _ = planned(floor_and_sphere(basenodes.PointLight(location=(0, 4, 0))))
         (slot,) = plan.slots
-        assert (slot.kind, slot.light_index, slot.first_layer) == (webgpushadow.KIND_POINT, 0, 0)
+        assert (slot.kind, slot.light_index, slot.first_layer) == (shadowlayers.KIND_POINT, 0, 0)
         assert plan.layers == [] and plan.cubes == 1 and len(plan.faces) == 6
         for face, layer in enumerate(plan.faces):
             assert (layer.slot, layer.cascade) == (0, face)
@@ -109,52 +110,52 @@ class TestWhichLightsCast:
         wide = basenodes.SpotLight(location=(0, 5, 0), direction=(0, -1, 0), cutOffAngle=1.5)
         plan, _ = planned(floor_and_sphere(wide))
         (slot,) = plan.slots
-        assert slot.kind == webgpushadow.KIND_POINT and slot.position == (0.0, 5.0, 0.0)
+        assert slot.kind == shadowlayers.KIND_POINT and slot.position == (0.0, 5.0, 0.0)
         assert len(plan.faces) == 6 and plan.layers == []
 
     def test_a_spot_that_one_map_holds_stays_a_perspective_map(self):
         plan, _ = planned(floor_and_sphere(SPOT()))
-        assert plan.slots[0].kind == webgpushadow.KIND_SPOT and plan.faces == []
+        assert plan.slots[0].kind == shadowlayers.KIND_SPOT and plan.faces == []
 
     def test_cubes_and_maps_share_the_slots(self):
         plan, _ = planned(floor_and_sphere(SUN(), basenodes.PointLight(location=(1, 4, 1)), SPOT(),
                                            basenodes.PointLight(location=(-1, 4, 1))), cascades=2)
-        assert [s.kind for s in plan.slots] == [webgpushadow.KIND_DIRECTIONAL, webgpushadow.KIND_POINT,
-                                                webgpushadow.KIND_SPOT, webgpushadow.KIND_POINT]
+        assert [s.kind for s in plan.slots] == [shadowlayers.KIND_DIRECTIONAL, shadowlayers.KIND_POINT,
+                                                shadowlayers.KIND_SPOT, shadowlayers.KIND_POINT]
         assert plan.cubes == 2 and len(plan.faces) == 12 and len(plan.layers) == 3
-        assert [s.first_layer for s in plan.slots if s.kind == webgpushadow.KIND_POINT] == [0, 1]
+        assert [s.first_layer for s in plan.slots if s.kind == shadowlayers.KIND_POINT] == [0, 1]
         assert [face.slot for face in plan.faces] == [1] * 6 + [3] * 6
 
     def test_the_lights_keep_their_own_index_among_the_scenes_lights(self):
         plan, _ = planned(floor_and_sphere(
             basenodes.PointLight(location=(1, 1, 1), shadows=False), SUN(), SPOT()))
         assert [(s.light_index, s.kind) for s in plan.slots] == [
-            (1, webgpushadow.KIND_DIRECTIONAL), (2, webgpushadow.KIND_SPOT)]
+            (1, shadowlayers.KIND_DIRECTIONAL), (2, shadowlayers.KIND_SPOT)]
 
     def test_no_more_lights_cast_than_there_are_slots(self):
-        lights = [SPOT() for _ in range(webgpushadow.MAX_SHADOW_LIGHTS + 2)]
+        lights = [SPOT() for _ in range(shadowlayers.MAX_SHADOW_LIGHTS + 2)]
         plan, _ = planned(floor_and_sphere(*lights))
-        assert len(plan.slots) == webgpushadow.MAX_SHADOW_LIGHTS
+        assert len(plan.slots) == shadowlayers.MAX_SHADOW_LIGHTS
 
     def test_the_lights_named_as_casting_are_the_only_ones_asked(self, monkeypatch):
         lights = [basenodes.PointLight(location=(1, 1, 1), shadows=False) for _ in range(30)] + [SUN(), SPOT()]
         scene = floor_and_sphere(*lights)
-        walked = webgpuscene.walk(scene)
+        walked = framescene.walk(scene)
         view = np.identity(4)
         view[3, 2] = -8.0
         projection = np.asarray(shadowmath.perspective_matrix(0.8, 1.0, 0.1, 100.0), dtype='d')
         lamps = [(node, path, np.dot(np.asarray(path.transformMatrix()), view)) for node, path in walked.lights]
-        casters = webgpushadow.caster_records(walked.shapes, Mode())
+        casters = shadowlayers.caster_records(walked.shapes, Mode())
         asked = []
-        real = webgpushadow._casts
-        monkeypatch.setattr(webgpushadow, '_casts', lambda light: asked.append(light) or real(light))
-        every = webgpushadow.plan_shadows(lamps, casters, view, projection)
+        real = shadowlayers._casts
+        monkeypatch.setattr(shadowlayers, '_casts', lambda light: asked.append(light) or real(light))
+        every = shadowlayers.plan_shadows(lamps, casters, view, projection)
         assert len(asked) == len(lamps)
         asked.clear()
-        named = webgpushadow.plan_shadows(lamps, casters, view, projection, candidates=(30, 31))
+        named = shadowlayers.plan_shadows(lamps, casters, view, projection, candidates=(30, 31))
         assert asked == []
         assert [(s.light_index, s.kind) for s in named.slots] == [(s.light_index, s.kind) for s in every.slots] == [
-            (30, webgpushadow.KIND_DIRECTIONAL), (31, webgpushadow.KIND_SPOT)]
+            (30, shadowlayers.KIND_DIRECTIONAL), (31, shadowlayers.KIND_SPOT)]
 
     def test_a_scene_with_nothing_to_cast_has_no_maps(self):
         plan, _ = planned([SUN()])
@@ -178,25 +179,25 @@ class TestWhichLightsCast:
 class TestTheBlock:
     def test_it_is_as_long_as_the_shader_declares(self):
         plan, view = planned(floor_and_sphere(SUN(), SPOT()))
-        assert len(webgpushadow.pack_shadows(plan, view)) == webgpushadow.SHADOWS_BYTES
+        assert len(shadowlayers.pack_shadows(plan, view)) == shadowlayers.SHADOWS_BYTES
 
     def test_the_parameters_are_the_slot_count_normal_offset_texel_and_softness(self):
         plan, view = planned(floor_and_sphere(SUN()), resolution=1024, soft=True)
-        params = np.frombuffer(webgpushadow.pack_shadows(plan, view), np.float32, 4)
-        assert params.tolist() == pytest.approx([1.0, webgpushadow.NORMAL_OFFSET, 1.0 / 1024, 1.0])
+        params = np.frombuffer(shadowlayers.pack_shadows(plan, view), np.float32, 4)
+        assert params.tolist() == pytest.approx([1.0, shadowlayers.NORMAL_OFFSET, 1.0 / 1024, 1.0])
 
     def test_a_slots_row_names_its_light_kind_intensity_and_cascades(self):
         plan, view = planned(floor_and_sphere(basenodes.PointLight(location=(1, 1, 1), shadows=False), SUN(), SPOT()),
                              cascades=2)
-        rows = np.frombuffer(webgpushadow.pack_shadows(plan, view), np.float32, 32, offset=16).reshape(8, 4)
-        assert rows[0].tolist() == [1.0, webgpushadow.KIND_DIRECTIONAL, 1.0, 2.0]
-        assert rows[1].tolist() == [2.0, webgpushadow.KIND_SPOT, 1.0, 1.0]
+        rows = np.frombuffer(shadowlayers.pack_shadows(plan, view), np.float32, 32, offset=16).reshape(8, 4)
+        assert rows[0].tolist() == [1.0, shadowlayers.KIND_DIRECTIONAL, 1.0, 2.0]
+        assert rows[1].tolist() == [2.0, shadowlayers.KIND_SPOT, 1.0, 1.0]
 
     def test_a_cubes_rows_are_its_position_near_far_and_bias(self):
         plan, view = planned(floor_and_sphere(basenodes.PointLight(location=(1.0, 4.0, 2.0))))
         (slot,) = plan.slots
-        block = webgpushadow.pack_shadows(plan, view)
-        most = webgpushadow.MAX_SHADOW_LIGHTS
+        block = shadowlayers.pack_shadows(plan, view)
+        most = shadowlayers.MAX_SHADOW_LIGHTS
         cubes = np.frombuffer(block, np.float32, 12 * most, offset=len(block) - 48 * most).reshape(3 * most, 4)
         assert cubes[0].tolist() == pytest.approx([1.0, 4.0, 2.0, slot.near])
         assert cubes[most].tolist() == pytest.approx([slot.far, *slot.bias])
@@ -205,14 +206,14 @@ class TestTheBlock:
     def test_a_slot_that_is_a_cube_names_the_cube_where_a_map_names_its_first_layer(self):
         plan, view = planned(floor_and_sphere(SUN(), basenodes.PointLight(location=(1, 4, 1)), SPOT(),
                                               basenodes.PointLight(location=(-1, 4, 1))), cascades=2)
-        offset = 16 + 16 * webgpushadow.MAX_SHADOW_LIGHTS
-        fades = np.frombuffer(webgpushadow.pack_shadows(plan, view), np.float32, 16, offset=offset).reshape(4, 4)
+        offset = 16 + 16 * shadowlayers.MAX_SHADOW_LIGHTS
+        fades = np.frombuffer(shadowlayers.pack_shadows(plan, view), np.float32, 16, offset=offset).reshape(4, 4)
         assert fades[:, 2].tolist() == [0.0, 0.0, 2.0, 1.0], 'the sun: layer 0; the cubes 0 and 1; the spot: layer 2'
 
     def test_a_layers_matrix_takes_an_eye_position_to_the_lights_clip_space(self):
         plan, view = planned(floor_and_sphere(SPOT()))
-        block = webgpushadow.pack_shadows(plan, view)
-        offset = 16 + 16 * webgpushadow.MAX_SHADOW_LIGHTS * 3
+        block = shadowlayers.pack_shadows(plan, view)
+        offset = 16 + 16 * shadowlayers.MAX_SHADOW_LIGHTS * 3
         wgsl = np.frombuffer(block, np.float32, 16, offset=offset).reshape(4, 4).T   # WGSL reads memory by columns
         layer = plan.layers[0]
         world = np.array([0.5, 0.0, 0.25, 1.0])
@@ -231,30 +232,30 @@ class TestWhatIsInView:
 
     def test_a_box_in_front_of_the_view_is_in_it(self):
         view, projection = self.looking_down_minus_z()
-        assert webgpushadow.inside_frustum([self.box((0, 0, -5))], view, projection).tolist() == [True]
+        assert shadowlayers.inside_frustum([self.box((0, 0, -5))], view, projection).tolist() == [True]
 
     def test_boxes_wholly_to_one_side_are_not(self):
         view, projection = self.looking_down_minus_z()
         boxes = [self.box(centre) for centre in ((50, 0, -5), (-50, 0, -5), (0, 50, -5), (0, -50, -5))]
-        assert not webgpushadow.inside_frustum(boxes, view, projection).any()
+        assert not shadowlayers.inside_frustum(boxes, view, projection).any()
 
     def test_a_box_behind_the_eye_is_not(self):
         view, projection = self.looking_down_minus_z()
-        assert not webgpushadow.inside_frustum([self.box((0, 0, 5))], view, projection).any()
+        assert not shadowlayers.inside_frustum([self.box((0, 0, 5))], view, projection).any()
 
     def test_a_box_that_straddles_an_edge_is_kept(self):
         view, projection = self.looking_down_minus_z()
-        assert webgpushadow.inside_frustum([self.box((5.2, 0, -10), half=1.0)], view, projection).all()
+        assert shadowlayers.inside_frustum([self.box((5.2, 0, -10), half=1.0)], view, projection).all()
 
     def test_an_orthographic_view_tests_its_sides_alone(self):
         projection = np.asarray(shadowmath.ortho_matrix(-2, 2, -2, 2, 0.1, 10), dtype='d')
         boxes = [self.box((0, 0, -3)), self.box((9, 0, -3)), self.box((0, 0, 40))]
-        assert webgpushadow.inside_frustum(boxes, np.identity(4), projection).tolist() == [True, False, True]
+        assert shadowlayers.inside_frustum(boxes, np.identity(4), projection).tolist() == [True, False, True]
 
     def test_the_answer_is_for_each_box(self):
         view, projection = self.looking_down_minus_z()
         boxes = [self.box((0, 0, -5)), self.box((90, 0, -5)), self.box((0, 0, -9))]
-        assert webgpushadow.inside_frustum(boxes, view, projection).tolist() == [True, False, True]
+        assert shadowlayers.inside_frustum(boxes, view, projection).tolist() == [True, False, True]
 
 
 @pytest.mark.needs_api('webgpu')
@@ -265,7 +266,7 @@ class TestInThePass:
         with scene_context(children, size=(64, 64), api='webgpu', ibl='off', **definition) as context:
             for _ in range(frames):
                 image = drawn_image(context)
-            return image.astype(int), context._webgpuPass
+            return image.astype(int), context._devicePass
 
     def test_a_shadow_darkens_the_floor_under_the_ball(self):
         shadowed, _ = self.picture(scenes.sun_shadow())
@@ -286,9 +287,9 @@ class TestInThePass:
 
         with scene_context(scenes.sun_shadow(), size=(48, 48), api='webgpu', ibl='off') as context:
             drawn_image(context)
-            first = context._webgpuPass.shadows.maps
+            first = context._devicePass.shadows.maps
             drawn_image(context)
-            assert context._webgpuPass.shadows.maps is first
+            assert context._devicePass.shadows.maps is first
 
     def test_a_caster_that_moves_moves_its_shadow(self):
         from OpenGLContext.testing.scenes import drawn_image, scene_context
@@ -319,11 +320,11 @@ class TestInThePass:
 
         with scene_context(scenes.point_and_sun_shadows(), size=(48, 48), api='webgpu', ibl='off') as context:
             drawn_image(context)
-            cubes = context._webgpuPass.shadows.cubes
+            cubes = context._devicePass.shadows.cubes
             assert cubes.cube and cubes.layers == 6
             assert (cubes.width, cubes.height) == (1024, 1024)
             drawn_image(context)
-            assert context._webgpuPass.shadows.cubes is cubes
+            assert context._devicePass.shadows.cubes is cubes
 
     def test_a_frame_with_no_point_light_makes_no_cube_array(self):
         _image, pass_ = self.picture(scenes.sun_shadow())
@@ -354,7 +355,7 @@ class TestCulling:
             drawn_image(context)
             scenes.shadows_every_frame(context)
             drawn_image(context)
-            return list(context._webgpuPass.layer_draw_counts)
+            return list(context._devicePass.layer_draw_counts)
 
     def far_box(self, where):
         return basenodes.Transform(translation=where, children=[scenes.lit(basenodes.Box(size=(1, 1, 1)))])
@@ -399,10 +400,10 @@ class TestCulling:
             drawn_image(context)
             scenes.shadows_every_frame(context)
             drawn_image(context)
-            before = sum(context._webgpuPass.layer_draw_counts)
+            before = sum(context._devicePass.layer_draw_counts)
             sphere.castShadow = False
             drawn_image(context)
-            after = sum(context._webgpuPass.layer_draw_counts)
+            after = sum(context._devicePass.layer_draw_counts)
         assert before > after
 
 
@@ -433,18 +434,18 @@ class TestWhichLightsReachTheView:
 
     def test_a_light_with_no_range_reaches_every_view(self):
         far = basenodes.PointLight(location=(500, 0, 0))
-        assert webgpushadow.light_reaches_view(far, (500, 0, 0), self.planes_of(self.view()))
+        assert shadowlayers.light_reaches_view(far, (500, 0, 0), self.planes_of(self.view()))
 
     def test_a_directional_light_reaches_every_view(self):
-        assert webgpushadow.light_reaches_view(SUN(), (500, 0, 0), self.planes_of(self.view()))
+        assert shadowlayers.light_reaches_view(SUN(), (500, 0, 0), self.planes_of(self.view()))
 
     def test_a_light_is_kept_where_there_is_no_frustum_to_test(self):
         far = basenodes.PointLight(location=(500, 0, 0), attenuation=(1, 0, 1))
-        assert webgpushadow.light_reaches_view(far, (500, 0, 0), None)
+        assert shadowlayers.light_reaches_view(far, (500, 0, 0), None)
 
     def test_a_light_that_attenuates_to_nothing_before_the_view_is_out(self):
         far = basenodes.PointLight(location=(500, 0, 0), attenuation=(1, 0, 1))
-        assert not webgpushadow.light_reaches_view(far, (500, 0, 0), self.planes_of(self.view()))
+        assert not shadowlayers.light_reaches_view(far, (500, 0, 0), self.planes_of(self.view()))
 
     def test_the_plan_skips_it_and_gives_its_slot_to_the_next_light(self):
         def lamp(x):
@@ -452,22 +453,22 @@ class TestWhichLightsReachTheView:
 
         view = self.view()
         planes = self.planes_of(view)
-        slots = webgpushadow.MAX_SHADOW_LIGHTS
+        slots = shadowlayers.MAX_SHADOW_LIGHTS
         children = floor_and_sphere(lamp(500), lamp(-500), *(lamp(0.25 * at - 1.0) for at in range(slots)))
-        walked = webgpuscene.walk(children)
+        walked = framescene.walk(children)
         lamps = [(node, path, np.dot(np.asarray(path.transformMatrix()), view)) for node, path in walked.lights]
-        casters = webgpushadow.caster_records(walked.shapes, Mode())
+        casters = shadowlayers.caster_records(walked.shapes, Mode())
         projection = np.asarray(shadowmath.perspective_matrix(0.8, 1.0, 0.1, 100.0), dtype='d')
-        plan = webgpushadow.plan_shadows(lamps, casters, view, projection, view_planes=planes)
+        plan = shadowlayers.plan_shadows(lamps, casters, view, projection, view_planes=planes)
         assert [slot.light_index for slot in plan.slots] == list(range(2, slots + 2))
-        unculled = webgpushadow.plan_shadows(lamps, casters, view, projection)
+        unculled = shadowlayers.plan_shadows(lamps, casters, view, projection)
         assert [slot.light_index for slot in unculled.slots] == list(range(slots))
 
 
 class TestLayerFrames:
     def test_a_shadow_pass_frame_holds_the_maps_side_where_a_points_size_is_read(self):
-        block = np.frombuffer(webgpuscene.pack_layer_frame(np.eye(4), 128), np.float32)
-        assert len(block) * 4 == webgpuscene.FRAME_BYTES
+        block = np.frombuffer(framescene.pack_layer_frame(np.eye(4), 128), np.float32)
+        assert len(block) * 4 == framescene.FRAME_BYTES
         extras = block[16 + 12:16 + 16]
         assert extras.tolist() == [0.0, 128.0, 128.0, 0.0]
 
@@ -477,41 +478,41 @@ class TestTheBoundingPointsOfCasters:
 
     @staticmethod
     def arrays(box):
-        walked = webgpuscene.walk([scenes.lit(box)])
-        return webgpushadow.caster_arrays(webgpushadow.caster_records(walked.shapes, Mode()))
+        walked = framescene.walk([scenes.lit(box)])
+        return shadowlayers.caster_arrays(shadowlayers.caster_records(walked.shapes, Mode()))
 
     def test_the_arrays_are_those_of_the_points_asked_afresh_each_time(self):
         box = basenodes.Box(size=(2, 2, 2))
         shape = scenes.lit(box)
-        walked = webgpuscene.walk([shape])
+        walked = framescene.walk([shape])
         for _ in range(3):
-            found = webgpushadow.caster_arrays(webgpushadow.caster_records(walked.shapes, Mode()))
+            found = shadowlayers.caster_arrays(shadowlayers.caster_records(walked.shapes, Mode()))
             fresh = shadowmath.caster_geometry_batch([(None, None, np.eye(4), shape.boundingVolume(Mode()), None, None)])[0]
             assert np.array_equal(found[0], fresh[0]) and np.array_equal(found[1], fresh[1].reshape(-1, 8, 3))
 
     def test_a_size_that_changes_is_the_size_of_the_points(self):
         box = basenodes.Box(size=(2, 2, 2))
         shape = scenes.lit(box)
-        walked = webgpuscene.walk([shape])
-        before = webgpushadow.caster_arrays(webgpushadow.caster_records(walked.shapes, Mode()))[0]
+        walked = framescene.walk([shape])
+        before = shadowlayers.caster_arrays(shadowlayers.caster_records(walked.shapes, Mode()))[0]
         box.size = (4, 2, 2)
-        after = webgpushadow.caster_arrays(webgpushadow.caster_records(walked.shapes, Mode()))[0]
+        after = shadowlayers.caster_arrays(shadowlayers.caster_records(walked.shapes, Mode()))[0]
         assert np.ptp(before[:, 0]) == pytest.approx(2.0) and np.ptp(after[:, 0]) == pytest.approx(4.0)
 
     def test_a_geometry_that_is_replaced_has_the_points_of_the_new_one(self):
         shape = scenes.lit(basenodes.Box(size=(2, 2, 2)))
-        walked = webgpuscene.walk([shape])
-        webgpushadow.caster_records(walked.shapes, Mode())
+        walked = framescene.walk([shape])
+        shadowlayers.caster_records(walked.shapes, Mode())
         shape.geometry = basenodes.Box(size=(6, 2, 2))
-        found = webgpushadow.caster_arrays(webgpushadow.caster_records(walked.shapes, Mode()))[0]
+        found = shadowlayers.caster_arrays(shadowlayers.caster_records(walked.shapes, Mode()))[0]
         assert np.ptp(found[:, 0]) == pytest.approx(6.0)
 
     def test_a_shape_that_moves_has_its_world_and_the_points_it_had(self):
         mover = basenodes.Transform(translation=(0, 0, 0), children=[scenes.lit(basenodes.Box(size=(2, 2, 2)))])
-        walked = webgpuscene.walk([mover])
-        before = webgpushadow.caster_arrays(webgpushadow.caster_records(walked.shapes, Mode()))[0]
+        walked = framescene.walk([mover])
+        before = shadowlayers.caster_arrays(shadowlayers.caster_records(walked.shapes, Mode()))[0]
         mover.translation = (5, 0, 0)
-        after = webgpushadow.caster_arrays(webgpushadow.caster_records(walked.shapes, Mode()))[0]
+        after = shadowlayers.caster_arrays(shadowlayers.caster_records(walked.shapes, Mode()))[0]
         assert np.allclose(after[:, 0] - before[:, 0], 5.0)
 
     def test_the_points_are_made_again_only_where_the_volume_or_its_points_are_another_object(self, monkeypatch):
@@ -519,12 +520,12 @@ class TestTheBoundingPointsOfCasters:
         original = shadowmath.caster_local_points
         monkeypatch.setattr(shadowmath, 'caster_local_points', lambda volume: made.append(volume) or original(volume))
         box = basenodes.Box(size=(2, 2, 2))
-        walked = webgpuscene.walk([scenes.lit(box)])
+        walked = framescene.walk([scenes.lit(box)])
         for _ in range(4):
-            webgpushadow.caster_records(walked.shapes, Mode())
+            shadowlayers.caster_records(walked.shapes, Mode())
         assert len(made) == 1
         box.size = (3, 2, 2)
-        webgpushadow.caster_records(walked.shapes, Mode())
+        shadowlayers.caster_records(walked.shapes, Mode())
         assert len(made) == 2
 
 
@@ -554,26 +555,26 @@ class TestTheArraysOfTheStaticStoresEntries:
 
     def test_the_arrays_are_those_of_the_records_of_the_volumes(self):
         entries = self.entries(40)
-        found = webgpushadow.entry_arrays(entries)
+        found = shadowlayers.entry_arrays(entries)
         records = [(None, None, entry.world, entry.static.volume, None, None) for entry in entries]
-        expected = webgpushadow.caster_arrays(records)
+        expected = shadowlayers.caster_arrays(records)
         assert np.array_equal(found[0], expected[0]) and np.array_equal(found[1], expected[1])
 
     def test_volumes_of_different_sizes_are_grouped_as_the_batch_groups_them(self):
         entries = self.entries(20, sizes=[4 if number % 3 == 0 else 8 for number in range(20)])
-        found = webgpushadow.entry_arrays(entries)
+        found = shadowlayers.entry_arrays(entries)
         records = [(None, None, entry.world, entry.static.volume, None, None) for entry in entries]
-        expected = webgpushadow.caster_arrays(records)
+        expected = shadowlayers.caster_arrays(records)
         assert found[0].shape == expected[0].shape and found[1].shape == expected[1].shape
         assert np.allclose(np.sort(found[0], axis=0), np.sort(expected[0], axis=0))
         assert np.allclose(self.sorted_boxes(found[1]), self.sorted_boxes(expected[1]))
 
     def test_an_entry_that_moves_is_placed_where_it_is_and_with_the_points_it_had(self):
         entries = self.entries(5)
-        before = webgpushadow.entry_arrays(entries)
+        before = shadowlayers.entry_arrays(entries)
         entries[2].world = entries[2].world.copy()
         entries[2].world[3, 0] += 3.0
-        after = webgpushadow.entry_arrays(entries)
+        after = shadowlayers.entry_arrays(entries)
         assert np.allclose(after[0] - before[0], np.where(np.arange(len(before[0]))[:, None] // 8 == 2, [3.0, 0, 0], 0.0))
 
     def test_the_points_of_a_volume_are_asked_once(self):
@@ -583,14 +584,14 @@ class TestTheArraysOfTheStaticStoresEntries:
             volume = entry.static.volume
             entry.static.volume = type('Counted', (), {'getPoints': lambda self, volume=volume: asked.append(1) or volume.getPoints()})()
         for _ in range(4):
-            webgpushadow.entry_arrays(entries)
+            shadowlayers.entry_arrays(entries)
         assert len(asked) == 3
 
     def test_entries_whose_volumes_have_no_points_have_no_arrays(self):
         from types import SimpleNamespace
 
         none = SimpleNamespace(static=SimpleNamespace(volume=SimpleNamespace(getPoints=lambda: None), caster_points=None), world=np.eye(4))
-        assert webgpushadow.entry_arrays([none]) is None
+        assert shadowlayers.entry_arrays([none]) is None
 
 
 def test_a_volume_whose_points_are_a_list_or_a_tuple_is_kept_as_its_points_are():
@@ -600,6 +601,6 @@ def test_a_volume_whose_points_are_a_list_or_a_tuple_is_kept_as_its_points_are()
         points = kind([(0.0, 0.0, 0.0, 1.0), (1.0, 1.0, 1.0, 1.0)])
         volume = SimpleNamespace(getPoints=lambda points=points: points)
         owner = type('Owner', (), {})()
-        held = webgpushadow.points_of(owner, volume)
+        held = shadowlayers.points_of(owner, volume)
         assert len(held.getPoints()) == 2
-        assert webgpushadow.points_of(owner, volume) is held
+        assert shadowlayers.points_of(owner, volume) is held

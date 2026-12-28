@@ -6,7 +6,7 @@ import pytest
 
 from OpenGLContext.contextdefinition import ContextDefinition
 from OpenGLContext.render.device import APIUnavailable
-from OpenGLContext.renderapi import contexts
+from OpenGLContext.render import contexts
 from OpenGLContext.windowopening import WindowOpening
 
 

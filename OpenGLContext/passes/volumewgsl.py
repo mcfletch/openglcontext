@@ -11,7 +11,7 @@ makes the same WGSL from.
 The block is laid out as std140 lays it out, which WGSL's rules for a uniform buffer give for these members: a
 scalar array is an array of ``vec4`` that holds one scalar in each ``x``, so a plan's values are packed by
 :class:`~OpenGLContext.render.uniforms.UniformValues` as they are for GL.  After the members come the frame's display
-(``LayerDisplay``), the lights' count and scope mask, and the lights as ``webgpuscene.LightRecord.pack`` writes them.
+(``LayerDisplay``), the lights' count and scope mask, and the lights as ``framescene.LightRecord.pack`` writes them.
 """
 from __future__ import annotations
 

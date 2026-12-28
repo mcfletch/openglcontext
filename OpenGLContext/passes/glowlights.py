@@ -1,13 +1,13 @@
 """The lights of a scene's glowing shapes as light nodes a desktop GL pass owns -- no GL
 
 ``lights.emissive`` lights the surroundings of a shape whose material glows. The device pass writes those lights into its light buffer
-(:mod:`~OpenGLContext.passes.webgpuemitters`); the GL pass shades the light nodes its walk of the scene finds, so here the same lights
+(:mod:`~OpenGLContext.passes.device.emitterlights`); the GL pass shades the light nodes its walk of the scene finds, so here the same lights
 are made into nodes, under a :class:`GlowLights` group that the pass walks beside the scene and that is not part of it. They are then
 listed, put in slots or clustered, shadowed and masked by zones as the scene's own lights are. A light sits inside its own shape, so
 that shape is left out of the light's shadow map; the most intense lights come first, and take the shadow maps where there are more
 lights than maps.
 
-The placing of the lights is :func:`~OpenGLContext.passes.webgpuemitters.emitters_of`'s. A light that lights every way is a
+The placing of the lights is :func:`~OpenGLContext.passes.device.emitterlights.emitters_of`'s. A light that lights every way is a
 :class:`~OpenGLContext.scenegraph.light.PointLight`. A part of a shape that faces one way is a
 :class:`~OpenGLContext.scenegraph.light.SpotLight` along the way it faces with a cut-off of a right angle and no beam, whose light falls
 off with the angle from that direction as a Lambertian panel's falls off with its cosine: the node is marked ``_facing``,
@@ -28,7 +28,7 @@ from typing import Any, NamedTuple, Optional
 import numpy as np
 
 from OpenGLContext import renderoptions
-from OpenGLContext.passes import webgpuemitters
+from OpenGLContext.passes.device import emitterlights
 from OpenGLContext.scenegraph import light as light_module
 from OpenGLContext.scenegraph.basenodes import Group
 from OpenGLContext.scenegraph.meshdata import geometry_arrays
@@ -87,7 +87,7 @@ def glowing_parts(paths: Iterable[Any], threshold: float) -> list[Glowing]:
         positions = np.asarray(found.attributes['POSITION'], dtype=np.float64).reshape(-1, 3)
         indices = np.arange(len(positions) // 3 * 3) if found.indices is None else np.asarray(found.indices).ravel()
         low, high = positions.min(axis=0), positions.max(axis=0)
-        found_parts.append(Glowing(path, 0.5 * (low + high), 0.5 * (high - low), emission, webgpuemitters.surface_of(positions, indices)))
+        found_parts.append(Glowing(path, 0.5 * (low + high), 0.5 * (high - low), emission, emitterlights.surface_of(positions, indices)))
     return found_parts
 
 
@@ -99,16 +99,16 @@ def worlds_of(parts: Sequence[Glowing]) -> np.ndarray:
 
 
 def parts_emitters(parts: Sequence[Glowing], worlds: np.ndarray, threshold: float,
-                   max_parts: int = webgpuemitters.MAX_PARTS) -> Optional[webgpuemitters.Emitters]:
+                   max_parts: int = emitterlights.MAX_PARTS) -> Optional[emitterlights.Emitters]:
     """The lights of `parts` placed by `worlds`; None where there are no parts."""
     if not parts:
         return None
-    return webgpuemitters.emitters_of(worlds, np.stack([part.centre for part in parts]), np.stack([part.half for part in parts]),
-                                      np.stack([part.emission for part in parts]), threshold,
-                                      surfaces=np.stack([part.surface for part in parts]), max_parts=max_parts)
+    return emitterlights.emitters_of(worlds, np.stack([part.centre for part in parts]), np.stack([part.half for part in parts]),
+                                     np.stack([part.emission for part in parts]), threshold,
+                                     surfaces=np.stack([part.surface for part in parts]), max_parts=max_parts)
 
 
-def glowing_emitters(paths: Iterable[Any], threshold: float) -> Optional[webgpuemitters.Emitters]:
+def glowing_emitters(paths: Iterable[Any], threshold: float) -> Optional[emitterlights.Emitters]:
     """The lights of the shapes at the ends of `paths` that glow at `threshold`; None where none does."""
     parts = glowing_parts(paths, threshold)
     return parts_emitters(parts, worlds_of(parts), threshold)
@@ -119,7 +119,7 @@ def glowing_emitters(paths: Iterable[Any], threshold: float) -> Optional[webgpue
 COLUMNS = ('spot', 'x', 'y', 'z', 'dx', 'dy', 'dz', 'r', 'g', 'b', 'intensity', 'a0', 'a1', 'a2', 'radius', 'floor')
 
 
-def light_table(emitters: Optional[webgpuemitters.Emitters]) -> np.ndarray:
+def light_table(emitters: Optional[emitterlights.Emitters]) -> np.ndarray:
     """The light nodes `emitters` are made into, one row each of :data:`COLUMNS`, ``(N, 16)``."""
     if emitters is None or not len(emitters):
         return np.zeros((0, len(COLUMNS)))
@@ -181,9 +181,9 @@ def sourced_table(parts: Sequence[Glowing], worlds: np.ndarray, threshold: float
     def split(max_parts: int) -> list[np.ndarray]:
         return [light_table(parts_emitters([part], worlds[at:at + 1], threshold, max_parts)) for at, part in enumerate(parts)]
 
-    tables = split(webgpuemitters.MAX_PARTS)
+    tables = split(emitterlights.MAX_PARTS)
     if budget > 0 and sum(map(len, tables)) > budget:
-        for max_parts in range(webgpuemitters.MAX_PARTS - 1, 0, -1):
+        for max_parts in range(emitterlights.MAX_PARTS - 1, 0, -1):
             coarser = split(max_parts)
             if sum(map(len, coarser)) <= budget:
                 tables = coarser
@@ -196,7 +196,7 @@ def sourced_table(parts: Sequence[Glowing], worlds: np.ndarray, threshold: float
     return table[order], [sources[at] for at in order]
 
 
-def light_nodes(emitters: Optional[webgpuemitters.Emitters]) -> list[Any]:
+def light_nodes(emitters: Optional[emitterlights.Emitters]) -> list[Any]:
     """`emitters` as light nodes in world coordinates: a spot light for each that faces one way and a point light for each other."""
     return nodes_of(light_table(emitters))
 

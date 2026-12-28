@@ -5,7 +5,7 @@
 // Each probe holds nine spherical-harmonic coefficients of RGB, already convolved with the cosine lobe, so the probe's
 // answer for a normal is E / pi, and an 8 x 8 octahedral tile of mean distance and mean squared distance, its visibility
 // record.  They are one storage buffer, PROBE_ROWS float4 a probe: the coefficients, then the tile row by row, two texels
-// a float4.  passes/webgpuprobegrid.py makes it.
+// a float4.  passes/device/probegridbuffers.py makes it.
 #ifndef OGLC_LIT_PROBEGRID
 #define OGLC_LIT_PROBEGRID
 #include "_octahedral.slang"

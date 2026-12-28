@@ -145,15 +145,15 @@ class TestTheLayering:
 
     def test_every_listed_importer_has_a_reason(self, surface):
         assert all(surface.BACKEND_IMPORTERS[name] for name in surface.BACKEND_IMPORTERS)
-        assert all(name.startswith(('passes/webgpu', 'passes/device', 'windowsystem/vulkan', 'testing/'))
+        assert all(name.startswith(('windowsystem/vulkan', 'windowsystem/webgpu', 'testing/'))
                    for name in surface.BACKEND_IMPORTERS)
 
     @pytest.mark.parametrize('source', [
         'from OpenGLContext.backends.gl import shaders\n',
         'from OpenGLContext.backends.gles.draws import KIT\n',
-        'import OpenGLContext.backends.webgpu.pipelines\n',
+        'import OpenGLContext.backends.webgpu.device\n',
         'from OpenGLContext.backends import gles\n',
-        'def f():\n    from OpenGLContext.backends.webgpu import targets\n',
+        'def f():\n    from OpenGLContext.backends.webgpu import surface\n',
         'from OpenGLContext.backends.vulkan import device\n',
     ])
     def test_a_module_off_the_list_that_imports_an_api_backend_is_refused(self, surface, tmp_path, source):
@@ -174,11 +174,11 @@ class TestTheLayering:
 
     def test_a_listed_module_may_import_one(self, surface, tmp_path):
         name = sorted(surface.BACKEND_IMPORTERS)[0]
-        write(tmp_path, name, 'from OpenGLContext.backends.webgpu import pipelines\n')
+        write(tmp_path, name, 'from OpenGLContext.backends.webgpu import device\n')
         assert surface.boundary_violations(tmp_path) == []
 
     def test_a_backend_module_is_not_looked_at(self, surface, tmp_path):
-        write(tmp_path, 'backends/webgpu/x.py', 'from OpenGLContext.backends.webgpu import pipelines\n')
+        write(tmp_path, 'backends/webgpu/x.py', 'from OpenGLContext.backends.webgpu import device\n')
         assert surface.backend_importers(tmp_path) == []
 
     def test_render_imports_no_api(self, surface, tmp_path):
@@ -267,7 +267,7 @@ class TestRenderPassImports:
         assert surface.pass_importers() == []
 
     @pytest.mark.parametrize('source', [
-        'from OpenGLContext.passes import webgpuibl\n',
+        'from OpenGLContext.passes.device import environmentprobe\n',
         'def f():\n    from OpenGLContext.passes.pbrpass import PHONG_BIT\n',
         'import OpenGLContext.passes.renderpass\n',
     ])

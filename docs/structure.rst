@@ -148,7 +148,6 @@ The packages inside OpenGLContext
 
        render["render"]:2
        backends["backends"]:2
-       renderapi["renderapi"]:2
        windowsystem["windowsystem"]:2
 
        context["context"]:3
@@ -210,7 +209,8 @@ simulation packages update.
    * - ``passes``
      - The render passes: the flat core and compatibility passes, the PBR
        uber-shader, shadows, image-based lighting, planar reflections, zones,
-       level of detail and instancing.
+       level of detail and instancing. ``passes/device`` draws the frames of the
+       ``webgpu`` and ``vulkan`` APIs.
      - :doc:`Core-Profile Rendering <renderpasses>`, :doc:`Core vs.
        Compatibility Contexts <profiles>`, :doc:`PBR <pbr>`,
        :doc:`Shadows <shadows>`, :doc:`Reflections <reflections>`,
@@ -231,16 +231,12 @@ simulation packages update.
        ``render.targets``. The fixed-function pipeline the nodes' legacy branches draw
        with is ``render.compat``, implemented by the ``compat`` package of the desktop
        backend and by no other.
-       ``render.api`` registers the graphics APIs by name; a distribution adds one
+       ``render.contexts`` holds the ``api`` field's values and which window systems make each API's
+       contexts. ``render.api`` registers the graphics APIs by name; a distribution adds one
        through the ``openglcontext.renderapis`` entry-point group.
      - :doc:`Rendering APIs <renderapi>`, :doc:`Choosing a Graphics API <rendering-apis>`,
        :doc:`Adding a Graphics API <adding-a-graphics-api>`,
        :doc:`Core vs. Compatibility Contexts <profiles>`
-   * - ``renderapi``
-     - The ``api`` field's values and the window systems that make each API's
-       contexts, and the WebGPU device (``webgpu/``).
-     - :doc:`Rendering APIs <renderapi>`, :doc:`Window Systems <backends>`,
-       :doc:`Adding a Graphics API <adding-a-graphics-api>`
    * - ``physics``
      - The physics service a context hosts (``Physics``, ``Body``,
        ``Character``, ``Joint``, events, queries, materials, collision and

@@ -1,5 +1,5 @@
 """Shapes the static store holds that move are placed by writing their columns: the picture is the one the shapes drawn one at a time give,
-and a frame asks nothing of the shapes that stand still (``passes/webgpustore.py``, ``passes/webgpuwatch.py``)."""
+and a frame asks nothing of the shapes that stand still (``passes/device/staticstore.py``, ``passes/device/changewatch.py``)."""
 import contextlib
 
 import numpy as np
@@ -7,10 +7,10 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
-from OpenGLContext.passes.devicestored import DeviceStored  # noqa: E402 after the skip
-from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
-from OpenGLContext.passes.webgpupass import WebGPUPass  # noqa: E402 after the skip
-from OpenGLContext.passes.webgpustore import StaticStore  # noqa: E402 after the skip
+from OpenGLContext.passes.device.storedstage import DeviceStored  # noqa: E402 after the skip
+from OpenGLContext.passes.renderpass import device_pass  # noqa: E402 after the skip
+from OpenGLContext.passes.device.devicepass import DevicePass  # noqa: E402 after the skip
+from OpenGLContext.passes.device.staticstore import StaticStore  # noqa: E402 after the skip
 from OpenGLContext.scenegraph import basenodes  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.nodepath import NodePath  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial  # noqa: E402 after the skip
@@ -55,7 +55,7 @@ def pictures(monkeypatch, frames=4, held=True, **definition):
             found.append(drawn_image(context).astype(int))
         assert not context.windowsystem.device.messages
         if held:
-            entries = webgpu_pass(context).last_view.stored
+            entries = device_pass(context).last_view.stored
             assert len(entries) == len(places) and sum(entry.dynamic for entry in entries) == 3
     return found
 
@@ -83,7 +83,7 @@ def test_the_motion_of_shapes_the_store_holds_is_the_motion_the_shapes_drawn_one
             for frame in range(3):
                 step(places, frame)
                 drawn_image(context)
-            texture = webgpu_pass(context).motion.texture
+            texture = device_pass(context).motion.texture
             assert texture is not None
             return context.windowsystem.device.read_texture(texture.texture).astype('d')
 
@@ -101,7 +101,7 @@ def test_a_frame_in_which_shapes_move_asks_the_store_for_none_of_them_and_holds_
     with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off') as context:
         for _ in range(3):
             drawn_image(context)
-        store = webgpu_pass(context)._store
+        store = device_pass(context)._store
         find, hold = store.find, store.hold
         monkeypatch.setattr(store, 'find', lambda shape, at=None: asked.append(shape) or find(shape, at))
         monkeypatch.setattr(store, 'hold', lambda *given: held.append(given) or hold(*given))
@@ -112,16 +112,16 @@ def test_a_frame_in_which_shapes_move_asks_the_store_for_none_of_them_and_holds_
 
 
 def test_shapes_that_stop_moving_are_held_with_those_that_stand_still_again(monkeypatch):
-    from OpenGLContext.passes import webgpustore
+    from OpenGLContext.passes.device import staticstore
 
-    monkeypatch.setattr(webgpustore, 'REST_FRAMES', 3)
+    monkeypatch.setattr(staticstore, 'REST_FRAMES', 3)
     children, places = field()
     with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off') as context:
         for _ in range(3):
             drawn_image(context)
         step(places, 0)
         drawn_image(context)
-        pool = webgpu_pass(context)
+        pool = device_pass(context)
         assert sum(entry.dynamic for entry in pool.last_view.stored) == 3
         for _ in range(8):
             drawn_image(context)
@@ -137,7 +137,7 @@ def test_a_shape_that_moves_with_the_group_above_it_is_placed_by_the_group():
             drawn_image(context)
         group.translation = (0.5, 0.25, 0.0)
         drawn_image(context)
-        pool = webgpu_pass(context)
+        pool = device_pass(context)
         assert all(entry.dynamic for entry in pool.last_view.stored)
         for place, entry in zip(places, sorted(pool.last_view.stored, key=lambda held: held.slot), strict=True):
             expected = np.array(NodePath([group, place, place.children[0]]).transformMatrix())
@@ -158,7 +158,7 @@ def test_the_work_of_a_frame_in_which_three_shapes_move_does_not_grow_with_the_s
                 drawn_image(context)
                 if not context.wantsMoreFrames():
                     break
-            assert len(webgpu_pass(context).last_view.stored) == n
+            assert len(device_pass(context).last_view.stored) == n
             frame = [0]
 
             def run():
@@ -220,10 +220,10 @@ def test_the_changes_of_a_scene_count_the_signals_of_their_nodes_with_no_argumen
 
     if not hasattr(dispatcher, 'tap'):
         pytest.skip('the dispatcher installed has no taps')
-    from OpenGLContext.passes import webgpuwatch
+    from OpenGLContext.passes.device import changewatch
 
     node = basenodes.Transform()
-    changes = webgpuwatch.Changes()
+    changes = changewatch.Changes()
     changes.watch([node])
     matched = []
     original = robustapply.robustApply

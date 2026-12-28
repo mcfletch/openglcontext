@@ -64,11 +64,11 @@ def test_a_pick_is_resolved_through_the_layer_that_drew_it_as_on_desktop_gl(name
 @pytest.mark.needs_api('webgpu')
 class TestThePartsOfAFrame:
     def plan(self, scene, **definition):
-        from OpenGLContext.passes.renderpass import webgpu_pass
+        from OpenGLContext.passes.renderpass import device_pass
 
         with scene_context(scene, size=SIZE, api='webgpu', ibl='off', **definition) as context:
             drawn_image(context)
-            pass_ = webgpu_pass(context)
+            pass_ = device_pass(context)
             yield context, pass_, pass_.prepare(context)
 
     def planned(self, scene, **definition):
@@ -127,7 +127,7 @@ class TestThePartsOfAFrame:
 
     def test_a_pick_event_has_the_draws_of_every_part_and_one_table_of_paths(self):
         from OpenGLContext.events.mouseevents import MouseButtonEvent
-        from OpenGLContext.passes.renderpass import webgpu_pass
+        from OpenGLContext.passes.renderpass import device_pass
 
         scene = scenes.pickable_layer('true')
         with scene_context(scene, size=SIZE, api='webgpu', ibl='off') as context:
@@ -135,7 +135,7 @@ class TestThePartsOfAFrame:
             event = MouseButtonEvent()
             event.button, event.state, event.modifiers, event.pickPoint = 0, 1, (0, 0, 0), (48, 48)
             context.addPickEvent(event)
-            planned = webgpu_pass(context).prepare(context)
+            planned = device_pass(context).prepare(context)
         assert len(planned.pick_paths) == 2
         assert [len(plan.pick_draws) for plan in planned.stack] == [1, 1]
         assert sorted(draw.first_instance for plan in planned.stack for draw in plan.pick_draws) == [1, 2]

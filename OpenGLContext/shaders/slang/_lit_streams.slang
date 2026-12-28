@@ -105,7 +105,7 @@ LineOutput line_vertex([[vk::location(0)]] float3 position : LOCATION0, [[vk::lo
     return result;
 }
 
-// A corner of a point of an object block that holds its size (webgpuscene.point_tail): object.emissive the scale, minimum and maximum,
+// A corner of a point of an object block that holds its size (framescene.point_tail): object.emissive the scale, minimum and maximum,
 // and object.params the attenuation.
 float4 point_square(uint corner, float3 position) {
     float4 placed = mul(object.model_view, float4(position, 1.0));

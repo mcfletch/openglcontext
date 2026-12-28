@@ -65,14 +65,15 @@ def test_a_glowing_panel_is_a_spot_light_facing_the_way_it_faces():
 
 def test_a_facing_light_is_carried_into_the_clustered_lights_and_the_device_light_buffer():
     """The many-lights record and the WebGPU and Vulkan light buffer both hold the flag the lit shaders read."""
-    from OpenGLContext.passes import lightchoice, webgpuscene  # noqa: PLC0415 the modules under test
+    from OpenGLContext.passes import lightchoice  # noqa: PLC0415 the modules under test
+    from OpenGLContext.passes.device import framescene  # noqa: PLC0415 the modules under test
     values = lightchoice.LightValues(kind=lightchoice.SPOT, position=(0.0, 0.0, 0.0), direction=(0.0, -1.0, 0.0), color=(1.0, 1.0, 1.0),
                                      intensity=1.0, attenuation=(1.0, 0.0, 0.0), attenuation_floor=1.0, light_range=0.0, radius=0.0,
                                      beam_width=0.0, cutoff_angle=math.pi / 2, ambient_intensity=0.0, facing=True)
     (record,) = lightchoice.records([values], [0])
     assert record[5][1] == 1.0
     assert lightchoice.records([dataclasses.replace(values, facing=False)], [0])[0][5][1] == 0.0
-    recorder = webgpuscene._LightRecorder()
+    recorder = framescene._LightRecorder()
     recorder.set_light(0, 'spot', direction=(0.0, -1.0, 0.0), beam_width=0.0, cutoff_angle=math.pi / 2, facing=True)
     recorder.set_light(1, 'spot', direction=(0.0, -1.0, 0.0))
     facing, cone = recorder.records
@@ -437,7 +438,8 @@ def test_a_shelf_under_a_glowing_panel_darkens_the_floor_as_on_desktop_gl(api):
 @pytest.mark.parametrize('api', DEVICE_APIS)
 def test_every_light_of_two_glowing_strips_has_a_shadow_map_on_a_device(api):
     """The strips are split only as far as leaves every light one of the frame's maps."""
-    from OpenGLContext.passes import renderpass, webgpushadow  # noqa: PLC0415 skipped where none
+    from OpenGLContext.passes import renderpass  # noqa: PLC0415 skipped where none
+    from OpenGLContext.passes.device import shadowlayers  # noqa: PLC0415 skipped where none
     from OpenGLContext.testing.scenes import scene_context, settled_image  # noqa: PLC0415 skipped where none
     available(api)
     room = lit_room()[:-1]
@@ -446,9 +448,9 @@ def test_every_light_of_two_glowing_strips_has_a_shadow_map_on_a_device(api):
             glowing(strip(10.0, 0.0).shape.geometry, 10.0)]))
     with scene_context(room, size=(48, 48), api=api, ibl='off', lights={'emissive': True}, shadows=True) as context:
         settled_image(context)
-        held = renderpass.webgpu_pass(context)
+        held = renderpass.device_pass(context)
         plan = held.prepare(context).shadows
-    assert plan is not None and 4 < len(plan.slots) <= webgpushadow.MAX_SHADOW_LIGHTS
+    assert plan is not None and 4 < len(plan.slots) <= shadowlayers.MAX_SHADOW_LIGHTS
     assert plan.cubes == len(plan.slots)
 
 
@@ -460,4 +462,4 @@ def test_a_still_room_draws_its_lamps_maps_once(api):
     with scene_context(box_room(), size=(48, 48), api=api, ibl='off', lights={'emissive': True}, shadows=True) as context:
         settled_image(context)
         drawn_image(context)
-        assert renderpass.webgpu_pass(context).shadow_passes_drawn == 0
+        assert renderpass.device_pass(context).shadow_passes_drawn == 0

@@ -1,4 +1,4 @@
-"""A shape the scene names at several paths is held by the static store once for each path (``passes/webgpustore.py``)."""
+"""A shape the scene names at several paths is held by the static store once for each path (``passes/device/staticstore.py``)."""
 import gc
 
 import numpy as np
@@ -6,10 +6,10 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
-from OpenGLContext.passes.devicestored import DeviceStored  # noqa: E402 after the skip
-from OpenGLContext.passes import devicedraw  # noqa: E402 after the skip
-from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
-from OpenGLContext.passes.webgpupass import WebGPUPass  # noqa: E402 after the skip
+from OpenGLContext.passes.device.storedstage import DeviceStored  # noqa: E402 after the skip
+from OpenGLContext.passes.device import framedraws  # noqa: E402 after the skip
+from OpenGLContext.passes.renderpass import device_pass  # noqa: E402 after the skip
+from OpenGLContext.passes.device.devicepass import DevicePass  # noqa: E402 after the skip
 from OpenGLContext.scenegraph import basenodes  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
@@ -26,7 +26,7 @@ def available(monkeypatch):
     if reason:
         pytest.skip(reason)
     monkeypatch.setenv('OPENGLCONTEXT_VULKAN_VALIDATION', '1')
-    monkeypatch.setattr(devicedraw, 'HOLD_EVERY', 1)
+    monkeypatch.setattr(framedraws, 'HOLD_EVERY', 1)
 
 
 def appearance():
@@ -47,7 +47,7 @@ def drawn(context, frames=3):
 
 def held(context):
     """How many entries the store holds, and how many of the frame's draws are of its runs."""
-    planned = webgpu_pass(context).prepare(context)
+    planned = device_pass(context).prepare(context)
     return len(planned.stored)
 
 
@@ -114,7 +114,7 @@ def test_the_entry_of_a_path_that_is_gone_is_let_go_with_it(monkeypatch):
     children = scene(3)
     with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off') as context:
         drawn(context)
-        store = webgpu_pass(context)._store
+        store = device_pass(context)._store
         assert len(store) == 3
         context.getSceneGraph().children = children[:3]
         drawn(context)

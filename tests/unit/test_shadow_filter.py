@@ -4,8 +4,8 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
-from OpenGLContext.passes import webgpurayshadows, webgpuscene  # noqa: E402 after the skip
-from OpenGLContext.passes.webgpuscreenpass import COLOUR, ScreenPass  # noqa: E402 after the skip
+from OpenGLContext.passes.device import rayshadows, framescene  # noqa: E402 after the skip
+from OpenGLContext.passes.device.fullscreenpass import COLOUR, ScreenPass  # noqa: E402 after the skip
 from OpenGLContext.render.device import TextureFormat, TextureUsage  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
 from tests.unit.guide_examples import load  # noqa: E402 after the skip
@@ -38,7 +38,7 @@ def places(projection, distance):
 
 
 @pytest.mark.parametrize('projection', [PERSPECTIVE, ORTHOGRAPHIC], ids=['perspective', 'orthographic'])
-@pytest.mark.parametrize('step', webgpurayshadows.FILTER_STEPS)
+@pytest.mark.parametrize('step', rayshadows.FILTER_STEPS)
 def test_a_step_is_the_weighted_mean_the_guide_gives(device, projection, step):
     example = load('lighting_filter')
     picture = example.make_picture()
@@ -59,7 +59,7 @@ def test_a_step_is_the_weighted_mean_the_guide_gives(device, projection, step):
     shares = texture(np.dstack([picture.share] * 3 + [distance]))
     normals = texture(np.dstack([picture.normal, picture.spread]))
     target = device.create_texture(size, size, TextureFormat.RGBA16_FLOAT, TextureUsage.RENDER | TextureUsage.COPY_SRC)
-    block = (webgpuscene.matrix_bytes(webgpuscene.inverse_of(projection))
+    block = (framescene.matrix_bytes(framescene.inverse_of(projection))
              + np.array([0.5 / size, 0.5 / size, size, size, step, 0.0, 0.0, 0.0], np.float32).tobytes())
     screen = ScreenPass(device, 'rt_shadow_filter', 'filter_fragment', (TextureFormat.RGBA16_FLOAT,), (COLOUR, COLOUR), len(block))
     frame = device.begin_frame()

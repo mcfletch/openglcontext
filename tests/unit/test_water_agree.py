@@ -207,7 +207,7 @@ def device_of(api):
         reason = software_unavailable('webgpu')
         if reason:
             pytest.skip(reason)
-        from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
+        from OpenGLContext.backends.webgpu.device import WebGPUDevice
 
         return WebGPUDevice.create('software')
     pytest.importorskip('OpenGL.vk')
@@ -238,7 +238,7 @@ def probe_directory(tmp_path):
 
 
 def run_slang(device, directory, style, points, spacing=0.0, footprint=0.4):
-    from OpenGLContext.passes import webgpustate
+    from OpenGLContext.passes.device import statetable
     from OpenGLContext.render.device import (
         BindingKind, BindingLayout, BufferBinding, BufferUsage, PipelineDescription, ShaderStages, TextureFormat, TextureUsage,
     )
@@ -248,7 +248,7 @@ def run_slang(device, directory, style, points, spacing=0.0, footprint=0.4):
     pipeline = device.create_pipeline(PipelineDescription(
         program=program, bind_groups=((BindingLayout(0, BindingKind.UNIFORM, ShaderStages.GRAPHICS),),),
         color_formats=(TextureFormat.RGBA32_FLOAT,)))
-    rows = webgpustate.wave_rows(_mesh_of(style, spacing))
+    rows = statetable.wave_rows(_mesh_of(style, spacing))
     samples = np.zeros((SAMPLES, 4), np.float32)
     samples[:, :2] = points
     block = np.concatenate([rows.ravel(), samples.ravel(), np.array([footprint, 0, 0, 0], np.float32)]).astype(np.float32)

@@ -59,7 +59,7 @@ def drawn(request, monkeypatch):
         for _ in range(4):
             image = drawn_image(context)
         assert np.asarray(image).std() > 0
-        yield context._webgpuPass, lists[-1], log.frame_with(len(lists[-1].passes))
+        yield context._devicePass, lists[-1], log.frame_with(len(lists[-1].passes))
         assert not device.messages
 
 

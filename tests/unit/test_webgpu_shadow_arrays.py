@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from OpenGLContext.passes import webgpupass
+from OpenGLContext.passes.device import devicepass
 from OpenGLContext.testing.glcontext import webgpu_unavailable
 
 
@@ -13,10 +13,10 @@ def parts():
     reason = webgpu_unavailable()
     if reason:
         pytest.skip(reason)
-    from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
+    from OpenGLContext.backends.webgpu.device import WebGPUDevice
 
     device = WebGPUDevice.create()
-    yield webgpupass.WebGPUPass(object()), device
+    yield devicepass.DevicePass(object()), device
     device.close()
 
 

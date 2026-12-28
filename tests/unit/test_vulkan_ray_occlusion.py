@@ -13,7 +13,7 @@ import pytest
 pytest.importorskip('OpenGL.vk')
 
 from OpenGLContext.contextdefinition import ContextDefinition  # noqa: E402 after the skip
-from OpenGLContext.passes import webgpurayocclusion  # noqa: E402 after the skip
+from OpenGLContext.passes.device import rayocclusion  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.basenodes import (  # noqa: E402 after the skip
     Appearance, Box, NavigationInfo, Shape, Transform, Viewpoint,
 )
@@ -120,13 +120,13 @@ def test_the_floor_darkens_toward_what_stands_on_it():
 def test_the_rays_of_a_frame_trace_a_pixel_of_the_half_size_target_by_the_share(monkeypatch, share):
     threads = []
 
-    class Recording(webgpurayocclusion.ComputeScreenPass):
+    class Recording(rayocclusion.ComputeScreenPass):
         def run(self, frame, outputs, *arguments, **keywords):
             across, down = keywords.get('threads') or (outputs[0].width, outputs[0].height)
             threads.append(across * down)
             return super().run(frame, outputs, *arguments, **keywords)
 
-    monkeypatch.setattr(webgpurayocclusion, 'ComputeScreenPass', Recording)
+    monkeypatch.setattr(rayocclusion, 'ComputeScreenPass', Recording)
     drawn(standing_block(), frames=3, occlusion={'rayShare': share})
     assert threads == [SIZE[0] // 2 * SIZE[1] // 2 // share] * 3
 

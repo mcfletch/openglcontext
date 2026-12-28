@@ -7,8 +7,8 @@ import weakref
 import numpy as np
 import pytest
 
-from OpenGLContext.passes import webgpuwatch
-from OpenGLContext.passes.webgpuparticles import EmitterSaid, HeldSwarms
+from OpenGLContext.passes.device import changewatch
+from OpenGLContext.passes.device.particledrawer import EmitterSaid, HeldSwarms
 from OpenGLContext.scenegraph.particles import ParticleEmitter
 from OpenGLContext.scenegraph.particleswarm import SWARM_IDLE, SWARM_MINIMUM, Swarm, Swarms
 
@@ -51,7 +51,7 @@ def entries_of(emitters, paths=None):
 class TestAHeldGather:
     @pytest.fixture
     def held(self):
-        changes = webgpuwatch.Changes()
+        changes = changewatch.Changes()
         return changes, HeldSwarms(changes), CountingSwarms()
 
     def test_the_same_emitters_at_the_same_paths_are_formed_once(self, held):
@@ -102,7 +102,7 @@ class TestForgetting:
         import gc
         import weakref
 
-        changes = webgpuwatch.Changes()
+        changes = changewatch.Changes()
         hold = HeldSwarms(changes)
         emitters = [flame() for _ in range(SWARM_MINIMUM)]
         hold.gather(CountingSwarms(), entries_of(emitters))
@@ -130,7 +130,7 @@ class CountingEmitter(ParticleEmitter):
 class TestWhatAnEmitterSaysEachStep:
     @pytest.fixture
     def said(self):
-        changes = webgpuwatch.Changes()
+        changes = changewatch.Changes()
         emitter = CountingEmitter(rate=20.0, lifetime=10.0, speed=1.0, worldSpace=True, maxParticles=300, seed=3)
         return emitter, Path(0.0), EmitterSaid(emitter, changes), changes
 
@@ -231,7 +231,7 @@ class TestSwarmsNoLongerDrawn:
         assert len(swarms) == 0
 
     def test_disposing_a_swarm_lets_its_members_go(self):
-        changes = webgpuwatch.Changes()
+        changes = changewatch.Changes()
         swarm, members = self.formed(Swarms(changes=changes))
         swarm.advance(1.0)
         emitter = weakref.ref(members[0][0])

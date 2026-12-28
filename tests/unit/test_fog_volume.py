@@ -5,7 +5,8 @@ import numpy as np
 import pytest
 
 from OpenGLContext.contextdefinition import ContextDefinition
-from OpenGLContext.passes import fogvolume, webgpulights, webgpuscene
+from OpenGLContext.passes import fogvolume
+from OpenGLContext.passes.device import lighttiles, framescene
 from OpenGLContext.passes.fogvolume import FogGrid, FogPlan
 from OpenGLContext.scenegraph.fog import EXTINCTION_AT_RANGE, Fog, VolumetricMedium
 
@@ -13,7 +14,7 @@ from OpenGLContext.scenegraph.fog import EXTINCTION_AT_RANGE, Fog, VolumetricMed
 def plan(**changes):
     values = dict(
         medium=VolumetricMedium(0.02, (1.0, 0.9, 0.8), 0.4, 0.1, 0.0, 0.0), grid=FogGrid(), density=1.0,
-        lights=fogvolume.FogLights(webgpulights.rows_of([webgpuscene.LightRecord(kind=1, direction=(0.0, -1.0, 0.0))]), (0,), 1), exposure=1.0,
+        lights=fogvolume.FogLights(lighttiles.rows_of([framescene.LightRecord(kind=1, direction=(0.0, -1.0, 0.0))]), (0,), 1), exposure=1.0,
         model_view=np.identity(4), projection=np.identity(4), drawn=np.identity(4))
     values.update(changes)
     return FogPlan(**values)
@@ -65,47 +66,47 @@ class TestTheGrid:
 
 
 def lamp_rows(*records):
-    return webgpulights.rows_of(list(records))
+    return lighttiles.rows_of(list(records))
 
 
 class TestTheLights:
 
     def test_the_headlight_does_not_light_the_air(self):
-        sun = webgpuscene.LightRecord(kind=1)
-        headlight = webgpuscene.LightRecord(kind=1, color=(1.0, 1.0, 1.0), direction=(0.0, 0.0, -1.0))
+        sun = framescene.LightRecord(kind=1)
+        headlight = framescene.LightRecord(kind=1, color=(1.0, 1.0, 1.0), direction=(0.0, 0.0, -1.0))
         assert len(fogvolume.fog_lights(lamp_rows(sun, headlight), headlight=True).rows) == 1
         assert len(fogvolume.fog_lights(lamp_rows(sun, headlight), headlight=False).rows) == 2
 
     def test_no_more_lights_than_a_block_holds(self):
-        found = fogvolume.fog_lights(lamp_rows(*[webgpuscene.LightRecord(kind=2)] * 40), headlight=False)
+        found = fogvolume.fog_lights(lamp_rows(*[framescene.LightRecord(kind=2)] * 40), headlight=False)
         assert len(found.rows) == len(found.origins) == fogvolume.MAX_FOG_LIGHTS
 
     def test_the_strongest_lights_are_kept_in_their_order_with_the_place_each_had(self):
-        records = [webgpuscene.LightRecord(kind=2, intensity=0.1 + index) for index in range(40)]
+        records = [framescene.LightRecord(kind=2, intensity=0.1 + index) for index in range(40)]
         found = fogvolume.fog_lights(lamp_rows(*records), headlight=False)
         assert found.origins == tuple(range(24, 40))
-        assert found.rows[:, webgpulights.INTENSITY].tolist() == pytest.approx([each.intensity for each in records[24:]])
+        assert found.rows[:, lighttiles.INTENSITY].tolist() == pytest.approx([each.intensity for each in records[24:]])
 
     def test_a_dimmer_light_by_the_eye_outranks_a_bright_one_far_off(self):
-        near = [webgpuscene.LightRecord(kind=2, intensity=10.0, position=(0.0, 0.0, -3.0 - index)) for index in range(16)]
-        far = webgpuscene.LightRecord(kind=2, intensity=400.0, position=(0.0, 0.0, -900.0))
+        near = [framescene.LightRecord(kind=2, intensity=10.0, position=(0.0, 0.0, -3.0 - index)) for index in range(16)]
+        far = framescene.LightRecord(kind=2, intensity=400.0, position=(0.0, 0.0, -900.0))
         found = fogvolume.fog_lights(lamp_rows(*near, far), headlight=False)
         assert found.origins == tuple(range(16))
 
     def test_a_directional_light_is_always_kept(self):
-        lamps = [webgpuscene.LightRecord(kind=2, intensity=10.0, position=(0.0, 0.0, -3.0)) for _ in range(20)]
-        sun = webgpuscene.LightRecord(kind=1, intensity=0.01)
+        lamps = [framescene.LightRecord(kind=2, intensity=10.0, position=(0.0, 0.0, -3.0)) for _ in range(20)]
+        sun = framescene.LightRecord(kind=1, intensity=0.01)
         found = fogvolume.fog_lights(lamp_rows(*lamps, sun), headlight=False)
         assert 20 in found.origins
 
     def test_the_lights_after_the_lamps_are_lamps_of_no_place(self):
-        more = lamp_rows(webgpuscene.LightRecord(kind=2, intensity=50.0))
-        found = fogvolume.fog_lights(lamp_rows(webgpuscene.LightRecord(kind=1)), False, 0, more)
+        more = lamp_rows(framescene.LightRecord(kind=2, intensity=50.0))
+        found = fogvolume.fog_lights(lamp_rows(framescene.LightRecord(kind=1)), False, 0, more)
         assert found.origins == (0, fogvolume.NO_ORIGIN)
 
     def test_a_lamp_with_a_ray_and_a_sampled_light_trace(self):
-        sampled = webgpuscene.LightRecord(kind=2, sampled=True)
-        found = fogvolume.fog_lights(lamp_rows(webgpuscene.LightRecord(kind=1), webgpuscene.LightRecord(kind=2), sampled), False, 0b01)
+        sampled = framescene.LightRecord(kind=2, sampled=True)
+        found = fogvolume.fog_lights(lamp_rows(framescene.LightRecord(kind=1), framescene.LightRecord(kind=2), sampled), False, 0b01)
         assert found.traced == 0b101
 
     def test_the_first_casting_lights_are_traced(self):
@@ -226,40 +227,40 @@ class TestTheHaloLights:
         return fogvolume.halo_split(found, casting, rays, limit), found
 
     def test_point_and_spot_lights_that_nothing_shadows_are_integrated_along_the_view_rays(self):
-        sun = webgpuscene.LightRecord(kind=1)
-        lamp = webgpuscene.LightRecord(kind=2, intensity=70.0)
-        spot = webgpuscene.LightRecord(kind=3, intensity=70.0)
+        sun = framescene.LightRecord(kind=1)
+        lamp = framescene.LightRecord(kind=2, intensity=70.0)
+        spot = framescene.LightRecord(kind=3, intensity=70.0)
         split, _found = self.split([sun, lamp, spot])
-        assert [int(kind) for kind in split.rows[:, webgpulights.KIND]] == [1]
-        assert [int(kind) for kind in split.halos[:, webgpulights.KIND]] == [2, 3]
+        assert [int(kind) for kind in split.rows[:, lighttiles.KIND]] == [1]
+        assert [int(kind) for kind in split.halos[:, lighttiles.KIND]] == [2, 3]
 
     def test_a_light_whose_visibility_is_traced_stays_in_the_grid_and_the_bits_follow_the_rows(self):
-        records = [webgpuscene.LightRecord(kind=2, intensity=1.0 + index) for index in range(5)]
+        records = [framescene.LightRecord(kind=2, intensity=1.0 + index) for index in range(5)]
         split, found = self.split(records, casting=0b00110)
         assert found.traced == 0b00110
         assert split.origins == (1, 2) and split.traced == 0b11
         assert len(split.halos) == 3
 
     def test_without_rays_a_lamp_that_casts_keeps_its_shadow_map_in_the_grid(self):
-        records = [webgpuscene.LightRecord(kind=2, intensity=1.0 + index) for index in range(4)]
+        records = [framescene.LightRecord(kind=2, intensity=1.0 + index) for index in range(4)]
         split, _found = self.split(records, casting=0b0101, rays=False)
         assert split.origins == (0, 2) and len(split.halos) == 2
 
     def test_a_sampled_light_keeps_its_shadow(self):
-        split, _found = self.split([webgpuscene.LightRecord(kind=2, sampled=True)], rays=False)
+        split, _found = self.split([framescene.LightRecord(kind=2, sampled=True)], rays=False)
         assert len(split.rows) == 1 and len(split.halos) == 0
 
     def test_no_more_halos_than_a_block_holds_and_the_rest_stay_in_the_grid(self):
-        split, _found = self.split([webgpuscene.LightRecord(kind=2, intensity=1.0 + index) for index in range(14)])
+        split, _found = self.split([framescene.LightRecord(kind=2, intensity=1.0 + index) for index in range(14)])
         assert len(split.halos) == fogvolume.HALO_LIGHTS and len(split.rows) == 14 - fogvolume.HALO_LIGHTS
 
     @pytest.mark.parametrize('limit, halos', [(0, 0), (3, 3), (-1, 0), (99, fogvolume.HALO_LIGHTS)])
     def test_a_limit_on_the_halo_lights_leaves_the_rest_in_the_grid(self, limit, halos):
-        split, found = self.split([webgpuscene.LightRecord(kind=2, intensity=1.0 + index) for index in range(14)], limit=limit)
+        split, found = self.split([framescene.LightRecord(kind=2, intensity=1.0 + index) for index in range(14)], limit=limit)
         assert len(split.halos) == halos and len(split.rows) == len(found.rows) - halos
 
     def test_the_apply_block_carries_the_halo_lights(self):
-        split, _found = self.split([webgpuscene.LightRecord(kind=2, intensity=70.0)])
+        split, _found = self.split([framescene.LightRecord(kind=2, intensity=70.0)])
         block = fogvolume.apply_block(plan(lights=split), (1920, 1080))
         halo = np.frombuffer(block, np.float32, count=4, offset=fogvolume.APPLY_BYTES - 96 * fogvolume.HALO_LIGHTS - 16)
         assert halo[0] == 1.0 and halo[1] == pytest.approx(0.02) and halo[2] == pytest.approx(0.4)

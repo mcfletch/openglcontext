@@ -23,7 +23,7 @@ for this one is that it matches it.
 
 :class:`SkeletonCompute` is what the crowd talks to, and what the two implementations share: the packing of
 skins and clips into the flat tables a compute shader reads.  :class:`GPUSkeleton` runs the GLSL compute
-shaders of the shader directory; :class:`~OpenGLContext.character.webgpuskeleton.WebGPUSkeleton` runs the
+shaders of the shader directory; :class:`~OpenGLContext.character.deviceskeleton.DeviceSkeleton` runs the
 Slang modules on a WebGPU or Vulkan device.  :func:`skeleton_for` chooses by the context's API.
 
 Matrices keep the renderer's row-vector convention (``p * M``, ``world = local
@@ -155,7 +155,7 @@ def skeleton_batch(mode: Any) -> Any:
     backend = device_backend(mode)
     if mode is None or backend is None or getattr(backend, 'gpu_skeleton', None) is None or not compute_skeleton_is_enabled():
         return contextlib.nullcontext()
-    from OpenGLContext.character.webgpuskeleton import dispatch_batch  # noqa: PLC0415 only a device's crowd needs it
+    from OpenGLContext.character.deviceskeleton import dispatch_batch  # noqa: PLC0415 only a device's crowd needs it
 
     return dispatch_batch(mode)
 

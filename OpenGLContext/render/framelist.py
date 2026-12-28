@@ -49,7 +49,7 @@ _NAMES: 'WeakKeyDictionary[CodeType, str]' = WeakKeyDictionary()
 
 
 def caller(depth: int) -> str:
-    """The module and function ``depth`` frames up (``webgpuscreenpass.run``), past the helpers that only open a pass."""
+    """The module and function ``depth`` frames up (``fullscreenpass.run``), past the helpers that only open a pass."""
     frame = sys._getframe(depth)
     while frame.f_back is not None and frame.f_code.co_name in OPENERS:
         frame = frame.f_back

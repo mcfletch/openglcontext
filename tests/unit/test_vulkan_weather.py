@@ -222,10 +222,10 @@ def test_a_disabled_weather_draws_no_rain():
 
 def lit_constants(monkeypatch, children, **definition):
     """The constants of every pipeline of the lit surface's module that drawing ``children`` made."""
-    from OpenGLContext.passes import webgpupass  # noqa: PLC0415 after the skip
+    from OpenGLContext.passes.device import devicepass  # noqa: PLC0415 after the skip
 
     seen = []
-    real = webgpupass.pipelines.description
+    real = devicepass.pipelines.description
 
     def spy(state, *, program=None, constants=None, **named):
         if program is not None and program.description.label == 'pbr_lit':
@@ -233,7 +233,7 @@ def lit_constants(monkeypatch, children, **definition):
         return real(state, program=program, constants=constants, **named)
 
     with monkeypatch.context() as patched:
-        patched.setattr(webgpupass.pipelines, 'description', spy)
+        patched.setattr(devicepass.pipelines, 'description', spy)
         drawn(children, frames=1, **definition)
     return seen
 

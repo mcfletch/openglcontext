@@ -14,7 +14,7 @@ pytest.importorskip('OpenGL.vk')
 
 from PIL import Image  # noqa: E402 after the skip
 
-from OpenGLContext.passes import webgpudebug  # noqa: E402 after the skip
+from OpenGLContext.passes.device import debugtargets  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.basenodes import Appearance, Box, DirectionalLight, PointLight, Shape, Transform, UnlitMaterial, Viewpoint, Zone, ZoneEnvironment
 from OpenGLContext.scenegraph.imagedata import ImageDataTexture  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial  # noqa: E402 after the skip
@@ -182,11 +182,11 @@ def test_a_device_with_no_ray_queries_draws_without_them_and_says_so_once(caplog
 
 def test_traced_reflections_make_the_first_level_of_the_depth_pyramid_alone(monkeypatch):
     """No pass of a frame with traced reflections reads a level above the first; one that traces through the pyramid asks for the rest."""
-    from OpenGLContext.passes import webgpureflections
+    from OpenGLContext.passes.device import screenreflections
 
     recorded = []
-    original = webgpureflections.WebGPUHiZ._record
-    monkeypatch.setattr(webgpureflections.WebGPUHiZ, '_record', lambda self, frame, depth, texture, until: recorded.append(until) or original(self, frame, depth, texture, until))
+    original = screenreflections.DepthPyramid._record
+    monkeypatch.setattr(screenreflections.DepthPyramid, '_record', lambda self, frame, depth, texture, until: recorded.append(until) or original(self, frame, depth, texture, until))
     with opened(scene(panel()), occlusion={'method': 'off'}) as context:
         for _ in range(3):
             drawn_image(context)
@@ -283,7 +283,7 @@ def test_a_ray_that_leaves_the_scene_brings_the_sky_it_went_toward():
         if not (device.ray_queries and device.texture_table_size):
             pytest.skip('%s offers no ray queries over a texture table' % (device.description,))
         settled(context)
-        traced = webgpudebug.read(context, 'reflections.traced')
+        traced = debugtargets.read(context, 'reflections.traced')
     # the floor's rays toward the sky about the panel: each found something, and it is the sky's light
     height, width = traced.shape[:2]
     low = traced[int(height * 0.75):, :]
@@ -298,7 +298,7 @@ def test_a_rough_surface_traces_a_ray_for_every_pixel():
         if not (device.ray_queries and device.texture_table_size):
             pytest.skip('%s offers no ray queries over a texture table' % (device.description,))
         settled(context)
-        traced = webgpudebug.read(context, 'reflections.traced')
+        traced = debugtargets.read(context, 'reflections.traced')
     low = traced[int(traced.shape[0] * 0.5):, :]
     assert (low[..., 3] == 1.0).all(), float((low[..., 3] != 1.0).mean())
 

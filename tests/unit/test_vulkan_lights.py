@@ -1,16 +1,16 @@
 """A frame of an ``api='vulkan'`` context with more lights than a frame block holds, and the emissive shapes that become lights.
 
-The lights are records of a storage buffer; a view with more than ``webgpulights.TILED_FROM`` of them reads the list of its pixel's tile.
+The lights are records of a storage buffer; a view with more than ``lighttiles.TILED_FROM`` of them reads the list of its pixel's tile.
 """
 import numpy as np
 import pytest
 
 pytest.importorskip('OpenGL.vk')
 
-from OpenGLContext.passes.devicestored import DeviceStored  # noqa: E402 after the skip
-from OpenGLContext.passes import webgpudebug, webgpulights, webgpurayshadows  # noqa: E402 after the skip
-from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
-from OpenGLContext.passes.webgpupass import WebGPUPass  # noqa: E402 after the skip
+from OpenGLContext.passes.device.storedstage import DeviceStored  # noqa: E402 after the skip
+from OpenGLContext.passes.device import debugtargets, lighttiles, rayshadows  # noqa: E402 after the skip
+from OpenGLContext.passes.renderpass import device_pass  # noqa: E402 after the skip
+from OpenGLContext.passes.device.devicepass import DevicePass  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.basenodes import Box, PointLight, Shape, Sphere, Transform, Viewpoint  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
 from tests.unit import webgpu_light_scenes as scenes  # noqa: E402 after the skip
@@ -53,7 +53,7 @@ def reaching_under(children, frames=4):
         for number in range(frames + 2):
             drawn_image(context)
             if number >= 2:
-                share = webgpudebug.read(context, 'sampled-shadows.filtered')[..., 0]
+                share = debugtargets.read(context, 'sampled-shadows.filtered')[..., 0]
                 height, width = share.shape
                 shares.append(share[height * 5 // 12:height * 7 // 12, width * 5 // 12:width * 7 // 12].mean())
         assert not context.windowsystem.device.messages
@@ -64,7 +64,7 @@ def planned_lights(children, **definition):
     """The first view's lights as the pass planned them."""
     with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', **definition) as context:
         drawn_image(context)
-        return webgpu_pass(context).prepare(context).view_lights
+        return device_pass(context).prepare(context).view_lights
 
 
 class TestManyLights:
@@ -83,13 +83,13 @@ class TestManyLights:
     def test_the_tiles_leave_a_frame_of_eight_or_fewer_lights_as_the_loop_draws_it(self, monkeypatch, count):
         children = scenes.lit_floor(scenes.lamps(count))
         loop = drawn(children)
-        monkeypatch.setattr(webgpulights, 'TILED_FROM', 0)
+        monkeypatch.setattr(lighttiles, 'TILED_FROM', 0)
         tiled = drawn(scenes.lit_floor(scenes.lamps(count)))
         assert np.abs(loop - tiled).max() == 0
 
     def test_tiles_leave_the_picture_of_lights_with_a_radius_as_the_loop_draws_it(self, monkeypatch):
         tiled = drawn(scenes.lit_floor(scenes.lamps(60)), size=(160, 120))
-        monkeypatch.setattr(webgpulights, 'TILED_FROM', 10 ** 9)
+        monkeypatch.setattr(lighttiles, 'TILED_FROM', 10 ** 9)
         loop = drawn(scenes.lit_floor(scenes.lamps(60)), size=(160, 120))
         assert np.abs(tiled - loop).max() == 0
 
@@ -97,7 +97,7 @@ class TestManyLights:
         """A light reaches where it leaves 1/512 of its brightness: under half a level of an 8-bit channel."""
         children = scenes.lit_floor(scenes.lamps(100, radius=100.0, intensity=1.5))
         tiled = drawn(children, size=(160, 120))
-        monkeypatch.setattr(webgpulights, 'TILED_FROM', 10 ** 9)
+        monkeypatch.setattr(lighttiles, 'TILED_FROM', 10 ** 9)
         loop = drawn(scenes.lit_floor(scenes.lamps(100, radius=100.0, intensity=1.5)), size=(160, 120))
         difference = np.abs(tiled - loop)
         assert difference.max() <= 3, difference.max()
@@ -148,12 +148,12 @@ class TestSampledShadows:
         """With a ray for each light and with one for none, filtered, the mean of the frames agrees but for the softness of the filter."""
         size = (192, 144)
         own = mean_of(self.occluded(), 12, size=size, shadowing={'method': 'rays'})
-        monkeypatch.setattr(webgpurayshadows, 'OWN_RAYS', 0)
+        monkeypatch.setattr(rayshadows, 'OWN_RAYS', 0)
         sampled = mean_of(self.occluded(), 12, size=size, shadowing={'method': 'rays'})
         assert np.abs(own - sampled).mean() < 3.5, np.abs(own - sampled).mean()
 
     def test_a_frame_of_sampled_shadows_differs_from_the_next_by_the_choice_made_again(self, monkeypatch):
-        monkeypatch.setattr(webgpurayshadows, 'OWN_RAYS', 0)
+        monkeypatch.setattr(rayshadows, 'OWN_RAYS', 0)
         with scene_context(self.occluded(), size=SIZE, api='vulkan', software=True, ibl='off', shadowing={'method': 'rays'}) as context:
             for _ in range(2):
                 drawn_image(context)
@@ -162,7 +162,7 @@ class TestSampledShadows:
         assert 0 < np.abs(first - second).mean() < 6
 
     def test_a_light_that_casts_no_shadow_is_not_sampled(self, monkeypatch):
-        monkeypatch.setattr(webgpurayshadows, 'OWN_RAYS', 0)
+        monkeypatch.setattr(rayshadows, 'OWN_RAYS', 0)
         children = scenes.lit_floor(scenes.lamps(10, radius=3.0, intensity=1.2))
         for each in children:
             if hasattr(each, 'shadows'):
@@ -210,7 +210,7 @@ class TestEmissiveLights:
 
     def test_a_strip_gets_a_light_for_each_part_of_its_length(self):
         view = planned_lights(scenes.neon_street(), lights={'emissive': True})
-        positions = view.rows[:, webgpulights.POSITION]
+        positions = view.rows[:, lighttiles.POSITION]
         assert len(np.unique(positions[:, 0].round(3))) == view.count
 
     def test_a_box_between_the_neon_and_the_floor_shadows_it_where_shadows_are_traced(self):
@@ -224,10 +224,10 @@ class TestEmissiveLights:
         strip = children[3]
         with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', lights={'emissive': True}) as context:
             drawn_image(context)
-            before = webgpu_pass(context).prepare(context).view_lights.rows[:, webgpulights.POSITION].copy()
+            before = device_pass(context).prepare(context).view_lights.rows[:, lighttiles.POSITION].copy()
             strip.translation = (0.0, 1.6, -3.0)
             drawn_image(context)
-            after = webgpu_pass(context).prepare(context).view_lights.rows[:, webgpulights.POSITION]
+            after = device_pass(context).prepare(context).view_lights.rows[:, lighttiles.POSITION]
         assert np.allclose(np.linalg.norm(after - before, axis=1), 2.0, atol=1e-4)
 
     def test_identical_shapes_drawn_as_instances_each_light(self):
@@ -248,8 +248,8 @@ class TestEmissiveLights:
     def test_a_one_sided_panel_is_a_light_that_faces_the_way_its_front_does(self):
         view = planned_lights(scenes.glowing_panel(), lights={'emissive': True})
         assert view.count == 1
-        assert view.rows[0, webgpulights.FLAGS] == webgpulights.FACES + webgpulights.GLOWS
-        assert view.rows[0, webgpulights.INTENSITY] == pytest.approx(4.0, rel=1e-4)
+        assert view.rows[0, lighttiles.FLAGS] == lighttiles.FACES + lighttiles.GLOWS
+        assert view.rows[0, lighttiles.INTENSITY] == pytest.approx(4.0, rel=1e-4)
 
     def test_a_panel_lights_the_floor_it_faces_and_not_the_floor_behind_it(self):
         under = (slice(int(96 * 0.55), int(96 * 0.8)), slice(int(128 * 0.35), int(128 * 0.65)))
@@ -278,5 +278,5 @@ class TestEmissiveLights:
 
 def webgpu_emitters_parts():
     """How many lights the neon street's 5 by 0.08 by 0.08 strip is made into."""
-    from OpenGLContext.passes import webgpuemitters
-    return webgpuemitters.emitters_of(np.eye(4)[None], np.zeros((1, 3)), np.array([[2.5, 0.04, 0.04]]), np.array([[6.0, 0.9, 0.6]])).__len__()
+    from OpenGLContext.passes.device import emitterlights
+    return emitterlights.emitters_of(np.eye(4)[None], np.zeros((1, 3)), np.array([[2.5, 0.04, 0.04]]), np.array([[6.0, 0.9, 0.6]])).__len__()

@@ -1,5 +1,5 @@
-// The tile lists of a view's lights (passes/webgpulightbin.py), made on the device from the lights' reaches in place of by the host
-// (webgpulights.bin_rows, which this follows): each tile lists the lights whose sphere of reach, taken as the rectangle of tiles its
+// The tile lists of a view's lights (passes/device/lightbinning.py), made on the device from the lights' reaches in place of by the host
+// (lighttiles.bin_rows, which this follows): each tile lists the lights whose sphere of reach, taken as the rectangle of tiles its
 // eye-space box covers, touches the tile.  A light that nothing ends reaches every tile.
 //
 // The view's words in the tile buffer are a counter, then for each tile its list's first word and length, then the lists.  A thread is a tile:
@@ -27,7 +27,7 @@ struct BinView {
     // x: the index in the tile buffer of the view's words, y: 1 where `tile_far` holds the farthest depth of each tile
     uint4 base;
     // the row-vector projection's c22 and c32, which give a depth buffer value's distance in front of the eye: the projection is the
-    // frame's, whose clip z is the depth buffer's 0 to 1 (webgpuscene.webgpu_clip)
+    // frame's, whose clip z is the depth buffer's 0 to 1 (framescene.device_clip)
     float4 depth_terms;
 };
 

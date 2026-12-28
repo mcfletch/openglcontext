@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from OpenGLContext.passes import webgpuoit as oit
+from OpenGLContext.passes.device import oittargets as oit
 from OpenGLContext.render.device import TextureFormat, TextureUsage
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import draw_scene, drawn_image, scene_context
@@ -83,7 +83,7 @@ class TestPlanningAFrame:
     def planned(self, children, **definition):
         with scene_context(children, size=(32, 32), api='webgpu', ibl='off', transmission='full', **definition) as context:
             drawn_image(context)
-            pass_ = context._webgpuPass
+            pass_ = context._devicePass
             return pass_.prepare(context)
 
     def kinds(self, planned):
@@ -126,10 +126,10 @@ class TestPlanningAFrame:
         with scene_context(scenes.overlapping_veils(), size=(32, 32), api='webgpu', ibl='off',
                            orderIndependentTransparency=True) as context:
             drawn_image(context)
-            held = context._webgpuPass._oit
+            held = context._devicePass._oit
             assert held is not None and held.size == (32, 32)
             drawn_image(context)
-            assert context._webgpuPass._oit is held
+            assert context._devicePass._oit is held
 
     def test_surfaces_of_equal_opacity_look_the_same_in_whichever_order_they_are_drawn(self):
         def picture(children):

@@ -1,4 +1,4 @@
-// What the filters of the half-size passes weigh neighbours by (passes/webgpurayfilter.py), read once for the target's size.
+// What the filters of the half-size passes weigh neighbours by (passes/device/rayfilter.py), read once for the target's size.
 // `guide_fragment` writes, for each pixel of the half-size target, the shading normal in xyz and the distance in front of the eye in w, of the
 // first pixel of its 2 x 2 block of the frame, w being 0 where that pixel is not a surface the rays are traced for: a filter reads one texel of
 // this for each neighbour in place of the depth, the normal and the surface class of the G-buffer.  `guides_fragment` writes it and the surface

@@ -88,15 +88,15 @@ collects the measurement without waiting once the GPU has finished the frame:
 A timer holds one measurement at a time. While one is outstanding (``idle`` is false) the next frame is not timed. ``milliseconds`` holds the newest value, ``reading`` counts the values
 read, and ``tag`` is the tag of the frame that produced the newest. Two passes use it:
 
-* The volumetric fog times its three passes when ``WebGPUFog.measure`` has been called, and reports ``WebGPUFog.milliseconds``.
+* The volumetric fog times its three passes when ``DeviceFog.measure`` has been called, and reports ``DeviceFog.milliseconds``.
 * ``quality.adapt='resolution'`` times the colour passes, the screen-space passes and the resolve, and passes each reading and the scale it was drawn at to the controller of :ref:`temporal-upscaling`.
 
-.. literalinclude:: ../../OpenGLContext/passes/webgputemporal.py
+.. literalinclude:: ../../OpenGLContext/passes/device/temporalresolve.py
    :language: python
    :start-at: timer.poll()
    :end-at: self._timing = float(self.driver.plan.effective_scale)
    :lineno-match:
-   :caption: OpenGLContext/passes/webgputemporal.py, WebGPUTemporal.start_timing
+   :caption: OpenGLContext/passes/device/temporalresolve.py, DeviceTemporal.start_timing
 
 The tag is the scale. A reading that arrives after the scale has changed carries the old scale, and the controller leaves it out (``dynamicresolution.py``).
 The GL passes have a timer of their own with the same name, ``passes/gputimer.GpuTimer``, over ``GL_TIME_ELAPSED`` queries in a ring. The two are different classes.
@@ -223,14 +223,14 @@ the plan's above, which are medians of three runs. The first report has 344 fram
 
    $ python docs/guide/examples/performance_profile.py docs/guide/profiles/hero-off.json --top 8 | head -10
    frame 26.83 ms of GPU time over 344 frames
-     7.611 ms  28.4%  28.4%  webgpupass.encode_lit_gbuffer | (none) 1920x1080 rgba16float +6 load d
-     4.276 ms  15.9%  44.3%  webgpuscreenpass.run | :trace_fragment z- vs=screen_vertex 960x540 rgba16float +0 clear
-     3.184 ms  11.9%  56.2%  webgpuscreenpass.run | :sample_fragment z- vs=screen_vertex 960x540 rgba16float +1 clear
-     2.065 ms   7.7%  63.9%  webgpuscreenpass.run | :resolve_fragment z- vs=screen_vertex 960x540 rgba16float +0 clear
-     1.399 ms   5.2%  69.1%  webgpulightselect.run | compute +0 clear
-     1.195 ms   4.5%  73.5%  webgputemporal.resolve | :resolve_fragment z- vs=screen_vertex 3840x2160 rgba16float +0 clear
-     1.079 ms   4.0%  77.6%  webgpuscreenpass.run | :apply_fragment z- vs=screen_vertex 1920x1080 rgba16float +0 clear
-     0.822 ms   3.1%  80.6%  webgpuscreenpass.run | :trace_fragment z- vs=screen_vertex 960x540 rgba8unorm +0 clear
+     7.611 ms  28.4%  28.4%  devicepass.encode_lit_gbuffer | (none) 1920x1080 rgba16float +6 load d
+     4.276 ms  15.9%  44.3%  fullscreenpass.run | :trace_fragment z- vs=screen_vertex 960x540 rgba16float +0 clear
+     3.184 ms  11.9%  56.2%  fullscreenpass.run | :sample_fragment z- vs=screen_vertex 960x540 rgba16float +1 clear
+     2.065 ms   7.7%  63.9%  fullscreenpass.run | :resolve_fragment z- vs=screen_vertex 960x540 rgba16float +0 clear
+     1.399 ms   5.2%  69.1%  lightselection.run | compute +0 clear
+     1.195 ms   4.5%  73.5%  temporalresolve.resolve | :resolve_fragment z- vs=screen_vertex 3840x2160 rgba16float +0 clear
+     1.079 ms   4.0%  77.6%  fullscreenpass.run | :apply_fragment z- vs=screen_vertex 1920x1080 rgba16float +0 clear
+     0.822 ms   3.1%  80.6%  fullscreenpass.run | :trace_fragment z- vs=screen_vertex 960x540 rgba8unorm +0 clear
      0.471 ms   1.8%  between the passes and in the passes left out
 
 A profile names a pass by its recording function and its first pipeline, so passes of different modules share a name. The size and format tell them apart: the
@@ -598,7 +598,7 @@ device it is attached to, and ``detach`` puts them back. A record holds:
    :lineno-match:
    :caption: OpenGLContext/debug/passlog.py, PassRecord
 
-``recorder`` is the module and function that opened the pass (``webgpupass.encode_prepass``), found from the Python stack past helpers that only open passes. ``program`` is the shader module and entry (fragment or compute) of the first
+``recorder`` is the module and function that opened the pass (``devicepass.encode_prepass``), found from the Python stack past helpers that only open passes. ``program`` is the shader module and entry (fragment or compute) of the first
 pipeline the pass set (``rt_shadow_mask:mask_compute``), known for pipelines made after the log was attached. ``name`` is the program where there is one, and the recorder otherwise.
 With the native recorder installed (``native/render_core``), the lit passes name no program. They record their draws in bulk from plans that hold a pipeline each (``draw_runs`` and ``draw_meshes`` of the encoder) and make no ``set_pipeline`` call on the encoder, so the log has no first pipeline
 to name. A pass named by its recorder is a pass of many pipelines. Without the recorder each draw sets its own pipeline, and a lit pass is named by the first.
@@ -615,10 +615,10 @@ for a frame with traced shadows and occlusion, ``taau`` at half scale and bloom:
 
 .. code-block:: text
 
-    0 render  webgpupass.encode_prepass                32x32 depth24plus depth
+    0 render  devicepass.encode_prepass                32x32 depth24plus depth
     1 compute rt_shadow_mask:mask_compute              32x32 rgba8unorm +1
-    2 render  webgpupass.draw_frame                    32x32 rgba16float depth clear
-    3 render  webgpupass.encode_lit_gbuffer            32x32 rgba16float +6 depth
+    2 render  devicepass.draw_frame                    32x32 rgba16float depth clear
+    3 render  devicepass.encode_lit_gbuffer            32x32 rgba16float +6 depth
     4 compute rtao:trace_compute                       16x16 rgba8unorm
     5 render  rt_gi_guide:guides_fragment              16x16 rgba16float +1 clear
     6 render  ao_resolve:resolve_fragment              16x16 rgba16float clear
@@ -643,14 +643,14 @@ does not name is an error of ``entry_for``, so a pass added to the frame is desc
 The debug targets
 ~~~~~~~~~~~~~~~~~
 
-The passes write their results into textures that the next pass reads and the next frame overwrites. ``OpenGLContext.passes.webgpudebug`` names these textures, copies one to the host and draws it as an 8-bit
+The passes write their results into textures that the next pass reads and the next frame overwrites. ``OpenGLContext.passes.device.debugtargets`` names these textures, copies one to the host and draws it as an 8-bit
 picture with a legend that says what the colours mean. ``TARGETS`` is the catalogue, in the order of the frame that writes them:
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpudebug.py
+.. literalinclude:: ../../OpenGLContext/passes/device/debugtargets.py
    :language: python
    :pyobject: Target
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpudebug.py, Target
+   :caption: OpenGLContext/passes/device/debugtargets.py, Target
 
 The functions of the module take a context after it has drawn frames:
 
@@ -663,30 +663,30 @@ The functions of the module take a context after it has drawn frames:
 .. figure:: ../images/frame/lights-tile-counts.jpg
    :alt: The hero view with each 32 by 32 pixel tile tinted from blue to red by the number of lights it lists.
 
-   ``lights-tile-counts.jpg``: the hero view with each tile tinted by the lights it lists, from ``webgpudebug.light_counts(context)``. Blue tiles list few lights and red tiles list the most. This one is not
-   a texture: the function runs ``webgpulights.bin_rows`` on the host over the light rows of the first view (``WebGPUPass.debug_view_lights``) and counts the lights each tile lists.
+   ``lights-tile-counts.jpg``: the hero view with each tile tinted by the lights it lists, from ``debugtargets.light_counts(context)``. Blue tiles list few lights and red tiles list the most. This one is not
+   a texture: the function runs ``lighttiles.bin_rows`` on the host over the light rows of the first view (``DevicePass.debug_view_lights``) and counts the lights each tile lists.
 
 How the pass finds them
 ^^^^^^^^^^^^^^^^^^^^^^^
 
-``WebGPUPass.debug_targets()`` gathers the textures. Each part of the frame that keeps a texture across passes has a ``debug_textures()`` method that returns its textures by short name, and the pass prefixes them:
+``DevicePass.debug_targets()`` gathers the textures. Each part of the frame that keeps a texture across passes has a ``debug_textures()`` method that returns its textures by short name, and the pass prefixes them:
 
-.. literalinclude:: ../../OpenGLContext/passes/devicescreen.py
+.. literalinclude:: ../../OpenGLContext/passes/device/screenstage.py
    :language: python
    :pyobject: DeviceScreen.debug_textures
    :lineno-match:
-   :caption: OpenGLContext/passes/devicescreen.py, DeviceScreen.debug_textures
+   :caption: OpenGLContext/passes/device/screenstage.py, DeviceScreen.debug_textures
 
 The holder of the shadow mask shows the smallest case:
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpurayshadows.py
+.. literalinclude:: ../../OpenGLContext/passes/device/rayshadows.py
    :language: python
    :pyobject: ShadowMask.debug_textures
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpurayshadows.py, ShadowMask.debug_textures
+   :caption: OpenGLContext/passes/device/rayshadows.py, ShadowMask.debug_textures
 
 The method returns nothing before a frame has traced a mask, so the name is absent before it exists. Every texture a holder lists is created with ``TextureUsage.COPY_SRC``, which a read-back needs, as the G-buffer's
-(``webgpugbuffer.GBufferTextures``) and the ray filters' (``webgpurayfilter``) usage flags do.
+(``gbuffertargets.GBufferTextures``) and the ray filters' (``rayfilter``) usage flags do.
 
 .. _frame-debug-environment:
 
@@ -984,7 +984,7 @@ A reader writes the pictures of a frame to files with the second example:
    :pyobject: save_targets
 
 Run it with ``python docs/guide/examples/performance_targets.py DIRECTORY [--size 64] [--gpu]``. The script makes a context with ``OPENGLCONTEXT_DEBUG_TARGETS=1``, draws four frames of the
-scene of the first example, and writes ``<DIRECTORY>/<name>.png`` for each name of ``webgpudebug.names``. On the software device at 64 by 64 it writes 15 targets. They are ``scene`` and ``scene-depth`` (32 by 32), the shadow mask, the six G-buffer attachments, ``occlusion.rays`` and ``occlusion.occlusion`` (16 by 16),
+scene of the first example, and writes ``<DIRECTORY>/<name>.png`` for each name of ``debugtargets.names``. On the software device at 64 by 64 it writes 15 targets. They are ``scene`` and ``scene-depth`` (32 by 32), the shadow mask, the six G-buffer attachments, ``occlusion.rays`` and ``occlusion.occlusion`` (16 by 16),
 ``occlusion.corrected``, ``temporal.history`` (64 by 64), ``bloom.glow`` and ``output``. The shadow mask of that scene is white
 except for a patch of 8 per cent of its pixels under the plate. ``gbuffer.normal`` is one tint, ``[128, 128, 255]``, since every surface faces up and the camera looks down.
 The tests hold the sizes, the order, the absence of the targets of options that are off, and the patch.
@@ -996,7 +996,7 @@ A pass that keeps a texture across passes makes it readable in four steps (the p
 
 #. Create the texture with ``TextureUsage.COPY_SRC`` among its usage flags.
 #. Give the holder of the texture a ``debug_textures()`` method that returns ``{short name: texture}``, and nothing before the texture holds a frame.
-#. Add the holder to ``DeviceScreen.debug_textures``, or to ``WebGPUPass.debug_targets`` for one outside the screen stage, with the prefix of its
+#. Add the holder to ``DeviceScreen.debug_textures``, or to ``DevicePass.debug_targets`` for one outside the screen stage, with the prefix of its
    target names (a new tuple in the loop above, or one ``add`` call).
 #. Add a line to ``TARGETS`` in the place of the frame order: ``_t(name, holds, size, view, owner)``. ``holds`` names each channel and its units. ``view`` is one of the views above. A texture whose
    channels no view draws needs a new branch in ``draw``, with a legend.
@@ -1012,7 +1012,7 @@ How the figures were made
 ``scripts/frame_figures.py`` of openglcontext-raytrace-demo makes the pictures of this guide. Each job opens one context on a showcase scene and draws frames until the context needs no more (a settled still, :ref:`below <guide-performance-settled>`). It writes
 JPEGs of four kinds:
 
-* a picture of every target ``webgpudebug`` names, ``<target>.jpg``, with its legend in ``legends.json``;
+* a picture of every target ``debugtargets`` names, ``<target>.jpg``, with its legend in ``legends.json``;
 * a sheet of one camera under several options, ``compare-<topic>.jpg``;
 * a 2 times crop of the region that changes, ``compare-<topic>-crop.jpg``;
 * the amplified difference of each panel from the first, ``compare-<topic>-diff.jpg``.
@@ -1034,22 +1034,22 @@ Settled stills
 A still of a frame that accumulates over time shows the first frame of the accumulation unless it waits. Three parts of the frame accumulate: the temporal history, the ray filters and the bounce light.
 The context counts the frames they still need (``Context.framesToConverge()``), and a capture draws until the count is 0. ``ask_for_convergence`` takes the largest of three counts at the end of each frame:
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpupass.py
+.. literalinclude:: ../../OpenGLContext/passes/device/devicepass.py
    :language: python
-   :pyobject: WebGPUPass.ask_for_convergence
+   :pyobject: DevicePass.ask_for_convergence
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpupass.py, WebGPUPass.ask_for_convergence
+   :caption: OpenGLContext/passes/device/devicepass.py, DevicePass.ask_for_convergence
 
 * The temporal resolve needs ``accumulation - 1 - still`` frames. ``accumulation`` is the history length of 16 (``temporalaa.HISTORY_LENGTH``), or the jitter cycle where that is longer. A ``taau`` frame at ``quality.renderScale`` 0.5 has a cycle of 32 phases,
   because an output pixel takes each of the cycle's offsets once and a shorter history never holds them all (:doc:`temporal <temporal>`). A still with ``quality.temporalAA`` on and fewer frames shows the staircase of one jittered sample for each pixel.
-* The ray filters (the occlusion's and the bounce light's) need ``SETTLE`` frames, 24 (``webgpurayfilter.SETTLE``), with the camera and the scene where they are, before the grain of the one ray a pixel is gone. A camera that moves restarts the count.
-* The traced bounce light needs ``BOUNCE_FRAMES``, 400 (``webgpuraygi``), frames after the ray scene last changed. Each bounce reads the frame and the irradiance cache of the frame before it, so the light builds up over frames:
+* The ray filters (the occlusion's and the bounce light's) need ``SETTLE`` frames, 24 (``rayfilter.SETTLE``), with the camera and the scene where they are, before the grain of the one ray a pixel is gone. A camera that moves restarts the count.
+* The traced bounce light needs ``BOUNCE_FRAMES``, 400 (``raybounce``), frames after the ray scene last changed. Each bounce reads the frame and the irradiance cache of the frame before it, so the light builds up over frames:
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpuraygi.py
+.. literalinclude:: ../../OpenGLContext/passes/device/raybounce.py
    :language: python
    :pyobject: BounceSettling
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpuraygi.py, BounceSettling
+   :caption: OpenGLContext/passes/device/raybounce.py, BounceSettling
 
 The comment on the constant gives the reason for 400: a scene of albedo 0.5 has 0.9 to 1.0 of the light it settles to after that many frames. A still of a scene with the bounce light on therefore takes 400 frames after the last change to the ray scene, and a change
 (a moving shape in the ray scene, a light) restarts the count.
@@ -1212,7 +1212,7 @@ The checklist runs from the cheapest check to the dearest. Each step either find
    a history that was not rejected. A wrong value that appears at the edge of the screen or on a moving shape is a reprojection.
 #. Find the pass that makes it. ``PassLog.attach(context.windowsystem.device)``, draw a frame, and read the list of passes. The chapter that owns a pass names its debug targets, and the diagram of
    :doc:`frame` gives the order.
-#. Read the targets from the first pass that could be wrong to the last. ``webgpudebug.picture(context, name)`` for ``gbuffer.normal``, ``gbuffer.surface``, ``shadow-mask``, ``occlusion.occlusion``,
+#. Read the targets from the first pass that could be wrong to the last. ``debugtargets.picture(context, name)`` for ``gbuffer.normal``, ``gbuffer.surface``, ``shadow-mask``, ``occlusion.occlusion``,
    ``reflections.filtered`` and the others. The first target that shows the fault, with the target before it correct, finds the pass between them.
 #. Switch the option off. Each option has a field of the definition and a variable. The picture that comes right without it is the option's.
 #. Settle the picture. A still needs ``framesToConverge()`` frames (:ref:`guide-performance-settled`), and a fault that goes away with frames is the filter or the history.
@@ -1278,7 +1278,7 @@ The engine's own tools answer questions at the level of passes and targets. A ca
      - Shapes, draws, instanced groups and the mirror views' time in the developer overlay.
      - Counts at the places the pass already knows them.
      - A scene that draws more than it should. The GL passes set ``context.renderStats``, and the device pass keeps the same
-       counts in ``WebGPUPass.stats`` without setting it.
+       counts in ``DevicePass.stats`` without setting it.
    * - Telemetry (:doc:`../telemetry`)
      - A session in one file: inputs, frame times and phases, exceptions and logged warnings, replayable.
      - A line for each frame.

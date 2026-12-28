@@ -28,13 +28,13 @@ def frames(children, reuse, mover, steps):
     with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', shadowCascades=2, shadowing={'method': 'maps'}, quality={'temporalAA': 'off'},
                        bloom=False) as context:
         drawn_image(context)
-        context._webgpuPass.shadows.memory.reuse = reuse
+        context._devicePass.shadows.memory.reuse = reuse
         for _ in range(3):
             drawn_image(context)
         for offset in steps:
             mover.translation = offset
             picture = drawn_image(context).astype(int)
-            made.append((context._webgpuPass.shadow_passes_drawn, picture))
+            made.append((context._devicePass.shadow_passes_drawn, picture))
     return made
 
 

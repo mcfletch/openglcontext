@@ -206,7 +206,7 @@ Shadow maps of a traced frame
 
 The surfaces of a traced frame read a shadow map beside their rays for each of the (up to 8) lights that have one, and take the darker of the two.
 The maps hold only the shapes the rays do not meet, so a frame draws a map for a light only where such a shape can shadow what the light
-reaches. The frame's planning (``webgpushadow.map_policy``, ``plan_shadows``, ``map_keys``; no device) decides this:
+reaches. The frame's planning (``shadowlayers.map_policy``, ``plan_shadows``, ``map_keys``; no device) decides this:
 
 * A point or spot light has a map where one of those shapes is within its range, the distance at which its contribution falls to 1/255 of a
   unit of radiance. A shape farther from the light than that blocks no light that reaches a surface. A light with no such shape has no map, and the next light
@@ -238,7 +238,7 @@ Figures in the ray scene
 
 With ``shadowing.figures`` on (the default; ``OPENGLCONTEXT_RAY_FIGURES=0`` turns it off), a traced frame puts the skinned figures the static store holds
 (:ref:`vulkan-static-store`) in the ray scene in their pose, and no shadow map draws them. Each figure has a range of one buffer of positions, which a compute
-pass (``shaders/slang/ray_pose.slang``, ``passes/webgpurayfigures.py``) writes in each frame from the figure's vertices at rest, its joints and weights and the
+pass (``shaders/slang/ray_pose.slang``, ``passes/device/rayfigures.py``) writes in each frame from the figure's vertices at rest, its joints and weights and the
 joint palette, as the skinned vertex stage poses them. The ray scene builds a structure of each range once, in the figure's own space, and refits it over the
 new positions in a frame in which the figure's range of the palette was written (``SkinPalette.written_at``), so a figure that the level of detail of its
 animation (:ref:`characters-population`) poses less often, or leaves still, is refitted as often as it is posed. Its place is its instance's transform. Each frame takes one structure in 120 in turn and builds it anew where its figure was posed since it was built, so no tree is refitted
@@ -259,10 +259,10 @@ Foliage in rays
 
 A material that is alpha masked (``Appearance.alphaMode='MASK'``, glTF's ``MASK``) is not opaque to a ray unless its alpha is one number over the
 whole surface and at least the cutoff. Where the material has a cutoff, the ray scene places its meshes as not opaque (``RayPlacement.masked``) with a hit record
-(``webgpurays.TESTED``), and a ray query offers each triangle it meets as a candidate. The shader (``_ray_alpha.slang``) reads the record,
+(``rayrecords.TESTED``), and a ray query offers each triangle it meets as a candidate. The shader (``_ray_alpha.slang``) reads the record,
 interpolates the triangle's texture coordinates at the candidate, samples the alpha of the base colour map, multiplies it by the alpha of the vertex colours
 where the material has them and commits the hit where the product is at least the cutoff. The record holds the cutoff over the base colour factor's alpha
-(``webgpurays.cutoff_of``), which is the raster pass's test of factor times map times vertex alpha, so a material whose factor is under its cutoff keeps no
+(``rayrecords.cutoff_of``), which is the raster pass's test of factor times map times vertex alpha, so a material whose factor is under its cutoff keeps no
 pixel and casts no shadow. The sample is of the level the ray's footprint covers there, 0.004 radians of the distance along it, so a leaf's edge is
 smooth at a distance and sharp up close. The tests of every kind of ray that meets the scene are made so:
 
@@ -289,7 +289,7 @@ whose map found no place in the table of 1,024 textures (``HIT_TEXTURES``) is te
   Traced water's reflection ray and its rays toward the lights meet the copies as well (:ref:`vulkan-ray-water`); in ``thinned`` and ``exact`` they meet the meshes.
 * ``off`` places every masked mesh as opaque, which is what stops a ray as a whole triangle.
 
-The share is counted when the picture is uploaded (``webgpupass.picture_texture``), over at most 256 by 256 of its texels. A texture that did not come
+The share is counted when the picture is uploaded (``devicepass.picture_texture``), over at most 256 by 256 of its texels. A texture that did not come
 through it has no count, and a map with no alpha below 1 is opaque; neither has a copy, and the rays that would have met one meet the mesh.
 The hit record of a caster is made where the frame has none, which costs the lit pass, the shadow passes, the occlusion pass and the fog five bindings
 each (the hit records, vertices, indices, the table of textures and its sampler).
@@ -390,15 +390,15 @@ buffer, 96 bytes each. The device's storage buffer range divided by 96 is how ma
 128 MB. The lit surface reads a light by its index, and the frame block holds none.
 
 A view with 8 lights or fewer shades each pixel by all of them. A view with more is divided into tiles of 32 by 32 pixels, and each tile
-lists the lights that reach it. A compute pass (``shaders/slang/light_bin.slang``, ``passes/webgpulightbin.py``) makes the lists once for each
-view on a device that has compute shaders, from each light's reach, which the host works out in NumPy (``webgpulights.py``, which also makes
+lists the lights that reach it. A compute pass (``shaders/slang/light_bin.slang``, ``passes/device/lightbinning.py``) makes the lists once for each
+view on a device that has compute shaders, from each light's reach, which the host works out in NumPy (``lighttiles.py``, which also makes
 the lists itself on a device with none). The pass is a work group for each tile, whose 64 lanes test 64 lights at a time
 (``tests/unit/test_vulkan_light_bin.py``). A pixel shades by the lights of its tile. A light reaches as far as its colour, intensity and
 attenuation leave 1/512 of a unit of radiance, or as far as its ``radius`` or range if that is nearer, so a tiled view differs from the loop
 over all the lights by less than half a level of an 8-bit channel. A directional light and a light that attenuation does not end are in every
 tile. A tile's list is as long as the number of lights that reach it, in the order of the light buffer. A view that draws a depth prepass is
 binned after it, and a light whose reach is wholly behind the farthest surface of a tile is left out of that tile's list. The lists of a view take at most 4 million
-words (16 MB). A view whose lists would take more than nine tenths of that room (``webgpulights.listed_words`` counts them from the lights' reaches)
+words (16 MB). A view whose lists would take more than nine tenths of that room (``lighttiles.listed_words`` counts them from the lights' reaches)
 is listed by the host, which leaves the weakest lights out of every tile, in place of by the pass: the work groups take their words in no fixed
 order, so the tiles that found no room would change from frame to frame.
 
@@ -424,7 +424,7 @@ tiles do:
      - 222.6
 
 The CPU makes the lights of a frame into rows of the buffer in about 4 microseconds a light, once for each view
-(:class:`~OpenGLContext.passes.webgpuscene.LampTable`; a lamp whose fields are set again is made again), and works out each light's reach, which
+(:class:`~OpenGLContext.passes.device.framescene.LampTable`; a lamp whose fields are set again is made again), and works out each light's reach, which
 takes 0.03 ms for 400 lights and 0.2 ms for 3,000. The binning pass takes 0.2 ms of the GPU for 395 lights over a 1920 by 1080 view. On a device
 that bins on the host, the lists cost the number of (light, tile) pairs they hold: for lights of 4 m reach spread over the view, so that 75 reach
 a tile at 300 lights and 700 at 3,000, 3.0 ms at 300 lights and 45 ms at 3,000 for a 1920 by 1080 view.
@@ -498,7 +498,7 @@ evaluation of the material, so a pixel that a hundred lights reach spends its ti
 255 each.
 
 In a view whose shadows are traced, and which draws a prepass, a compute pass
-(``shaders/slang/light_select.slang``, ``passes/webgpulightselect.py``) runs after it and makes a record for each 2 by 2 pixels from the lights of the
+(``shaders/slang/light_select.slang``, ``passes/device/lightselection.py``) runs after it and makes a record for each 2 by 2 pixels from the lights of the
 block's tile. Each light is weighed by the brightness it gives a rough surface at the block's corner pixel, with the normal of the triangle there (from
 the depth about the pixel) and no material. The record holds:
 
@@ -604,7 +604,7 @@ at least ``lights.emissiveThreshold`` (default 1, ``OPENGLCONTEXT_EMISSIVE_THRES
 light buffer beside the scene's own. The shape is drawn and reflected as it is without the option, and its emissive map is not read.
 
 A shape lights by its mesh's surface: its area ``A`` and the vector ``N``, the sum of its triangles' areas each along the way the
-triangle faces, both in world units after the shape's place (``webgpuemitters.surface_of``). ``|N|`` of the area faces one way, as a
+triangle faces, both in world units after the shape's place (``emitterlights.surface_of``). ``|N|`` of the area faces one way, as a
 panel does, and is a light of intensity ``|N|`` that lights only the side it faces, falling off with the cosine to ``N``: a point at
 distance ``d`` before the panel is lit by ``L |N| cos / d^2``, ``L`` the emissive colour. The rest, ``A - |N|``, lights every way as a
 convex body of radiance ``L`` does, with intensity ``(A - |N|) / 4``, the area the body shows on average. A flat one-sided panel is all
@@ -619,12 +619,12 @@ directly to 0.8 of what the traced bounce light of the block gives it (``gi.meth
 the bounce light the lamps make, where lit twice it would be 1.8; a thin tube is shifted by a few centimetres at most. The block does not
 shadow its own lamps, so ``shadowing.method='rays'`` takes none of that light.
 A light's reach for the tile lists is its ``range``: where that is set from the inverse-square distance at which the light falls to a
-cutoff, it needs ``NEAR`` of the smallest extent (``webgpuemitters.Emitters.near``) added, since the attenuation is ``1 / (d - r)^2``.
+cutoff, it needs ``NEAR`` of the smallest extent (``emitterlights.Emitters.near``) added, since the attenuation is ``1 / (d - r)^2``.
 
 Where ``shadowing.method='rays'`` is on, the lights are sampled lights (:ref:`vulkan-sampled-shadows`) with soft traced shadows, each ray aimed at
 a point of its light's source. Without it, and on WebGPU, they cast into shadow maps (:ref:`device-emissive-shadows`). A glowing shape is placed in the ray scene without the instance-mask bits
-of the casters that do not glow (``webgpurays.DARK_CASTS`` and ``THINNED_DARK_CASTS``), and its lights are marked in the light buffer
-(``LightRecord.glowing``, the ``webgpulights.GLOWS`` flag of the fourth float of the position). The shadow rays toward such a light are
+of the casters that do not glow (``rayrecords.DARK_CASTS`` and ``THINNED_DARK_CASTS``), and its lights are marked in the light buffer
+(``LightRecord.glowing``, the ``lighttiles.GLOWS`` flag of the fourth float of the position). The shadow rays toward such a light are
 traced with those bits alone and go the whole way to it, so the shape does not shadow its own light, and every other caster shadows it
 however near the light it is: the can around a small glowing quad keeps the quad's light inside it. A glowing shape does not shadow the
 lights of other glowing shapes either; it shadows the scene's own lights. A shape held by the static store lights from the store's columns of
@@ -685,7 +685,7 @@ Emissive lights on desktop GL
 The GL renderer takes the same option (``Context(lights={'emissive': True})``, ``OPENGLCONTEXT_EMISSIVE_LIGHTS=1``) and the same threshold.
 Its pass makes the lights of the glowing shapes into light nodes (``OpenGLContext.passes.glowlights``), under a group it walks beside the
 scene, so they take light slots or the clustered lights (:ref:`many-lights`) and zones' masks as the scene's own lights do. A light
-placed by ``webgpuemitters.emitters_of`` that faces one way is a ``SpotLight`` along that way with ``cutOffAngle`` of a right angle and
+placed by ``emitterlights.emitters_of`` that faces one way is a ``SpotLight`` along that way with ``cutOffAngle`` of a right angle and
 ``beamWidth`` 0 that is marked as facing: the lit shader gives it the cosine to its direction in place of a cone's squared ramp, as
 the Vulkan pass gives its facing lights. One that lights every way is a ``PointLight``. Each has the
 emissive colour scaled to a brightest channel of 1, an ``intensity`` of that channel times the light's area, an ``attenuation`` of
@@ -939,7 +939,7 @@ Limits of a hit that is shaded where the ray meets it:
   This is ``reflectionsettling.ReflectionSettling``. The screen-space trace has no ray scene to tell a change on screen by: its
   history is always held to the rays about the pixel, a new frame weighs 0.3 while the camera moves, and while the camera stays the
   frames are averaged down to 1/16, such a view drawing up to 15 more frames for it.
-* ``webgpureflections.FILTER`` switches the filter off, for measuring: a rough ground rippled by a normal map under 20 small bright
+* ``screenreflections.FILTER`` switches the filter off, for measuring: a rough ground rippled by a normal map under 20 small bright
   bulbs differs from the mean of 32 frames of the same view by 0.75 levels of 255 with the filter and 28 without
   (``tests/unit/test_vulkan_reflection_noise.py``).
 * The lights of a hit with more than 8 lights are 8 chosen by systematic sampling of their weights, one number a pixel spread
@@ -1173,7 +1173,7 @@ far surface is the lighter, and the nearer to the haze's colour, the more medium
 off separate into layers: the nearer darker and crisper, the farther lighter and toward the horizon's colour.
 
 * ``hazeSource`` ``sky``: ``S`` is the radiance of the frame's prefiltered environment (the level 2.5 of the 5 of
-  :mod:`~OpenGLContext.passes.webgpuibl`, a blur of about a quarter of the sky) in the direction of the ray, raised to 1.7 degrees above
+  :mod:`~OpenGLContext.passes.device.environmentprobe`, a blur of about a quarter of the sky) in the direction of the ray, raised to 1.7 degrees above
   the horizon where the ray looks lower, at the exposure of the bound ``HDRBackground``. A ray that looks at the ground takes the haze of the
   sky's horizon band, so a bright warm horizon (:func:`~OpenGLContext.scenegraph.dusksky.dusk_panorama`) is the colour the distance
   fades to. A frame with no environment of its own (the studio, or ``ibl`` ``off``) has the ``color`` source.
@@ -1213,7 +1213,7 @@ at equal steps of the angle the light sees along the ray, where the integrand is
 cone of a spot light (ray against cone, solved exactly) and within the light's reach, the smaller of its ``radius`` and its range
 where it has either (ray against sphere); the radiance at each is the light's intensity with its distance, range and
 cone attenuation. A ray that passes a lamp outside its reach takes no samples for it, so a lamp costs only the pixels whose rays
-cross its sphere. The integral is taken for one pixel of each 2 by 2 block (``webgpufog.HALO_SCALE``), with the distance its ray
+cross its sphere. The integral is taken for one pixel of each 2 by 2 block (``fogpasses.HALO_SCALE``), with the distance its ray
 ends at, and the composite takes each pixel's halo from the four blocks about it, of those whose rays end within 5% of the pixel's
 own distance, or from the one that ends nearest where none does: a glow across a surface is interpolated, and a glow beside an
 edge is taken from the same side of the edge. In the hero town at 1920 by 1080 on a Radeon 8060S, with eight lamps of 9 metres,
@@ -1421,7 +1421,7 @@ How it is drawn, each frame of one view:
   a ceiling weighs most for the top of a wall below it, and holds the dark of the space above. A cell the window takes in starts afresh. The first frames of a cache are averaged evenly, and later ones weigh 0.1;
   where the window stays where it is and the ray scene and the lights stay as they are (the lights are compared where they are in the world, so a
   camera that moves does not change them), the frames after the 40th are averaged evenly again,
-  down to 1/256, which takes the grain of the probes out of a still view (``webgpuraygi.cache_blend``). The cache and the filter's history
+  down to 1/256, which takes the grain of the probes out of a still view (``raybounce.cache_blend``). The cache and the filter's history
   are half floats, and a blend that small moves a texel by less than a half float's step: each is stored rounded down or up at random, so
   that it moves by the blend on average and a still view settles on the mean of its frames (``shaders/slang/_half_rounding.slang``).
   While something in the scene moves, the probes the pixels' rays and the reflections read are updated each frame and the others one frame in 4;
@@ -1436,7 +1436,7 @@ How it is drawn, each frame of one view:
   wall behind it, and the weights of the texels that count are made to sum to one. The first frames are averaged evenly. While the ray scene or the
   lights change, later ones weigh 8 per cent. While they stay as they are the light a surface receives stays too, wherever the camera is:
   the frames go on being averaged evenly down to 1/64, a new one weighing no less than 1/32 while the camera moves and in the first 31
-  frames after it stops (``webgpurayfilter.view_weight``). A still view draws up to 64 more frames, over which the grain goes.
+  frames after it stops (``rayfilter.view_weight``). A still view draws up to 64 more frames, over which the grain goes.
   A pixel also counts the frames its own history holds and averages them evenly until that weighs less than the weights above, so
   that the light of a surface newly in view settles at the rate its own frames allow.
   The light of the bounces takes longer to gather: ``context.framesToConverge()`` stays above 0 until 400 frames have been drawn since the
@@ -1703,9 +1703,9 @@ Streamed worlds
 
 A tile that a loader thread primes has its pictures decoded and digested and its
 static meshes packed and bounded on that thread
-(``passes/webgpuprepare.py``), so the frame that first draws it makes the
+(``passes/device/readahead.py``), so the frame that first draws it makes the
 device's buffers and textures from what is ready. The uniform factors of a
-``PhysicalMaterial`` (``webgpuprepare.factors_of``) are made there too, once for
+``PhysicalMaterial`` (``readahead.factors_of``) are made there too, once for
 the material node whichever shapes share it, and kept until a field of the
 material or of a node it holds is set. Vulkan fills a texture's mip
 levels on the device. A mesh a loader marks ``unique`` is not compared with
@@ -1718,7 +1718,7 @@ Building a scene over frames
 
 A shape's draw is made from its mesh, material and maps the first time a frame asks for it.  A frame
 makes that for the first shape that has none, for up to 16 more while it has spent under 8 ms, and for as many more as fit in 4 ms
-(``STATIC_FREE``, ``STATIC_FREE_SECONDS`` and ``STATIC_SECONDS`` in ``passes/devicedraw.py``), and leaves the others for the
+(``STATIC_FREE``, ``STATIC_FREE_SECONDS`` and ``STATIC_SECONDS`` in ``passes/device/framedraws.py``), and leaves the others for the
 frames that follow, so a world that arrives does not stop the frame it arrives in: shapes that take 25 ms each to make,
 a mesh and several maps of a megapixel or more, are one to a frame, where sixteen of them would be a frame of 400 ms.  Shapes the pass
 holds as columns (:ref:`vulkan-static-store`) join the columns on every eighth frame once it holds
@@ -1732,7 +1732,7 @@ drawn once its draw is made, and a scene of several hundred shapes is whole afte
 frames.
 
 The pictures of a shape's maps are read, named and uploaded in the frame that makes it, unless a loader or the loading phase below made
-them ready (``passes/webgpuprepare.py``).  A picture's name is a hash of its texels, which is made in eight parts on threads for a picture of
+them ready (``passes/device/readahead.py``).  A picture's name is a hash of its texels, which is made in eight parts on threads for a picture of
 4 MiB or more: a 4096 by 4096 picture of four channels takes 7 ms to name where one hash takes 48.
 
 A captured run (a settle capture, or ``OPENGLCONTEXT_AUTO_EXIT_FRAMES``) and a recording spread nothing: each frame
@@ -1747,11 +1747,11 @@ count is 0 and returns that frame; ``tests/unit/test_webgpu_many_meshes.py`` dra
 different meshes each way.
 
 Until the pass has drawn a frame with every shape its scene had, no frame shows what is already on screen, and each frame builds for a
-slice of 50 ms (``devicedraw.LOADING_SECONDS``) and holds what it made.  Where the rest of a frame takes longer than that, the slice is as
+slice of 50 ms (``framedraws.LOADING_SECONDS``) and holds what it made.  Where the rest of a frame takes longer than that, the slice is as
 long as the rest, up to 250 ms (``LOADING_STRETCH`` times the slice).  A glTF scene of ten thousand shapes, each with a mesh and a material
 of its own, is drawn in under half a minute.
 
-In the loading phase, worker threads (``webgpuprepare.Ahead``, up to four) decode and digest the pictures of 128 by 128 texels or more
+In the loading phase, worker threads (``readahead.Ahead``, up to four) decode and digest the pictures of 128 by 128 texels or more
 (``LARGE_PICTURE``) and count the alpha values of those with a non-opaque texel (the histogram the ray tracer's alpha test reads), and pack and bound the static meshes of 4,096 vertices or more (``LARGE_MESH``).  Half of each slice, at most, goes to
 asking the shapes what they read.  A frame builds a shape when its pictures and triangles are ready: it waits for the first shape it makes,
 and for the others only while its slice lasts.  Smaller meshes and pictures are read by the frame, which takes it no longer than handing
@@ -1795,7 +1795,7 @@ on, at a few microseconds of Python for each shape. A mesh with morph targets or
 ``False`` for one the application will write soon, which is then never put in the pool. Writing into ``mesh.positions`` directly is not seen; call
 ``set_vertices``.
 
-Opaque static meshes, glass and meshes blended in any order are kept as columns (``passes/webgpustore.py``)
+Opaque static meshes, glass and meshes blended in any order are kept as columns (``passes/device/staticstore.py``)
 and drawn as multi-draws: one call for each page of the shared mesh pool, set of
 samplers and winding, whose matrices, instance records and indirect records are made
 over the whole column at once, in the native loop of ``native/render_core`` where it is
@@ -1808,8 +1808,8 @@ binds and draws of a pass's runs into the command buffer, fits the cascades of a
 directional light's shadow maps (``native/render_core/src/shadow.rs``, the arithmetic of
 ``passes/shadowmath.py``), which every graphics API's shadow planning calls, and places the lights of glowing shapes
 (``native/render_core/src/lights.rs``, the arithmetic of ``emitters_of`` in
-``passes/webgpuemitters.py``), which a frame with a moving glowing shape does again.  It also sizes the
-grid a reflection's hit finds its lights in (``shape_of`` in ``passes/webgpulightgrid.py``).  Every
+``passes/device/emitterlights.py``), which a frame with a moving glowing shape does again.  It also sizes the
+grid a reflection's hit finds its lights in (``shape_of`` in ``passes/device/raylightgrid.py``).  Every
 graphics API's pass chooses the levels of its level-of-detail nodes in it too
 (``native/render_core/src/lod.rs``, ``passes/levelchoice.py``): 400 nodes take 10 microseconds where
 NumPy takes 130.
@@ -1821,7 +1821,7 @@ first. Glass that refracts the picture behind it (``transmission`` in its ``full
 blends with nothing, so the nearest shows in whatever order it is drawn. A generated texture or a probe draws glass as a solid, each shape by itself. In the ``blend`` mode glass is drawn by itself, farthest first. Switching the option lets the blended shapes of the store go, or has them asked for again; until the store takes them each is drawn by itself.
 
 A shape that a light grid lights (``LightGrid``, :doc:`pbr`) has a row of its own in the table of states, which stays from frame to frame, and is in runs of its own
-beside the lightmapped shapes, which read no grid (``passes/webgpugridlight.py``). The grid is read again for the shapes that came or moved, in one call,
+beside the lightmapped shapes, which read no grid (``passes/device/storedgridlight.py``). The grid is read again for the shapes that came or moved, in one call,
 and for every shape where a field of the grid is set; an array written in place is not seen, so set the field. The views of a frame that draw from the store have one grid:
 a layer with another draws its shapes by themselves. A LocalFog, a ClipPlane or a zone that is in the scene has every static shape drawn by itself. A shape whose material, texture transform or picture is set in four frames close together (a scrolling texture, a pulsing colour) is drawn by itself until it has been left alone for 120 frames, and the frames in between ask nothing of the shapes the store holds.
 
@@ -1842,7 +1842,7 @@ a mirror's sight, a wireframe, a line or point set and a layer node's draw are r
 and the call are on the device interface: a device with no native recorder, and a device whose audit is on, bind each draw itself
 (``RenderPassEncoder.draw_meshes``, the same draws as one ``MeshDraw`` each).
 
-The casters of a shadow map are held as columns (``passes/webgpucasters.py``): each one's world matrix, box and first joint, and for a caster
+The casters of a shadow map are held as columns (``passes/device/castercolumns.py``): each one's world matrix, box and first joint, and for a caster
 drawn alone the end of its object block and the template draw it is drawn as, a template being one mesh drawn posed, clipped or waved or not.
 A map tests every caster's box against its light's frustum in one call, writes the model-views in the light's view with one matrix product, and
 makes the records of each instanced batch and the object blocks of the casters drawn alone from those arrays.  The casters drawn alone are one
@@ -1855,7 +1855,7 @@ The casters that are one draw of a mesh at a place are columns of their own (``D
 (each caster's world is the one array its path's matrix is while the transform has not moved) and read by every map beside the columns of the frame's other casters (the posed
 figures, the casters of placements and the clipped and waved, and the casters that moved in the last 30 frames, ``STILL_FRAMES``).  A frame in which a figure or a car moved asks nothing of the casters that stand still.  A posed figure that is a crowd
 of one is a single caster of a map, recorded with the other single casters, and a crowd of two or more is an instanced batch.  The scene walk
-(``webgpuscene._resolve``) reads which shapes have a geometry and which lights are on in two passes of C calls and keeps the lists of the frame before while both are as they were;
+(``framescene._resolve``) reads which shapes have a geometry and which lights are on in two passes of C calls and keeps the lists of the frame before while both are as they were;
 the mirrors among the shapes (``scene_mirrors``) are kept while the shapes and paths are the objects of the frame before.
 A kept walk asks the ``Switch`` and ``LOD`` nodes in it what they render only after one of them announced a change of choice
 (``SWITCH_CHANGE_SIGNAL``), and asks any other node that chooses its children each frame; a scene of hundreds of ``LOD`` nodes costs no per-node call on a frame in which none changed.
@@ -1875,7 +1875,7 @@ build of it found on ``PYTHONPATH`` is used the same way.  Without it the loops 
 at a higher cost per frame.
 
 On a device with a table of textures (4096 textures on the Radeon 8060S through Mesa) the
-maps of these meshes are places of one table of 2048 textures (``passes/webgpumaptable.py``).
+maps of these meshes are places of one table of 2048 textures (``passes/device/maptables.py``).
 A shape's six maps are a row of a storage buffer, named in the object block, so shapes that
 differ only in their textures are one run.  A material with extension maps or texture layers,
 or one the table has no room for, binds its own textures and is its own run.  The table is
@@ -1886,21 +1886,21 @@ A held shape that moves is placed by writing its columns: setting a field of a t
 into ``translation``, a ``rotation`` set in code) names the transform, the frame asks the shapes under that
 transform for their paths' matrices and writes them with one NumPy assignment, and nothing else of the held
 shapes is visited.  A shape's matrix is that of the path to the last transform of its path, the same array, so the shapes
-under one transform (a car's parts, a figure's meshes) are placed from one ask of that path (``webgpustore.Place``).  The shapes' vertices, materials and signals stay as they were, the ray scene places the
+under one transform (a car's parts, a figure's meshes) are placed from one ask of that path (``staticstore.Place``).  The shapes' vertices, materials and signals stay as they were, the ray scene places the
 moved shapes' instances again, and the motion pass draws them with the model-view they had a frame ago, so
 temporal anti-aliasing follows them.  A shape that moved is drawn in runs of its own, apart from the runs of the
 shapes that stand still, so that what is made once for those (the ray scene's fixed placements, the shadow
 casters' arrays) is not made again for each move; it returns to the runs of the shapes that stand still after
-``webgpustore.REST_FRAMES`` (120) frames without moving.  A frame in which fifty shapes move costs the paths'
+``staticstore.REST_FRAMES`` (120) frames without moving.  A frame in which fifty shapes move costs the paths'
 matrices of those fifty shapes and the writes of their columns.  A set that is not a transform's field
 (a ``children`` change, a material, a geometry) is a change, and the next frame asks every shape.
 
-The ray scene places the shapes that moved lately from columns as well (``RayColumns`` in ``render/rays.py``, ``webgpurays.Moved``,
+The ray scene places the shapes that moved lately from columns as well (``RayColumns`` in ``render/rays.py``, ``rayrecords.Moved``,
 ``RayScene.set(placements, fixed, moving)``): each one's mesh, mask and hit record are made once for as long as the set of those shapes is the
 same, and a frame writes their places from the store's world matrices with one array assignment into the scene's instance records.  No object is
 made for a moving shape in a frame that moves it.  What a frame asks of every held shape (whether it casts, whether it is in the ray scene, which
 moved lately, its column) is asked of the entries of a kept walk once while the walk is kept (``Settled.token``, ``moving`` and ``slots`` in
-``passes/devicedraw.py``).
+``passes/device/framedraws.py``).
 
 A shape that comes to move, or comes to rest, changes the token of the set, and the set is made again.  A set made again asks only the entries
 the one before did not hold (``FrameRays._moved_items``, by entry and whether reflections show it), and keeps the placement of each row, by its geometry, mask and
@@ -1908,31 +1908,31 @@ record (``FrameRays._unplaced``), while the thinning of masked meshes and the sh
 440 entries, one of which comes to move, takes 1.6 ms where it took 9.3, against 0.6 ms for a frame whose set is unchanged.  An entry gathered while a mesh waited for room in the hit buffers, or
 before its picture's alpha was counted, is gathered again by the next frame.
 
-The shapes that stand still are given to the ray scene in parts (``webgpurays.FixedParts``, ``Fixed.in_parts``): one part for each held entry,
-keyed by the entry and the count of the holds and moves that gave it another static or place (``webgpustore.Entry.serial``), and one for the
+The shapes that stand still are given to the ray scene in parts (``rayrecords.FixedParts``, ``Fixed.in_parts``): one part for each held entry,
+keyed by the entry and the count of the holds and moves that gave it another static or place (``staticstore.Entry.serial``), and one for the
 proxies, stand-ins and materials together.  A frame whose token is another gathers the parts it did not hold and lets go of those it no longer
 has; a place that two parts place (one mesh at one matrix) is gathered from those parts together, in their order.  The fixed block is extended
 by the placements that changed (``RayBlock.extended``), so a tile of shapes that arrives or leaves costs the ray scene those shapes.  Parts left
 out for want of room in the hit buffers are gathered again in their order until one is left out again; those after it wait for the room of a
 later frame, and a part gathered again as it was is not placed again.  Where the records are made again (the buffers moved, or the shapes
 reflections show changed), every placement is made again with them, in one batch.  On the Radeon 8060S, a walk down a lane of the hero town
-spends a median of 0.9 ms in ``WebGPUPass.upload_rays`` on a frame at which shapes arrive or leave, against 11 ms where every fixed placement
+spends a median of 0.9 ms in ``DevicePass.upload_rays`` on a frame at which shapes arrive or leave, against 11 ms where every fixed placement
 is gathered and placed again; what is left of it is mostly the bottom level structures of the meshes that arrived.
 
-A skinned figure is held by the static store on a device that makes multi-draws (``DeviceStored.storable``, ``webgpustore.Entry.posed``).  Its mesh is
-on a page of skinned meshes, whose third vertex buffer holds each vertex's joints and weights (``webgpumeshpool.Page.skin``), and its record names the
+A skinned figure is held by the static store on a device that makes multi-draws (``DeviceStored.storable``, ``staticstore.Entry.posed``).  Its mesh is
+on a page of skinned meshes, whose third vertex buffer holds each vertex's joints and weights (``meshpools.Page.skin``), and its record names the
 first joint of its range of the joint palette in the last float of its material half.  The figures of one page and one set of maps (the table's, where it
 holds their textures) are one run, drawn by one indirect multi-draw in each pass that draws them, the native loop binding the three vertex buffers
 (``record_run_rows`` in ``native/render_core/src/record.rs``).  A held figure is drawn in the runs of the shapes that move while it is held, so the motion pass draws its run with
 the palette of the frame before; it is not one of the shapes that moved lately, which come to rest after ``REST_FRAMES``.  Its bounding sphere is
-``webgpustore.POSED_REACH`` (2) times its mesh's, which holds a pose that reaches past the rest pose.  A frame asks a held figure nothing unless its pose is one the CPU holds and it changed, or the palette's ranges did
+``staticstore.POSED_REACH`` (2) times its mesh's, which holds a pose that reaches past the rest pose.  A frame asks a held figure nothing unless its pose is one the CPU holds and it changed, or the palette's ranges did
 (``DeviceSkin.pose_stored``); a pose a compute pass writes is in the palette already.  It casts into the shadow maps in its pose, from its record's
 first joint and the box of its pose, or, in a traced frame, stands in the ray scene in its pose (:ref:`vulkan-ray-figures`).  A figure not yet posed, and one that arrives on a frame that holds no new shapes
 (``HOLD_EVERY``), is drawn alone until it is held.  ``OPENGLCONTEXT_STORED_FIGURES=0`` draws figures from the crowds' columns instead.
 
-An ``InstancedShape`` that stands still is held by the static store as one entry with a column for each placement (``webgpustore.Entry.columns``,
+An ``InstancedShape`` that stands still is held by the static store as one entry with a column for each placement (``staticstore.Entry.columns``,
 ``StaticStore.hold(placements=...)``), so each placement is culled, ordered by distance and drawn in the run of the shapes that draw as it does.  It is held once its
-path and its placements have been the same for ``webgpupass.PLACED_STILL`` (30) frames, and stays held while the path moves: a move is one product over
+path and its placements have been the same for ``devicepass.PLACED_STILL`` (30) frames, and stays held while the path moves: a move is one product over
 the placements.  Placements that change, whether the field is set or the array is edited in place, let the entry go, and the set is one instanced draw made each frame until it has stood still again.  A set
 that is skinned, blended or glass, that a ``LightGrid`` lights, or that has a placement turned inside out is always that one draw
 (``DeviceStored.still_placements``).  On the Radeon 8060S at 1920x1080, a glisteel circuit with 49 such sets of 1,600 placements in all takes 12.0 to 12.5 ms a frame
@@ -1942,7 +1942,7 @@ Where the store does not hold them (a device without multi-draws, or a frame wit
 drawn from the crowds' columns however few shapes draw as it does (``DeviceCrowds.crowd_minimum``): a figure whose mesh and
 textures are its own is a group of one, whose records, pose and shadow caster are rows of columns and not a draw, a caster record and a motion draw made
 each frame.  Any other shape is a crowd from ``OPENGLCONTEXT_INSTANCE_MIN`` (4) shapes that draw alike.  The records of every group that needs them are
-worked out together (``webgpucrowd.blocks_of``): the model-views, normal matrices and windings of all the groups' figures are one stack.
+worked out together (``crowdrows.blocks_of``): the model-views, normal matrices and windings of all the groups' figures are one stack.
 
 A render pass begins with a ``VkRenderingInfo`` that the device keeps for the targets it draws to (``VulkanDevice.rendering_info``, by each target's weak
 reference, level, layer and clear), so a pass over the targets an earlier frame drew to makes none; a pass begun and ended with nothing recorded takes
@@ -1950,8 +1950,8 @@ reference, level, layer and clear), so a pass over the targets an earlier frame 
 
 The motion pass writes the instance records of the groups that moved with one copy for each run of groups that follow one another in the table
 (``MotionBuffers.write_instances``), and a skeleton's compute passes read their three records from one buffer that one write fills
-(``WebGPUSkeleton._dispatch``): a write to a buffer the device reads is a staged copy and a command.  The bind groups and plans a pass keeps are
-pruned every ``GROUP_FRAMES`` (16) frames in place (``devicepipelines.GroupTable.let_go``), so the plans of the casters' sets stay the same objects, and a set no frame
+(``DeviceSkeleton._dispatch``): a write to a buffer the device reads is a staged copy and a command.  The bind groups and plans a pass keeps are
+pruned every ``GROUP_FRAMES`` (16) frames in place (``drawpipelines.GroupTable.let_go``), so the plans of the casters' sets stay the same objects, and a set no frame
 drew for that long is made again.
 
 The nodes a route runs through are polled and bound as the GL pass does it: a ``TimeSensor`` or a ``KeySensor`` in the
@@ -2010,7 +2010,7 @@ The target is 15 ms of GPU time, a 60 Hz frame with 1.7 ms to spare. ``quality.t
 
 A ladder spends the GPU time a change saves: a frame that takes 12 ms under a 15 ms target climbs a rung until it takes 13 to 15. A measurement
 of a change to the GPU cost of a frame therefore pins the rung, with a ``quality.target`` that no frame reaches (100), or reports the GPU time
-beside the rung the frame was drawn on. ``webgpu_pass(context).quality_ladder.target_milliseconds`` sets the target on a running pass
+beside the rung the frame was drawn on. ``device_pass(context).quality_ladder.target_milliseconds`` sets the target on a running pass
 and outranks the field.
 
 * A frame is timed on the GPU from its first command to its last. A time arrives two or three frames after the frame it is of.
@@ -2042,7 +2042,7 @@ proportion to its square. ``quality.adapt`` chooses which of the two run: ``ladd
 level of detail by it, and so do ``ScreenCoverageLOD`` nodes (:doc:`lod`). Each change of rung and of render scale is logged at ``info`` with the GPU time that caused it. The log also says, once each
 time it holds, when a frame stays over the target on the last rung at the lowest scale (with the GPU and CPU times), when the CPU took as long as the GPU to make a frame and so
 holds the ladder where it is, and when readings wait because the scene is still making shapes. The arithmetic is
-:mod:`OpenGLContext.passes.qualityladder`; the Vulkan pass's side is :mod:`OpenGLContext.passes.webgpuquality`.
+:mod:`OpenGLContext.passes.qualityladder`; the Vulkan pass's side is :mod:`OpenGLContext.passes.device.qualitypacer`.
 
 .. _vulkan-shading-rate:
 
@@ -2119,7 +2119,7 @@ Three things set the registers and the instructions of the stage.
 * The material's parts. A pipeline leaves out the code for a clearcoat, sheen, anisotropy, iridescence, diffuse transmission with the scattering
   volume, the transmission of glass, the extension maps and a document's lighting (X3D's Phong equation, its texture chain, hatches and unfilled
   polygons) where the ``Mapping`` block of every draw it serves has zeros for them (the ``OMIT_COAT`` bit and the others of ``FEATURES`` in
-  ``_lit_frame.slang``, set by ``webgpumaterial.omissions``). A scene whose materials differ in these has a pipeline for each combination it
+  ``_lit_frame.slang``, set by ``materialextensions.omissions``). A scene whose materials differ in these has a pipeline for each combination it
   uses, made when a draw of the combination is first drawn. The shader of a plain metallic-roughness material is 6.7 thousand instructions in 108
   registers; with every part it is 19 thousand in 244.
 * The rays of the lights past the eight the shadow mask holds, in a program that gives more than eight lights a ray of their own. The pixel
@@ -2184,7 +2184,7 @@ matches the draw path's to within one level of 255 in a few texels, from the ord
 
 The filters of the half-size passes (the traced reflections, occlusion and bounce light) weigh each neighbouring texel by how near its surface is to the
 pixel's plane and how alike its normal and roughness are.  One pass ahead of them writes what they need to know of each texel as two half-size textures, the
-guides (``RayGuide`` of ``passes/webgpurayfilter.py``, ``shaders/slang/rt_gi_guide.slang``): the shading normal and the distance in front of the eye, and the
+guides (``RayGuide`` of ``passes/device/rayfilter.py``, ``shaders/slang/rt_gi_guide.slang``): the shading normal and the distance in front of the eye, and the
 roughness and surface class.  Each filter reads a texel of a guide for each neighbour where it would read the depth, the normal and the surface class of the
 G-buffer and work out the position, and the guides are drawn once for a view's frame however many filters read them.  The guides are 16-bit floats: a
 distance is held to 0.05 per cent.  The guides of the frame before are kept, and the filters of the bounce light and the occlusion take the frame before only

@@ -7,7 +7,7 @@ the CPU adapter from pictures whose averages are known.
 import numpy as np
 import pytest
 
-from OpenGLContext.passes import webgpuglass as glass
+from OpenGLContext.passes.device import glassdraws as glass
 from OpenGLContext.render.device import TextureFormat, TextureUsage
 
 

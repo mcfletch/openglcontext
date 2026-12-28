@@ -2,7 +2,7 @@
 from types import SimpleNamespace
 
 from OpenGLContext.passes import reflection
-from OpenGLContext.passes.devicemirrors import DeviceMirrors
+from OpenGLContext.passes.device.mirrorstage import DeviceMirrors
 
 
 class Shape:

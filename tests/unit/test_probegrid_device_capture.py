@@ -2,7 +2,8 @@
 import numpy as np
 import pytest
 
-from OpenGLContext.passes import devicedraw, probegridbake, renderpass, scenegrid, shadowmath, tonemapping, webgpustore
+from OpenGLContext.passes import probegridbake, renderpass, scenegrid, shadowmath, tonemapping
+from OpenGLContext.passes.device import framedraws, staticstore
 from OpenGLContext.scenegraph.basenodes import (
     Appearance, Background, Box, DirectionalLight, NavigationInfo, PointLight, Shape, SimpleBackground, Transform, Viewpoint,
 )
@@ -51,7 +52,7 @@ def test_a_scene_grid_asks_for_frames_until_its_light_has_settled(api):
         drawn_image(context)
         assert context.framesToConverge() > 0
         settled_image(context)
-        grid = renderpass.webgpu_pass(context).environment.grid
+        grid = renderpass.device_pass(context).environment.grid
         assert context.framesToConverge() == 0 and grid.captures.waiting == 0
         asked = []
         grid.captures.request = lambda *given: asked.append(given)
@@ -66,7 +67,7 @@ def test_the_grid_is_off_while_the_bounce_light_is_traced():
         pytest.skip(reason)
     with scene_context(panel_room(), size=SIZE, api='vulkan', ibl='off', bloom=False, gi={'method': 'rays', 'sceneProbeGrid': True}) as context:
         drawn_image(context)
-        held = renderpass.webgpu_pass(context)
+        held = renderpass.device_pass(context)
         if not held.screen.traced_gi(context, held.frame_state.device):
             pytest.skip('this device traces no rays')
         assert held.environment.grid.captures.waiting == 0 and not held.environment.grid_paths
@@ -157,19 +158,19 @@ def test_the_sun_is_shadowed_all_round_a_probe_as_on_desktop_gl(api):
 def test_a_shape_at_two_paths_is_captured_by_faces_that_see_one_of_them(api, monkeypatch):
     """A mesh two nodes place is in view of one face of a capture at one path and of another face at the other,
     and the static store holds it for each path whichever a face sees."""
-    monkeypatch.setattr(devicedraw, 'HOLD_EVERY', 1)
+    monkeypatch.setattr(framedraws, 'HOLD_EVERY', 1)
     post = Shape(geometry=triangle(0.0, 0.0), appearance=Appearance(material=PhysicalMaterial(baseColor=(0.7, 0.7, 0.7))))
     posts = [Transform(translation=(x, 0.4, z), children=[post]) for x, z in ((1.5, 0.0), (0.0, 1.5))]
     node = LightProbeGrid(center=(0.0, 1.0, 0.0), size=(0.2, 0.2, 0.2), resolution=(2, 2, 2), probesPerFrame=4)
     at_one_place = []
-    plain = webgpustore.StaticStore.hold
+    plain = staticstore.StaticStore.hold
 
     def holding(self, shape, *given, **named):
         if shape is post and named.get('at') is None:
             at_one_place.append(shape)
         return plain(self, shape, *given, **named)
 
-    monkeypatch.setattr(webgpustore.StaticStore, 'hold', holding)
+    monkeypatch.setattr(staticstore.StaticStore, 'hold', holding)
     with scene_context([*coloured_room(), *posts, node], size=SIZE, api=api, ibl='off', bloom=False) as context:
         settled_image(context)
         assert context.framesToConverge() == 0
@@ -201,16 +202,16 @@ def test_a_capture_leaves_out_the_glow_of_shapes_with_lights_of_their_own(api):
 
 def test_a_face_of_a_capture_is_planned_with_the_shapes_in_its_view(api, monkeypatch):
     """A cube face sees a quarter turn each way, so a probe in the middle of a room has no face that sees every wall."""
-    from OpenGLContext.passes.webgpupass import WebGPUPass
+    from OpenGLContext.passes.device.devicepass import DevicePass
     planned = []
-    plain = WebGPUPass.prepare_part
+    plain = DevicePass.prepare_part
 
     def counting(self, context, scene, walked, request):
         if request.capturing:
             planned.append(len(walked.shapes))
         return plain(self, context, scene, walked, request)
 
-    monkeypatch.setattr(WebGPUPass, 'prepare_part', counting)
+    monkeypatch.setattr(DevicePass, 'prepare_part', counting)
     node = LightProbeGrid(center=(0.0, 2.0, 0.0), size=(1.0, 1.0, 1.0), resolution=(1, 1, 1), probesPerFrame=1)
     with scene_context([*coloured_room(), node], size=SIZE, api=api, ibl='off', bloom=False) as context:
         # The first frame makes the room's shapes; the probe is captured in the one after it.

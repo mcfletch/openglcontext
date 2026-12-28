@@ -1,12 +1,12 @@
-"""The single casters of a shadow map are one draw, recorded by one call (``WebGPUPass.encode_caster_run``, ``RenderPassEncoder.draw_mesh_set``,
-``passes/webgpucasters.py``)."""
+"""The single casters of a shadow map are one draw, recorded by one call (``DevicePass.encode_caster_run``, ``RenderPassEncoder.draw_mesh_set``,
+``passes/device/castercolumns.py``)."""
 import contextlib
 
 import numpy as np
 import pytest
 
-from OpenGLContext.passes.deviceshadows import DeviceShadows  # noqa: E402 after the skip
-from OpenGLContext.passes import webgpucasters, webgpuscene, webgpushadow
+from OpenGLContext.passes.device.shadowstage import DeviceShadows  # noqa: E402 after the skip
+from OpenGLContext.passes.device import castercolumns, framescene, shadowlayers
 from OpenGLContext.testing.scaling import check_scaling
 
 # --- the columns: no device -------------------------------------------------
@@ -37,14 +37,14 @@ def look_down_z():
 
 
 def columns_of(positions, tail=b''):
-    return webgpucasters.CasterColumns.of([
+    return castercolumns.CasterColumns.of([
         (('template', index), index, world_at(x), box_corners((x, 0.0, 0.0)), tail) for index, x in enumerate(positions)])
 
 
 def test_a_map_sees_the_casters_inside_its_frustum_and_not_the_ones_beside_it():
     view, projection = look_down_z()
     columns = columns_of([0.0, 2.0, 40.0, -2.0, -40.0])
-    found = columns.seen(view, projection, webgpuscene.OBJECT_BYTES)
+    found = columns.seen(view, projection, framescene.OBJECT_BYTES)
     assert found.rows.tolist() == [0, 1, 3]
     assert found.members.tolist() == [0, 1, 3]
 
@@ -63,16 +63,16 @@ def test_the_block_of_a_caster_is_its_model_view_in_the_lights_view_and_nothing_
     assert len(found.blocks) == 2 * stride
     for index, x in enumerate((0.0, 2.0)):
         block = found.blocks[index * stride:(index + 1) * stride]
-        assert block[:webgpuscene.OBJECT_BYTES] == webgpuscene.pack_depth_object(np.dot(world_at(x), view))
-        assert not any(block[webgpuscene.OBJECT_BYTES:])
+        assert block[:framescene.OBJECT_BYTES] == framescene.pack_depth_object(np.dot(world_at(x), view))
+        assert not any(block[framescene.OBJECT_BYTES:])
 
 
 def test_a_caster_that_keeps_the_end_of_its_own_block_has_it_in_the_block():
     view, projection = look_down_z()
     tail = bytes(range(1, 13))
     found = columns_of([0.0], tail=bytes(100) + tail).seen(view, projection, 256)
-    assert found.blocks[webgpuscene.OBJECT_BYTES - 12:webgpuscene.OBJECT_BYTES] == tail
-    assert found.blocks[:webgpuscene.OBJECT_BYTES - 12] == webgpuscene.pack_depth_object(np.dot(world_at(0.0), view))[:-12]
+    assert found.blocks[framescene.OBJECT_BYTES - 12:framescene.OBJECT_BYTES] == tail
+    assert found.blocks[:framescene.OBJECT_BYTES - 12] == framescene.pack_depth_object(np.dot(world_at(0.0), view))[:-12]
 
 
 def batch_of(positions, joints=None):
@@ -86,25 +86,25 @@ def test_the_casters_of_a_batch_a_map_sees_are_the_records_a_map_draws_of_them_o
     """Each batch's records are those of ``caster_views`` over the batch's boxes in the frustum, for any number of batches."""
     view, projection = look_down_z()
     batches = [batch_of([0.0, 2.0, 40.0, -2.0], [1.0, 2.0, 3.0, 4.0]), batch_of([-40.0, 40.0]), batch_of([0.5, -0.5, 60.0])]
-    columns = webgpucasters.CasterColumns.of([('template', 'key', world_at(1.0), box_corners((1.0, 0.0, 0.0)), b'')], batches)
+    columns = castercolumns.CasterColumns.of([('template', 'key', world_at(1.0), box_corners((1.0, 0.0, 0.0)), b'')], batches)
     found = columns.seen(view, projection, 256)
     assert found.rows.tolist() == [0]
     assert [(mesh, skin, count) for mesh, skin, count, _records in found.batches] == [('mesh', 'skin', 3), ('mesh', None, 2)]
     for (_mesh, _skin, _count, records), (_name, worlds, joints, boxes, _) in zip(found.batches, [batches[0], batches[2]], strict=True):
-        seen = webgpushadow.inside_frustum(boxes, view, projection)
-        assert records == webgpuscene.caster_views(worlds[seen], view, None if joints is None else joints[seen])
+        seen = shadowlayers.inside_frustum(boxes, view, projection)
+        assert records == framescene.caster_views(worlds[seen], view, None if joints is None else joints[seen])
 
 
 def test_a_map_that_sees_only_some_of_a_set_has_draws_for_those():
     view, projection = look_down_z()
-    columns = webgpucasters.CasterColumns.of([], [batch_of([40.0, -40.0]), batch_of([0.0])])
+    columns = castercolumns.CasterColumns.of([], [batch_of([40.0, -40.0]), batch_of([0.0])])
     found = columns.seen(view, projection, 256)
     assert len(found.rows) == 0 and found.blocks == b''
     assert [count for _mesh, _skin, count, _records in found.batches] == [1]
 
 
 def test_casters_with_one_key_are_drawn_as_one_template():
-    columns = webgpucasters.CasterColumns.of([
+    columns = castercolumns.CasterColumns.of([
         ('a', 'one', world_at(0.0), box_corners((0, 0, 0)), b''), ('b', 'two', world_at(1.0), box_corners((1, 0, 0)), b''),
         ('c', 'one', world_at(2.0), box_corners((2, 0, 0)), b'')])
     assert columns.templates == ['a', 'b']
@@ -113,14 +113,14 @@ def test_casters_with_one_key_are_drawn_as_one_template():
 
 def test_columns_that_disagree_in_length_are_refused():
     with pytest.raises(ValueError):
-        webgpucasters.CasterColumns(['a'], np.zeros(2), np.zeros((1, 4, 4)), np.zeros((1, 8, 3)), np.zeros((1, 12)))
+        castercolumns.CasterColumns(['a'], np.zeros(2), np.zeros((1, 4, 4)), np.zeros((1, 8, 3)), np.zeros((1, 12)))
     with pytest.raises(ValueError):
-        webgpucasters.CasterColumns(['a'], np.zeros(1), np.zeros((3, 4, 4)), np.zeros((3, 8, 3)), np.zeros((1, 12)), [webgpucasters.Batch('m', None, 2, 3)])
+        castercolumns.CasterColumns(['a'], np.zeros(1), np.zeros((3, 4, 4)), np.zeros((3, 8, 3)), np.zeros((1, 12)), [castercolumns.Batch('m', None, 2, 3)])
 
 
 @pytest.mark.parametrize('alignment, stride', [(256, 256), (64, 256), (16, 208), (1, 208)])
 def test_objects_are_a_stride_apart_that_the_device_binds_at(alignment, stride):
-    assert webgpucasters.object_stride(alignment) == stride
+    assert castercolumns.object_stride(alignment) == stride
 
 
 # --- on a Vulkan device -------------------------------------------------------
@@ -128,10 +128,10 @@ def test_objects_are_a_stride_apart_that_the_device_binds_at(alignment, stride):
 pytest.importorskip('OpenGL.vk')
 
 from OpenGLContext.backends.vulkan import encoders as vulkan_encoders  # noqa: E402 after the skip
-from OpenGLContext.passes import deviceshadows  # noqa: E402 after the skip
-from OpenGLContext.passes.devicepipelines import DevicePipelines  # noqa: E402 after the skip
-from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
-from OpenGLContext.passes.webgpupass import WebGPUPass  # noqa: E402 after the skip
+from OpenGLContext.passes.device import shadowstage  # noqa: E402 after the skip
+from OpenGLContext.passes.device.drawpipelines import DevicePipelines  # noqa: E402 after the skip
+from OpenGLContext.passes.renderpass import device_pass  # noqa: E402 after the skip
+from OpenGLContext.passes.device.devicepass import DevicePass  # noqa: E402 after the skip
 from OpenGLContext.scenegraph import basenodes  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import draw_scene, drawn_image, scene_context  # noqa: E402 after the skip
 from tests.helpers import scenes  # noqa: E402 after the skip
@@ -166,7 +166,7 @@ def test_the_casters_of_a_map_are_one_draw_and_one_call_records_them(monkeypatch
     with scene_context(casters(), size=SIZE, api='vulkan', software=True, ibl='off', shadows=True, shadowCascades=2) as context:
         drawn_image(context)
         scenes.shadows_every_frame(context)
-        planned = webgpu_pass(context).prepare(context)
+        planned = device_pass(context).prepare(context)
         runs = [draw for layer in planned.layer_draws for draw in layer if draw.kind == 'shadow_set']
         assert runs and len(runs) == len(planned.layer_draws)
         assert all(len(draw) >= 6 for draw in runs)
@@ -182,7 +182,7 @@ def test_the_draws_a_pass_makes_for_its_maps_do_not_grow_with_the_casters_they_s
             context = stack.enter_context(scene_context(casters(count), size=SIZE, api='vulkan', software=True, ibl='off', shadows=True, shadowCascades=2))
             drawn_image(context)
             scenes.shadows_every_frame(context)
-            pool = webgpu_pass(context)
+            pool = device_pass(context)
             return lambda: sum(len(layer) for layer in pool.prepare(context).layer_draws)
         found = check_scaling(prepare, n=8, most=1.0, measure='count')
     assert found.ratio == 1.0
@@ -210,12 +210,12 @@ def test_a_map_draws_the_same_blocks_as_the_casters_drawn_one_at_a_time():
     with scene_context(casters(), size=SIZE, api='vulkan', software=True, ibl='off', shadows=True, shadowCascades=2) as context:
         drawn_image(context)
         scenes.shadows_every_frame(context)
-        planned = webgpu_pass(context).prepare(context)
+        planned = device_pass(context).prepare(context)
         for layer, run in zip(planned.layer_draws, planned.map_draws(), strict=True):
             drawn = [draw for draw in layer if draw.kind == 'shadow_set']
             assert drawn
             assert len(run) == sum(len(each) for each in drawn)
-            assert all(len(draw.block) == webgpuscene.OBJECT_BYTES and draw.kind == 'shadow' for draw in run)
+            assert all(len(draw.block) == framescene.OBJECT_BYTES and draw.kind == 'shadow' for draw in run)
             matrices = np.frombuffer(b''.join(draw.block[:64] for draw in run), dtype=np.float32).reshape(-1, 4, 4)
             assert np.isfinite(matrices).all() and np.abs(matrices).max() > 0
 
@@ -225,7 +225,7 @@ def test_the_draws_of_a_still_scene_are_not_made_again():
     with scene_context(casters(), size=SIZE, api='vulkan', software=True, ibl='off', shadows=True, shadowCascades=2) as context:
         for _ in range(3):
             drawn_image(context)
-        pool = webgpu_pass(context)
+        pool = device_pass(context)
         made = pool.shadows.memory.casters
         drawn_image(context)
         assert pool.shadows.memory.casters is made
@@ -238,7 +238,7 @@ def test_the_columns_of_casters_that_stand_still_are_made_once_and_again_where_o
     with scene_context(nodes, size=SIZE, api='vulkan', software=True, ibl='off', shadows=True, shadowCascades=2) as context:
         for _ in range(3):
             drawn_image(context)
-        pool = webgpu_pass(context)
+        pool = device_pass(context)
         scenes.shadows_every_frame(context)
         pool.prepare(context)
         kept = pool.shadows._steady_casters
@@ -267,7 +267,7 @@ def test_a_shape_of_placements_that_stands_still_is_in_the_columns_made_once(ins
     with scene_context([*casters(), shape], size=SIZE, api='vulkan', software=True, ibl='off', shadows=True, shadowCascades=2, instancing=instancing) as context:
         for _ in range(3):
             drawn_image(context)
-        pool = webgpu_pass(context)
+        pool = device_pass(context)
         scenes.shadows_every_frame(context)
         pool.prepare(context)
         kept = pool.shadows._steady_casters[3]
@@ -279,7 +279,7 @@ def test_a_shape_of_placements_that_stands_still_is_in_the_columns_made_once(ins
         for expected in (7, 7):
             pool.prepare(context)
             assert len(pool.shadows._steady_casters[3]) == expected, 'placements that changed are not among the casters that stand still'
-        for _ in range(deviceshadows.STILL_FRAMES):
+        for _ in range(shadowstage.STILL_FRAMES):
             pool.prepare(context)
         assert len(pool.shadows._steady_casters[3]) == 9
         assert any(np.allclose(world[3, :3], (1.0, 1.2, 1.0)) for world in pool.shadows._steady_casters[3].worlds)

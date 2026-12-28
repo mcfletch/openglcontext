@@ -11,7 +11,8 @@ import re
 import numpy as np
 import pytest
 
-from OpenGLContext.passes import shadersource, devicepipelines
+from OpenGLContext.passes import shadersource
+from OpenGLContext.passes.device import drawpipelines
 from OpenGLContext.render import slang
 from OpenGLContext.render.device import BindingKind, DeviceUnavailable, ShaderStages, TextureFormat, TextureUsage
 
@@ -23,7 +24,7 @@ def textures_of(groups):
                and ShaderStages.FRAGMENT in each.visibility)
 
 
-LIT_GROUPS = (devicepipelines.OBJECT_GROUP, devicepipelines.SHADOW_GROUP, devicepipelines.ENVIRONMENT_GROUP)
+LIT_GROUPS = (drawpipelines.OBJECT_GROUP, drawpipelines.SHADOW_GROUP, drawpipelines.ENVIRONMENT_GROUP)
 
 
 def a_device_on(backend):
@@ -36,7 +37,7 @@ def a_device_on(backend):
     reason = webgpu_unavailable()
     if reason:
         pytest.skip(reason)
-    from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
+    from OpenGLContext.backends.webgpu.device import WebGPUDevice
 
     with pytest.MonkeyPatch.context() as environment:
         environment.delenv('OPENGLCONTEXT_WEBGPU_ADAPTER', raising=False)
@@ -50,27 +51,27 @@ def a_device_on(backend):
 
 class TestTheGroups:
     def test_the_lit_groups_read_22_textures(self):
-        assert textures_of(LIT_GROUPS) == devicepipelines.LIT_TEXTURES == 22
+        assert textures_of(LIT_GROUPS) == drawpipelines.LIT_TEXTURES == 22
 
     def test_without_the_layers_they_read_16(self):
-        lite = tuple(devicepipelines.lit_groups(group, layers=False) for group in LIT_GROUPS)
-        assert textures_of(lite) == devicepipelines.LIT_TEXTURES_WITHOUT_LAYERS == 16
+        lite = tuple(drawpipelines.lit_groups(group, layers=False) for group in LIT_GROUPS)
+        assert textures_of(lite) == drawpipelines.LIT_TEXTURES_WITHOUT_LAYERS == 16
 
     def test_without_the_layers_no_binding_from_20_to_29_is_declared(self):
-        lite = devicepipelines.lit_groups(devicepipelines.OBJECT_GROUP, layers=False)
+        lite = drawpipelines.lit_groups(drawpipelines.OBJECT_GROUP, layers=False)
         assert not {each.index for each in lite} & set(range(20, 30))
         assert {each.index for each in lite} >= {0, 1, 2, 16, 17, 31, 32, 33}
 
     def test_with_the_layers_the_group_is_the_one_given(self):
-        assert devicepipelines.lit_groups(devicepipelines.OBJECT_GROUP, layers=True) is devicepipelines.OBJECT_GROUP
+        assert drawpipelines.lit_groups(drawpipelines.OBJECT_GROUP, layers=True) is drawpipelines.OBJECT_GROUP
 
     def test_the_groups_that_have_no_layers_are_as_they_were(self):
-        assert devicepipelines.lit_groups(devicepipelines.SHADOW_GROUP, layers=False) == devicepipelines.SHADOW_GROUP
+        assert drawpipelines.lit_groups(drawpipelines.SHADOW_GROUP, layers=False) == drawpipelines.SHADOW_GROUP
 
 
 def lit_wgsl(layers=True, blockers=True):
     """The lit surface's WGSL in a variant."""
-    return slang.load(devicepipelines.LIT_MODULE, 'wgsl', devicepipelines.lit_defines(layers, blockers)).code
+    return slang.load(drawpipelines.LIT_MODULE, 'wgsl', drawpipelines.lit_defines(layers, blockers)).code
 
 
 def object_bindings(text):
@@ -81,13 +82,13 @@ def object_bindings(text):
 class TestTheShader:
     def test_the_full_module_declares_the_layer_textures(self):
         text = lit_wgsl(layers=True)
-        assert set(devicepipelines.LAYER_BINDINGS) <= object_bindings(text)
+        assert set(drawpipelines.LAYER_BINDINGS) <= object_bindings(text)
         assert re.search(r'var layer_texture0\w* : texture_2d<f32>', text) and re.search(r'var layer_volume\w* : texture_3d<f32>', text)
         assert re.search(r'textureSampleGrad\(\(?layer_texture0', text)
 
     def test_the_module_without_layers_declares_and_reads_none(self):
         text = lit_wgsl(layers=False)
-        assert not set(devicepipelines.LAYER_BINDINGS) & object_bindings(text)
+        assert not set(drawpipelines.LAYER_BINDINGS) & object_bindings(text)
         assert not re.search(r'\blayer_(cube|volume|sampler|texture\d)', text)
 
     @pytest.mark.parametrize('layers', [True, False])
@@ -98,7 +99,7 @@ class TestTheShader:
         reason = webgpu_unavailable()
         if reason:
             pytest.skip(reason)
-        from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
+        from OpenGLContext.backends.webgpu.device import WebGPUDevice
 
         device = WebGPUDevice.create(prefer='software')
         try:
@@ -120,11 +121,11 @@ class TestTheShader:
 class TestTheDevicesLimit:
     @pytest.mark.parametrize('limit, fits', [(16, False), (21, False), (22, True), (24, True)])
     def test_the_layers_need_22_textures(self, limit, fits):
-        assert devicepipelines.layers_fit(limit) is fits
+        assert drawpipelines.layers_fit(limit) is fits
 
     def test_a_device_with_fewer_than_16_cannot_make_the_lit_pipelines(self):
         with pytest.raises(DeviceUnavailable, match=r'16 sampled textures.*allows 15.*max-sampled-textures-per-shader-stage'):
-            devicepipelines.layers_fit(15)
+            drawpipelines.layers_fit(15)
 
     def test_the_device_reports_the_limit(self):
         from OpenGLContext.testing.glcontext import webgpu_unavailable
@@ -132,7 +133,7 @@ class TestTheDevicesLimit:
         reason = webgpu_unavailable()
         if reason:
             pytest.skip(reason)
-        from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
+        from OpenGLContext.backends.webgpu.device import WebGPUDevice
 
         device = WebGPUDevice.create(prefer='software')
         try:
@@ -150,7 +151,7 @@ class TestTheLayersOfAnOpenGLTexture:
         (6, True, 12), (12, True, 12), (18, True, 18),
     ])
     def test_an_array_is_given_a_layer_count_that_names_its_dimension(self, layers, cube, allocated):
-        from OpenGLContext.renderapi.webgpu.device import gl_layers
+        from OpenGLContext.backends.webgpu.device import gl_layers
 
         assert gl_layers(layers, cube) == allocated
 
@@ -181,7 +182,7 @@ class TestADeviceThatLacksWhatTheScenesAskFor:
     @pytest.fixture
     def limited(self, monkeypatch):
         """Makes the devices of this test report ``attributes``; ``can_render_to`` answers false for the formats named in ``unrenderable``."""
-        from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
+        from OpenGLContext.backends.webgpu.device import WebGPUDevice
         from OpenGLContext.testing.glcontext import webgpu_unavailable
 
         reason = webgpu_unavailable('software:vulkan')

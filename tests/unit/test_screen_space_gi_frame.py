@@ -6,7 +6,7 @@ upscaling.
 import numpy as np
 import pytest
 
-from OpenGLContext.passes.renderpass import webgpu_pass
+from OpenGLContext.passes.renderpass import device_pass
 from OpenGLContext.passes.screenspacegi import NEW_FRAME, SETTLE_FRAMES, BounceSettling, ScreenSpaceGI
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.helpers.apis import DEVICE_APIS, DRAWING_APIS, on
@@ -53,7 +53,7 @@ def test_the_bounce_and_the_reflections_share_one_frame_before(api):
     with scene_context(room(), size=(SIZE, SIZE), reflections={'method': 'screen'}, gi={'method': 'screen'}, **on(api)) as context:
         for _ in range(3):
             drawn_image(context)
-        held = webgpu_pass(context)
+        held = device_pass(context)
         assert held.screen.bounce.history is held.screen.reflections.history is held.screen.frame_history
 
 
@@ -62,10 +62,10 @@ def test_the_option_stopping_gives_the_targets_back_and_the_frame_is_the_plain_o
     with scene_context(room(), size=(SIZE, SIZE), gi={'method': 'screen'}, **on(api)) as context:
         for _ in range(3):
             drawn_image(context)
-        assert 'screen_space_gi' in webgpu_pass(context).report().stages
+        assert 'screen_space_gi' in device_pass(context).report().stages
         context.contextDefinition.gi.method = 'off'
         again = drawn_image(context).astype(int)
-        assert 'screen_space_gi' not in webgpu_pass(context).report().stages
+        assert 'screen_space_gi' not in device_pass(context).report().stages
     assert np.abs(again - frames(api, 1)[0]).max() <= 2
 
 

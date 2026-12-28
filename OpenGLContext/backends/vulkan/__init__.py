@@ -3,7 +3,7 @@
 A Vulkan context owns a :class:`~OpenGLContext.backends.vulkan.device.VulkanDevice`,
 which its window system makes through ``OpenGL.vk``, and no GL-family context.
 Its frames are drawn by the raster pass of the device interface
-(:class:`~OpenGLContext.passes.webgpupass.WebGPUPass`), from SPIR-V.
+(:class:`~OpenGLContext.passes.device.devicepass.DevicePass`), from SPIR-V.
 """
 from __future__ import annotations
 
@@ -75,16 +75,16 @@ class VulkanBackend:
     def drawing_pass(self, context: Any, create: bool = True) -> Any:
         """The pass that draws ``context``, kept on the context and made at the first ask unless ``create`` is False."""
         if create:
-            from OpenGLContext.passes.renderpass import webgpu_pass
+            from OpenGLContext.passes.renderpass import device_pass
 
-            return webgpu_pass(context)
-        return getattr(context, '_webgpuPass', None)
+            return device_pass(context)
+        return getattr(context, '_devicePass', None)
 
     def gpu_skeleton(self, mode: Any, parents: Any, joints_per_figure: int) -> Any:
         """``(skeleton, palette)`` of compute passes for the context ``mode`` is or belongs to; None where it could not be built."""
-        from OpenGLContext.character.webgpuskeleton import WebGPUSkeleton
+        from OpenGLContext.character.deviceskeleton import DeviceSkeleton
 
-        return WebGPUSkeleton.for_context(mode, parents, joints_per_figure)
+        return DeviceSkeleton.for_context(mode, parents, joints_per_figure)
 
     def read_driver(self) -> DriverReport:
         """Raises :class:`~OpenGLContext.render.device.DeviceUnavailable`: Vulkan reports no GL driver strings."""

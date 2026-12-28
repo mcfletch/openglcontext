@@ -1,5 +1,5 @@
 """The frames the traced bounce light still wants after the ray scene changes (``BounceSettling``), counted without a device."""
-from OpenGLContext.passes.webgpuraygi import BOUNCE_FRAMES, BounceSettling
+from OpenGLContext.passes.device.raybounce import BOUNCE_FRAMES, BounceSettling
 
 
 def test_a_new_count_wants_every_frame():

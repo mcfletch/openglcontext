@@ -6,7 +6,7 @@ import weakref
 import numpy as np
 import pytest
 
-from OpenGLContext.passes import webgpuscene
+from OpenGLContext.passes.device import framescene
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.helpers import scenes
@@ -24,7 +24,7 @@ class TestWhatIsKeptOfAPicture:
         shape = scenes.mapped(baseTexture=scenes.weave(), normalTexture=scenes.bumps())
         with scene_context([scenes.sun(), shape], size=(32, 32), api='webgpu', ibl='off') as context:
             drawn_image(context)
-            held = list(context._webgpuPass.textures.uploads.values())
+            held = list(context._devicePass.textures.uploads.values())
             assert len(held) == 2
             assert not [each for entry in held for each in arrays_in(entry)]
 
@@ -32,7 +32,7 @@ class TestWhatIsKeptOfAPicture:
         shape = scenes.mapped(baseTexture=scenes.weave())
         with scene_context([scenes.sun(), shape], size=(32, 32), api='webgpu', ibl='off') as context:
             drawn_image(context)
-            held = context._webgpuPass
+            held = context._devicePass
             device = context.windowsystem.device
             node, entry = next(iter(held.textures.uploads.items()))
             pixels = np.arange(8 * 8 * 4, dtype=np.uint8).reshape(8, 8, 4)
@@ -45,7 +45,7 @@ class TestWhatIsKeptOfAPicture:
         shape = scenes.mapped(baseTexture=scenes.weave())
         with scene_context([scenes.sun(), shape], size=(32, 32), api='webgpu', ibl='off') as context:
             drawn_image(context)
-            held = context._webgpuPass
+            held = context._devicePass
             device = context.windowsystem.device
             node = next(iter(held.textures.uploads))
             pixels = np.arange(8 * 8 * 4, dtype=np.uint8).reshape(8, 8, 4)
@@ -55,7 +55,7 @@ class TestWhatIsKeptOfAPicture:
         shape = scenes.mapped(baseTexture=scenes.weave())
         with scene_context([scenes.sun(), shape], size=(32, 32), api='webgpu', ibl='off') as context:
             drawn_image(context)
-            held = context._webgpuPass
+            held = context._devicePass
             device = context.windowsystem.device
             node = next(iter(held.textures.uploads))
             wide = np.zeros((4, 8, 4), dtype=np.uint8)
@@ -68,10 +68,10 @@ class TestWhatIsKeptOfAPicture:
                                 geometry=basenodes.Box(size=(2.5, 2.5, 2.5)))
         with scene_context([scenes.sun(), shape], size=(32, 32), api='webgpu', ibl='off') as context:
             before = drawn_image(context).astype(int)
-            first = context._webgpuPass.textures.uploads[texture][2]
+            first = context._devicePass.textures.uploads[texture][2]
             texture.image = [2, 2, 3, 0x0000FF, 0xFF0000, 0xFFFF00, 0x00FF00]
             after = drawn_image(context).astype(int)
-            assert context._webgpuPass.textures.uploads[texture][2] is not first
+            assert context._devicePass.textures.uploads[texture][2] is not first
             assert np.abs(before - after).max() > 20
 
     def test_a_texture_whose_node_is_gone_goes_with_it(self):
@@ -89,7 +89,7 @@ class TestWhatIsKeptOfAPicture:
                 drawn_image(context)
             gc.collect()
             assert watch() is None
-            assert context._webgpuPass.report().textures == 0
+            assert context._devicePass.report().textures == 0
 
 
 def textured(texture, x=0.0):
@@ -105,13 +105,13 @@ def checks():
 def counting_reads(monkeypatch):
     """The nodes whose pixels are read from here on."""
     read = []
-    texels = webgpuscene.texture_texels
+    texels = framescene.texture_texels
 
     def counting(node):
         read.append(node)
         return texels(node)
 
-    monkeypatch.setattr(webgpuscene, 'texture_texels', counting)
+    monkeypatch.setattr(framescene, 'texture_texels', counting)
     return read
 
 
@@ -142,7 +142,7 @@ class TestWhatIsReadOfAPicture:
         texture = checks()
         with scene_context([scenes.sun(), textured(texture)], size=(32, 32), api='webgpu', ibl='off') as context:
             drawn_image(context)
-            held = context._webgpuPass
+            held = context._devicePass
             assert held.textures.uploads[texture][2].mip_levels == 2
             texture.textureProperties = basenodes.TextureProperties(
                 minificationFilter='NEAREST_PIXEL', magnificationFilter='NEAREST_PIXEL', generateMipMaps=False)

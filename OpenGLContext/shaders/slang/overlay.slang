@@ -1,6 +1,6 @@
 // The overlay (ui/draw.py): coloured quads, textured or not, in pixels with the origin at the lower left.  One program draws a
 // panel's fill, a nine-slice from a game's artwork, a glyph of the shader font's atlas and a disc.  A glyph carries its coverage in
-// alpha (mask 1); artwork modulates in full colour.  The bitmap font's text (passes/webgputext.py) is drawn with it too.
+// alpha (mask 1); artwork modulates in full colour.  The bitmap font's text (passes/device/textpages.py) is drawn with it too.
 
 struct Overlay {
     // x, y: the viewport in pixels

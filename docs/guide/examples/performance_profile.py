@@ -37,7 +37,7 @@ def ranked(report: dict[str, Any]) -> list[tuple[str, float, float, float]]:
 
 
 def by_recorder(report: dict[str, Any]) -> dict[str, float]:
-    """The milliseconds of each recording function (``webgpupass.encode_lit_gbuffer``): the passes whose names start with it, added."""
+    """The milliseconds of each recording function (``devicepass.encode_lit_gbuffer``): the passes whose names start with it, added."""
     found: dict[str, float] = {}
     for name, (milliseconds, _count) in report['passes'].items():
         recorder = name.split(' | ', 1)[0]

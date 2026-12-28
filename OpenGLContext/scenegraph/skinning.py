@@ -349,7 +349,7 @@ class RangedPalette(Protocol):
 def ranges_for(mode: Any) -> Optional[RangedPalette]:
     """The joint palette of the context ``mode`` is or belongs to, whatever its API; None where it has none.
 
-    On WebGPU the device's :class:`~OpenGLContext.passes.webgpuskin.SkinPalette`, which the pass keeps; on GL
+    On WebGPU the device's :class:`~OpenGLContext.passes.device.jointpalette.SkinPalette`, which the pass keeps; on GL
     :func:`palette_for`.
     """
     backend = device_backend(mode)

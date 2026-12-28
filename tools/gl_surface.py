@@ -101,37 +101,30 @@ def fixed_function_calls(tree: ast.AST) -> list[str]:
 #: hold nothing of one API's and are open to every module.
 API_BACKENDS = ('gl', 'gles', 'vulkan', 'webgpu')
 
-#: The WebGPU pass modules.  Each builds its pipelines with ``backends.webgpu.pipelines`` (and the larger
-#: ones begin their passes through ``backends.webgpu.targets``), which have no GL
-#: counterpart, since a GL pass draws through ``render/``.  The paths are relative to ``OpenGLContext/``.
-WEBGPU_PASSES = 'a WebGPU pass module: it builds its pipelines with backends.webgpu'
-
 #: The modules outside ``backends/`` that may import a backend package of one API, each with its reason.
 #: A module that stops importing one is taken off the list, and one that starts is refused until it is
 #: listed or reaches the backend through ``render/``.
 BACKEND_IMPORTERS: dict[str, str] = {
-    'passes/webgpu%s.py' % name: WEBGPU_PASSES for name in (
-        'generated', 'glass', 'grid', 'ibl', 'mirrors', 'oit', 'overlay', 'particles', 'pass', 'probecapture',
-        'reflections', 'rain', 'screenpass', 'splats', 'temporal', 'terrain', 'text', 'vegetation', 'volume', 'water')
-} | {
-    'passes/devicebloom.py': WEBGPU_PASSES,
-    'passes/devicemirrors.py': WEBGPU_PASSES,
-    'passes/devicemotion.py': WEBGPU_PASSES,
-    'passes/devicepipelines.py': WEBGPU_PASSES,
-    'passes/devicescreen.py': WEBGPU_PASSES,
-} | {
     'windowsystem/vulkan%s.py' % name: 'a Vulkan window system: it makes the VulkanDevice and its surface'
     for name in ('', 'pygame', 'tk', 'window', 'wx')
 } | {
+    'windowsystem/webgpu.py': 'the offscreen WebGPU window system: it makes the WebGPUDevice',
+    'windowsystem/webgpuwindow.py': 'a WebGPU window system: it makes the WebGPUDevice and its surface',
     'testing/glcontext.py': 'the test harness asks whether this machine has a Vulkan device and a CPU rasteriser',
 }
 
 
 def _is_render_pass(module: str) -> bool:
-    """Whether ``module`` is a module of ``OpenGLContext/passes/`` that draws: a ``*pass`` or ``webgpu*`` module."""
+    """Whether ``module`` is a module of ``OpenGLContext/passes/`` that draws: a ``*pass`` module or one of ``passes/device``."""
     parts = module.split('.')
     return (parts[:2] == ['OpenGLContext', 'passes'] and len(parts) > 2
-            and (parts[2].endswith('pass') or parts[2].startswith('webgpu')))
+            and (parts[2].endswith('pass') or parts[2] == 'device'))
+
+
+def _render_pass(module: str) -> str:
+    """The render pass module ``module`` names, without the name imported from it."""
+    parts = module.split('.')
+    return '.'.join(parts[:4 if parts[2] == 'device' else 3])
 
 
 def render_pass_imports(tree: ast.AST) -> list[str]:
@@ -144,7 +137,7 @@ def render_pass_imports(tree: ast.AST) -> list[str]:
             pending.extend(node.orelse)
             continue
         if isinstance(node, (ast.Import, ast.ImportFrom)):
-            found.update('.'.join(module.split('.')[:3]) for module in imported_modules(node) if _is_render_pass(module))
+            found.update(_render_pass(module) for module in imported_modules(node) if _is_render_pass(module))
         pending.extend(ast.iter_child_nodes(node))
     return sorted(found)
 
@@ -206,7 +199,7 @@ def boundary_violations(root: Path = ROOT) -> list[str]:
     """What the tree imports that the layering forbids, one sentence each.
 
     ``render/`` and ``backends/common/`` import no graphics API, ``render/`` imports no
-    backend, a backend imports no other backend but ``common``, ``backends/gles`` imports
+    backend, a backend imports no other backend but ``common`` and ``windowing``, ``backends/gles`` imports
     no desktop binding, nothing outside ``backends/gl/compat`` calls a fixed-function entry point,
     a module outside ``backends/`` imports a backend package of one API only where
     :data:`BACKEND_IMPORTERS` lists it, and no module of ``scenegraph/`` or ``character/`` imports a
@@ -243,7 +236,7 @@ def boundary_violations(root: Path = ROOT) -> list[str]:
                                 for m in modules if m.split('.')[0] in API_MODULES)
             for module in modules:
                 other = _backend_of(module)
-                if other is not None and other not in (own, 'common'):
+                if other is not None and other not in (own, 'common', 'windowing'):
                     problems.append('%s imports %s: a backend never imports another backend' % (where, module))
             if own == 'gles':
                 for module in modules:

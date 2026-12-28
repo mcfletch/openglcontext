@@ -1,5 +1,5 @@
 // One triangle that covers the target, for the passes that read a frame's textures and write a texture of their own
-// (passes/webgpuscreenpass.py). `uv` has its origin at the top left, as a texture's rows do; `clip` is the fragment's pixel,
+// (passes/device/fullscreenpass.py). `uv` has its origin at the top left, as a texture's rows do; `clip` is the fragment's pixel,
 // counted from the top left too.
 #ifndef OGLC_FULLSCREEN
 #define OGLC_FULLSCREEN

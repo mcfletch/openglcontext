@@ -5,7 +5,7 @@ import weakref
 
 import pytest
 
-from OpenGLContext.passes import webgpucrowd, webgpushadow
+from OpenGLContext.passes.device import crowdrows, shadowlayers
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.unit import webgpu_layer_scenes as layer_scenes
@@ -27,7 +27,7 @@ def table_of(rows, node):
 
 class TestTheTablesOfCrowds:
     def test_a_table_not_used_for_a_while_is_let_go_with_what_it_holds(self):
-        rows = webgpucrowd.CrowdRows()
+        rows = crowdrows.CrowdRows()
         old = Node()
         table_of(rows, old)
         watch = weakref.ref(old)
@@ -35,37 +35,37 @@ class TestTheTablesOfCrowds:
         kept = Node()
         paths = Node()
         table_of(rows, kept)
-        for _ in range(webgpucrowd.CrowdRows.STALE_FRAMES + 1):
+        for _ in range(crowdrows.CrowdRows.STALE_FRAMES + 1):
             rows.advance()
             rows.select([(kept, paths)], STAMP)
         gc.collect()
         assert watch() is None
 
     def test_a_table_used_inside_the_window_is_kept(self):
-        rows = webgpucrowd.CrowdRows()
+        rows = crowdrows.CrowdRows()
         first, second = Node(), Node()
         first_path, second_path = Node(), Node()
         rows.record([(first, first_path)], [], 0, STAMP)
         rows.record([(second, second_path)], [], 0, STAMP)
-        for _ in range(webgpucrowd.CrowdRows.STALE_FRAMES - 1):
+        for _ in range(crowdrows.CrowdRows.STALE_FRAMES - 1):
             rows.advance()
         assert rows.select([(first, first_path)], STAMP)
         assert rows.select([(second, second_path)], STAMP)
 
     def test_a_table_that_is_the_only_one_and_is_not_used_either_is_let_go(self):
-        rows = webgpucrowd.CrowdRows()
+        rows = crowdrows.CrowdRows()
         node = Node()
         table_of(rows, node)
         watch = weakref.ref(node)
         del node
-        for _ in range(webgpucrowd.CrowdRows.STALE_FRAMES + 1):
+        for _ in range(crowdrows.CrowdRows.STALE_FRAMES + 1):
             rows.advance()
         gc.collect()
         assert watch() is None
         assert rows.groups == [] and rows.members == frozenset() and rows.used == 0
 
     def test_forgetting_holds_no_table(self):
-        rows = webgpucrowd.CrowdRows()
+        rows = crowdrows.CrowdRows()
         node = Node()
         table_of(rows, node)
         watch = weakref.ref(node)
@@ -77,8 +77,8 @@ class TestTheTablesOfCrowds:
 
 class TestTheMemoryOfShadowMaps:
     def memory_of(self, node):
-        memory = webgpushadow.ShadowMemory()
-        memory.casters = webgpushadow.CasterSet(webgpushadow.MapInputs([node], []))
+        memory = shadowlayers.ShadowMemory()
+        memory.casters = shadowlayers.CasterSet(shadowlayers.MapInputs([node], []))
         return memory
 
     def test_it_is_let_go_after_a_run_of_frames_with_no_shadow_maps(self):
@@ -86,7 +86,7 @@ class TestTheMemoryOfShadowMaps:
         memory = self.memory_of(node)
         watch = weakref.ref(node)
         del node
-        for _ in range(webgpushadow.ShadowMemory.IDLE_FRAMES):
+        for _ in range(shadowlayers.ShadowMemory.IDLE_FRAMES):
             memory.unshadowed()
         gc.collect()
         assert watch() is not None
@@ -100,7 +100,7 @@ class TestTheMemoryOfShadowMaps:
         watch = weakref.ref(node)
         del node
         for _ in range(3):
-            for _ in range(webgpushadow.ShadowMemory.IDLE_FRAMES):
+            for _ in range(shadowlayers.ShadowMemory.IDLE_FRAMES):
                 memory.unshadowed()
             memory.shadowed()
         gc.collect()
@@ -119,14 +119,14 @@ class TestAScenePutInPlaceOfAnother:
         with scene_context(nodes, size=(48, 48), api='webgpu', ibl='off') as context:
             drawn_image(context)
             drawn_image(context)
-            assert context._webgpuPass.report().crowd_groups, 'the field is drawn as a crowd'
+            assert context._devicePass.report().crowd_groups, 'the field is drawn as a crowd'
             watches = [weakref.ref(shape) for shape in shapes]
             replacement, _kept = field_of_spheres(12, 0.3)
             context.getSceneGraph().children = replacement
             # scene_context keeps the list it was given.
             nodes.clear()
             del nodes, shapes
-            for _ in range(webgpucrowd.CrowdRows.STALE_FRAMES + 3):
+            for _ in range(crowdrows.CrowdRows.STALE_FRAMES + 3):
                 drawn_image(context)
             gc.collect()
             assert [watch() for watch in watches] == [None] * len(watches)
@@ -135,7 +135,7 @@ class TestAScenePutInPlaceOfAnother:
         nodes, _shapes = field_of_spheres()
         with scene_context(nodes, size=(32, 32), api='webgpu', ibl='off') as context:
             drawn_image(context)
-            rows = context._webgpuPass.crowds.rows
+            rows = context._devicePass.crowds.rows
             before = rows.frame
             drawn_image(context)
             drawn_image(context)
@@ -147,14 +147,14 @@ class TestAGroundShading:
         nodes = layer_scenes.a_tile_of_a_streamed_ground()
         with scene_context(nodes, size=(48, 48), api='webgpu', ibl='off') as context:
             drawn_image(context)
-            shared = context._webgpuPass.layer_nodes._shared
+            shared = context._devicePass.layer_nodes._shared
             assert len(shared._held) == 1
             watch = weakref.ref(next(iter(shared._held)))
             context.getSceneGraph().children = [basenodes.Viewpoint(position=(0, 0, 5))]
             # scene_context keeps the list it was given.
             nodes.clear()
             del nodes
-            for _ in range(webgpushadow.ShadowMemory.IDLE_FRAMES + 3):
+            for _ in range(shadowlayers.ShadowMemory.IDLE_FRAMES + 3):
                 drawn_image(context)
             gc.collect()
             assert watch() is None

@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from OpenGLContext.passes.devicestored import DeviceStored  # noqa: E402 after the skip
+from OpenGLContext.passes.device.storedstage import DeviceStored  # noqa: E402 after the skip
 from OpenGLContext.passes import reflection
 
 from OpenGLContext.passes.pbrpass import PBRPass, instance_collapse_is_enabled
@@ -323,7 +323,7 @@ def test_the_translucency_answer_follows_the_surfaces_of_the_frame():
     """Whether the shadow mask traces the light's side follows each material drawn, a level of detail swapped for another among them."""
     from types import MethodType, SimpleNamespace  # noqa: PLC0415 kept with its use
 
-    from OpenGLContext.passes.devicerayscene import RayScene  # noqa: PLC0415 kept with its use
+    from OpenGLContext.passes.device.rayscene import RayScene  # noqa: PLC0415 kept with its use
 
     store = SimpleNamespace(generation=1)
     passing = SimpleNamespace(_store=store)

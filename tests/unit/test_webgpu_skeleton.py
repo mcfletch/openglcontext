@@ -13,7 +13,7 @@ from OpenGLContext.character.crowd import Crowd
 from OpenGLContext.character.model import CharacterModel
 from OpenGLContext.loaders.gltf import load_gltf, parse_gltf
 from OpenGLContext.loaders.gltf.animation import quat_xyzw_to_vrml_rows
-from OpenGLContext.passes.renderpass import webgpu_pass
+from OpenGLContext.passes.renderpass import device_pass
 from OpenGLContext.scenegraph.basenodes import DirectionalLight, Transform
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.helpers._crowd_asset import crowd_character_glb
@@ -50,7 +50,7 @@ def scene_of(models):
 
 def palettes_of(context, crowd, models):
     """``(worst difference, matrices checked)`` between the palette on the device and the numpy joint matrices."""
-    palette = webgpu_pass(context).skin_palette()
+    palette = device_pass(context).skin_palette()
     device = context.windowsystem.device
     stored = np.frombuffer(read(device, palette.buffer, palette.used * MATRIX_BYTES), dtype='<f4').reshape(-1, 4, 4)
     worst, checked = 0.0, 0
@@ -125,7 +125,7 @@ class TestComposingSkeletonsOnTheDevice:
             for _ in range(2):
                 crowd.update(1 / 60.0, mode=context)
                 drawn_image(context)
-            palette = webgpu_pass(context).skin_palette()
+            palette = device_pass(context).skin_palette()
             bases = np.array([palette.reserved_base(mesh) for model in models for plan in model.mixer._skin_plans for mesh in plan[0].meshes])  # noqa: SLF001 the mixer offers no public list of its skin plans
             before = palette.serial
             crowd.update(1 / 60.0, members=crowd.members[1:], mode=context)
@@ -307,7 +307,7 @@ class TestThePictureThePalettePoses:
 
 @pytest.fixture
 def device():
-    from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
+    from OpenGLContext.backends.webgpu.device import WebGPUDevice
 
     made = WebGPUDevice.create()
     yield made
@@ -320,9 +320,9 @@ class Owner:
 
 class TestThePaletteTheSkeletonWrites:
     def test_a_range_a_compute_pass_fills_keeps_its_matrices_where_the_palette_outgrows_its_buffer(self, device):
-        from OpenGLContext.passes import webgpuskin
+        from OpenGLContext.passes.device import jointpalette
 
-        palette = webgpuskin.SkinPalette(device, capacity=4)
+        palette = jointpalette.SkinPalette(device, capacity=4)
         filled, placed, newcomer = Owner(), Owner(), Owner()
         base = palette.reserve(filled, 2)
         palette.buffer.write(np.full((2, 16), 7.0, dtype=np.float32).tobytes(), base * MATRIX_BYTES)
@@ -336,9 +336,9 @@ class TestThePaletteTheSkeletonWrites:
         assert (stored[2:4] == 3.0).all() and (stored[4:7] == 5.0).all()
 
     def test_a_pose_placed_in_a_range_a_pass_filled_is_written_again(self, device):
-        from OpenGLContext.passes import webgpuskin
+        from OpenGLContext.passes.device import jointpalette
 
-        palette = webgpuskin.SkinPalette(device, capacity=8)
+        palette = jointpalette.SkinPalette(device, capacity=8)
         owner = Owner()
         palette.place(owner, np.full((2, 4, 4), 1.0), 4)
         assert palette.reserve(owner, 2) == 0 and palette.reserved_base(owner) == 0
@@ -348,9 +348,9 @@ class TestThePaletteTheSkeletonWrites:
         assert (np.frombuffer(read(device, palette.buffer, 2 * MATRIX_BYTES), dtype='<f4') == 1.0).all()
 
     def test_a_mesh_that_holds_no_range_has_none(self, device):
-        from OpenGLContext.passes import webgpuskin
+        from OpenGLContext.passes.device import jointpalette
 
-        assert webgpuskin.SkinPalette(device, capacity=4).reserved_base(Owner()) is None
+        assert jointpalette.SkinPalette(device, capacity=4).reserved_base(Owner()) is None
 
 
 class TestTheArithmeticOfAPose:
@@ -388,7 +388,7 @@ class TestTheArithmeticOfAPose:
 
     @pytest.mark.parametrize('mesh_slot', [3, -1])
     def test_a_palette_is_the_inverse_bind_the_joint_and_the_inverse_of_the_mesh_node(self, device, mesh_slot):
-        from OpenGLContext.character import webgpuskeleton
+        from OpenGLContext.character import deviceskeleton
         from OpenGLContext.render.device import BufferUsage
 
         parents = np.array([-1, 0, 1, 1], dtype=np.int32)
@@ -396,7 +396,7 @@ class TestTheArithmeticOfAPose:
         rng = np.random.default_rng(9)
         inverse_bind = np.tile(np.eye(4), (3, 1, 1))
         inverse_bind[:, 3, :3] = rng.normal(size=(3, 3))
-        skeleton = webgpuskeleton.WebGPUSkeleton(device, parents, 4)
+        skeleton = deviceskeleton.DeviceSkeleton(device, parents, 4)
         skeleton.describe_skins([(slots, inverse_bind.astype(np.float32))])
         palette = device.create_buffer(BufferUsage.STORAGE | BufferUsage.COPY_SRC, size=self.FIGURES * 3 * MATRIX_BYTES)
         pose = self.pose()
@@ -406,10 +406,10 @@ class TestTheArithmeticOfAPose:
         assert np.abs(found - self.expected(pose, parents, slots, inverse_bind, mesh_slot)).max() < 1e-4
 
     def test_a_joint_scaled_to_nothing_has_the_identity_for_the_inverse_of_a_mesh_node(self, device):
-        from OpenGLContext.character import webgpuskeleton
+        from OpenGLContext.character import deviceskeleton
         from OpenGLContext.render.device import BufferUsage
 
-        skeleton = webgpuskeleton.WebGPUSkeleton(device, np.array([-1, 0], dtype=np.int32), 2)
+        skeleton = deviceskeleton.DeviceSkeleton(device, np.array([-1, 0], dtype=np.int32), 2)
         skeleton.describe_skins([(np.array([0], dtype=np.int32), np.eye(4, dtype=np.float32).reshape(1, 4, 4))])
         palette = device.create_buffer(BufferUsage.STORAGE | BufferUsage.COPY_SRC, size=MATRIX_BYTES)
         translation = np.zeros((1, 2, 3), dtype=np.float32)
@@ -452,7 +452,7 @@ class TestTheCrowdLeavesTheDevice:
                 crowd.update(1 / 60.0, mode=context)
                 drawn_image(context)
             first = crowd._skeleton  # noqa: SLF001 Crowd offers no public view of its compute skeleton
-            webgpu_pass(context).skin.palette = None  # noqa: SLF001 what the pass does when its context is given a new device
+            device_pass(context).skin.palette = None  # noqa: SLF001 what the pass does when its context is given a new device
             crowd.update(1 / 60.0, mode=context)
             drawn_image(context)
             assert crowd._skeleton is not None and crowd._skeleton is not first  # noqa: SLF001 Crowd offers no public view of its compute skeleton
@@ -462,26 +462,26 @@ class TestTheCrowdLeavesTheDevice:
 
 class TestWhatTheDeviceAllows:
     def test_a_device_that_binds_fewer_than_ten_storage_buffers_to_a_stage_keeps_the_blend_on_the_processor(self, device):
-        from OpenGLContext.character import webgpuskeleton
+        from OpenGLContext.character import deviceskeleton
 
         device.storage_stage_limit = 8
-        skeleton = webgpuskeleton.WebGPUSkeleton(device, np.array([-1, 0, 1], dtype=np.int32), 3)
+        skeleton = deviceskeleton.DeviceSkeleton(device, np.array([-1, 0, 1], dtype=np.int32), 3)
         assert skeleton.ok
         assert not skeleton.describe_clips([], None)
         assert not skeleton.blend([], [], [])
 
     def test_a_pose_of_more_joints_than_a_dispatch_reaches_is_left_to_the_processor(self, device):
-        from OpenGLContext.character import webgpuskeleton
+        from OpenGLContext.character import deviceskeleton
         from OpenGLContext.render.device import BufferUsage
 
-        skeleton = webgpuskeleton.WebGPUSkeleton(device, np.array([-1, 0], dtype=np.int32), 2)
+        skeleton = deviceskeleton.DeviceSkeleton(device, np.array([-1, 0], dtype=np.int32), 2)
         skeleton.describe_skins([(np.array([0, 1], dtype=np.int32), np.tile(np.eye(4, dtype=np.float32), (2, 1, 1)))])
-        count = webgpuskeleton.MAX_GROUPS * webgpuskeleton.GROUP
+        count = deviceskeleton.MAX_GROUPS * deviceskeleton.GROUP
         assert not skeleton.run(None, [(0, 0, -1, 0)], device.create_buffer(BufferUsage.STORAGE, size=128),
                                 count=count)
 
     def test_a_context_with_no_compute_is_not_given_a_skeleton(self, device, caplog):
-        from OpenGLContext.character import webgpuskeleton
+        from OpenGLContext.character import deviceskeleton
         from OpenGLContext.render.device import DeviceUnavailable
 
         class Bare:
@@ -492,17 +492,17 @@ class TestWhatTheDeviceAllows:
             def create_compute_pipeline(self, description):
                 raise DeviceUnavailable('this device has no compute pipelines')
 
-        assert not webgpuskeleton.WebGPUSkeleton(Bare(), np.array([-1], dtype=np.int32), 1).ok
+        assert not deviceskeleton.DeviceSkeleton(Bare(), np.array([-1], dtype=np.int32), 1).ok
         assert 'no compute pipelines' in caplog.text
 
 
 class TestTheInterface:
     def test_the_two_backends_hold_the_same_methods(self):
-        from OpenGLContext.character import webgpuskeleton
+        from OpenGLContext.character import deviceskeleton
 
         for name in ('describe_skins', 'describe_clips', 'blend', 'run', 'mask_words', 'release'):
             assert callable(getattr(gpuskeleton.GPUSkeleton, name))
-            assert callable(getattr(webgpuskeleton.WebGPUSkeleton, name))
+            assert callable(getattr(deviceskeleton.DeviceSkeleton, name))
 
 
 class TestCrowdsOfOneLayoutPosedTogether:
@@ -529,14 +529,14 @@ class TestCrowdsOfOneLayoutPosedTogether:
 
     @pytest.mark.parametrize('api', ['webgpu', 'vulkan'])
     def test_two_crowds_are_one_set_of_dispatches_and_each_figure_is_posed_from_its_own_rest(self, tmp_path, api):
-        from OpenGLContext.character import webgpuskeleton
+        from OpenGLContext.character import deviceskeleton
         from OpenGLContext.testing.glcontext import vulkan_unavailable
 
         if api == 'vulkan' and vulkan_unavailable(prefer='software'):
             pytest.skip(vulkan_unavailable(prefer='software'))
         crowds, models = self.crowds(tmp_path)
         dispatched = []
-        real = webgpuskeleton.WebGPUSkeleton._dispatch
+        real = deviceskeleton.DeviceSkeleton._dispatch
 
         def counting(self, *passes, **named):
             dispatched.append((self, [each[0] for each in passes]))
@@ -545,18 +545,18 @@ class TestCrowdsOfOneLayoutPosedTogether:
         software = {'software': True} if api == 'vulkan' else {}
         with scene_context(scene_of(models), size=SIZE, api=api, ibl='off', **software) as context:
             for _ in range(8):
-                with webgpuskeleton.dispatch_batch(context):
+                with deviceskeleton.dispatch_batch(context):
                     for crowd in crowds:
                         crowd.update(0.0, mode=context, bounds=False)
                 drawn_image(context)
             assert all(crowd._skeleton is not None for crowd in crowds)  # noqa: SLF001 Crowd offers no public view of its compute skeleton
-            webgpuskeleton.WebGPUSkeleton._dispatch = counting
+            deviceskeleton.DeviceSkeleton._dispatch = counting
             try:
-                with webgpuskeleton.dispatch_batch(context):
+                with deviceskeleton.dispatch_batch(context):
                     for crowd in crowds:
                         crowd.update(0.0, mode=context, bounds=False)
             finally:
-                webgpuskeleton.WebGPUSkeleton._dispatch = real
+                deviceskeleton.DeviceSkeleton._dispatch = real
             assert len(dispatched) == 1 and dispatched[0][1] == ['blend', 'world', 'palette'], dispatched
             assert all(dispatched[0][0] is not crowd._skeleton for crowd in crowds)  # noqa: SLF001 Crowd offers no public view of its compute skeleton
             for model in models:
@@ -573,30 +573,30 @@ class TestCrowdsOfOneLayoutPosedTogether:
         import gc
         import weakref
 
-        from OpenGLContext.character import webgpuskeleton
+        from OpenGLContext.character import deviceskeleton
 
         crowds, models = self.crowds(tmp_path)
         with scene_context(scene_of(models), size=SIZE, api='webgpu', ibl='off') as context:
-            with webgpuskeleton.dispatch_batch(context):
+            with deviceskeleton.dispatch_batch(context):
                 for crowd in crowds:
                     crowd.update(0.0, mode=context, bounds=False)
-            assert webgpuskeleton.joined_skeletons(context.windowsystem.device)
+            assert deviceskeleton.joined_skeletons(context.windowsystem.device)
             gone = weakref.ref(context.windowsystem.device)
         del crowds, crowd, models, context
         gc.collect()
         assert gone() is None
 
     def test_the_joined_tables_are_kept_while_the_skeletons_and_their_descriptions_are(self, tmp_path):
-        from OpenGLContext.character import webgpuskeleton
+        from OpenGLContext.character import deviceskeleton
 
         crowds, models = self.crowds(tmp_path)
         with scene_context(scene_of(models), size=SIZE, api='webgpu', ibl='off') as context:
             for _ in range(3):
-                with webgpuskeleton.dispatch_batch(context):
+                with deviceskeleton.dispatch_batch(context):
                     for crowd in crowds:
                         crowd.update(0.0, mode=context, bounds=False)
             skeletons = [crowd._skeleton for crowd in crowds]  # noqa: SLF001 Crowd offers no public view of its compute skeleton
-            merged = next(iter(webgpuskeleton.joined_skeletons(context.windowsystem.device).values()))
+            merged = next(iter(deviceskeleton.joined_skeletons(context.windowsystem.device).values()))
             uploads = []
             real = merged.skeleton._upload
             merged.skeleton._upload = lambda name, data: uploads.append(name) or real(name, data)

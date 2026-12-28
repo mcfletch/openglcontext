@@ -1,4 +1,4 @@
-// Reading the G-buffer a frame left (passes/webgpugbuffer.py): view-space positions from the frame's depth and the
+// Reading the G-buffer a frame left (passes/device/gbuffertargets.py): view-space positions from the frame's depth and the
 // shading normal, as _gbuffer_inc.glsl does. A module declares `DepthTexture2D scene_depth` and
 // `Texture2D<float4> g_normal` and then includes this; a module that reads the depth alone defines
 // OGLC_NO_G_NORMAL first.

@@ -1,4 +1,4 @@
-// The uniform block of the screen-space bounce light passes (passes/webgpugi.block). A module includes this after _gbuffer_view.slang.
+// The uniform block of the screen-space bounce light passes (passes/device/screenbounce.block). A module includes this after _gbuffer_view.slang.
 #ifndef OGLC_SSGI
 #define OGLC_SSGI
 

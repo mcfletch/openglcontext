@@ -1,4 +1,4 @@
-// The reflection rays of a frame filtered and accumulated: ssr_resolve.frag in Slang (passes/webgpureflections.py), at the rays' size. Each
+// The reflection rays of a frame filtered and accumulated: ssr_resolve.frag in Slang (passes/device/screenreflections.py), at the rays' size. Each
 // ray takes the neighbouring rays weighted by their distance, depth, normal and roughness (radius growing with roughness), radiance and
 // coverage together so a ray that missed pulls the coverage down and not the colour of its neighbours; the weights are read from rt_gi_guide.slang's
 // textures, a texel for each ray. The result is blended with the frame before, reprojected, within the range of the rays around the pixel.

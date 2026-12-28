@@ -1,4 +1,4 @@
-// What the traced bounce light's passes (passes/webgpuraygi.py) are asked for beside the camera's and the frame's blocks, and where a
+// What the traced bounce light's passes (passes/device/raybounce.py) are asked for beside the camera's and the frame's blocks, and where a
 // texel of the irradiance cache's atlas is in the world.  The atlas has six texels for each probe of a grid about the camera, a cell of the
 // grid being a place in the world whose texels are those its coordinates wrap to.
 #ifndef OGLC_GI_VIEW
@@ -21,7 +21,7 @@ struct GiView {
     float4 marking;
 };
 
-// The binding of group 2 the block is at: after the hit bindings of passes/webgpurayreflections.py, or where a module that has more of its own
+// The binding of group 2 the block is at: after the hit bindings of passes/device/rayreflections.py, or where a module that has more of its own
 // puts it.
 #ifndef GI_VIEW_BINDING
 #define GI_VIEW_BINDING 13

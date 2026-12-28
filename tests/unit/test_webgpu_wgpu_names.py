@@ -7,7 +7,7 @@ that needs it is left off, so a renamed attribute never shows up as a render thr
 import pytest
 
 from OpenGLContext.render.device import DeviceUnavailable
-from OpenGLContext.renderapi.webgpu import device as webgpudevice
+from OpenGLContext.backends.webgpu import device as webgpudevice
 from OpenGLContext.testing.glcontext import webgpu_unavailable
 
 
@@ -54,7 +54,7 @@ class TestThisWgpu:
         assert device.lost is None
 
     def test_a_buffer_map_promise_has_the_event_the_readbacks_poll(self, device):
-        from OpenGLContext.renderapi.webgpu.device import _wgpu
+        from OpenGLContext.backends.webgpu.device import _wgpu
 
         buffer = device.wgpu.create_buffer(size=16, usage=_wgpu().BufferUsage.MAP_READ | _wgpu().BufferUsage.COPY_DST)
         promise = buffer.map_async('READ')

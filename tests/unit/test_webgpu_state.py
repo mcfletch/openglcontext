@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from vrml.x3d import nodes as x3dnodes
 
-from OpenGLContext.passes import webgpumaterial, webgpuscene, webgpustate
+from OpenGLContext.passes.device import materialextensions, framescene, statetable
 from OpenGLContext.render import slang
 from OpenGLContext.scenegraph import basenodes, meshgeometry
 from OpenGLContext.scenegraph.billboard import UNTURNED, Billboard
@@ -20,64 +20,64 @@ class TestPackedState:
         return np.frombuffer(block, dtype=np.float32).reshape(-1, 4)
 
     def test_a_draw_with_none_has_a_block_of_zeros_of_the_size_the_shader_reads(self):
-        assert webgpustate.pack_state() == bytes(webgpustate.STATE_BYTES)
-        assert webgpustate.STATE_BYTES == 18 * 16
+        assert statetable.pack_state() == bytes(statetable.STATE_BYTES)
+        assert statetable.STATE_BYTES == 18 * 16
 
     def test_a_local_fog_is_its_colour_density_and_its_mode_plus_one(self):
-        rows = self.vectors(webgpustate.pack_state(fog=(FOG_LINEAR, 0.25, (1.0, 0.5, 0.0))))
+        rows = self.vectors(statetable.pack_state(fog=(FOG_LINEAR, 0.25, (1.0, 0.5, 0.0))))
         assert rows[0].tolist() == [1.0, 0.5, 0.0, 0.25]
         assert rows[1, 0] == FOG_LINEAR + 1, 'a mode of 0, no fog, is still a fog of the group'
 
     def test_the_planes_and_how_many_there_are(self):
         planes = np.array([(1, 0, 0, 0), (0, 1, 0, -2)], dtype=np.float32)
-        rows = self.vectors(webgpustate.pack_state(planes=planes))
+        rows = self.vectors(statetable.pack_state(planes=planes))
         assert rows[1, 2] == 2.0
         assert rows[5:7].tolist() == planes.tolist()
         assert not rows[7:].any()
 
     def test_planes_past_the_eighth_are_left_out(self):
-        rows = self.vectors(webgpustate.pack_state(planes=np.ones((11, 4))))
-        assert rows[1, 2] == webgpustate.MAX_PLANES == 8
+        rows = self.vectors(statetable.pack_state(planes=np.ones((11, 4))))
+        assert rows[1, 2] == statetable.MAX_PLANES == 8
 
     def test_the_grid_light_has_a_flag_and_three_vectors(self):
-        rows = self.vectors(webgpustate.pack_state(grid=((0.1, 0.2, 0.3), (0.4, 0.5, 0.6), (0.0, 1.0, 0.0))))
+        rows = self.vectors(statetable.pack_state(grid=((0.1, 0.2, 0.3), (0.4, 0.5, 0.6), (0.0, 1.0, 0.0))))
         assert rows[1, 3] == 1.0
         assert rows[2, :3].tolist() == pytest.approx([0.1, 0.2, 0.3])
         assert rows[3, :3].tolist() == pytest.approx([0.4, 0.5, 0.6])
         assert rows[4, :3].tolist() == [0.0, 1.0, 0.0]
 
     def test_fog_depths_are_a_flag(self):
-        assert self.vectors(webgpustate.pack_state(fog_depths=True))[1, 1] == 1.0
+        assert self.vectors(statetable.pack_state(fog_depths=True))[1, 1] == 1.0
 
     def test_the_index_is_the_scope_rows_second_float_and_nothing_else_changes(self):
         tail = np.arange(20, dtype=np.float32).tobytes()
-        found = np.frombuffer(webgpustate.state_scope(tail, 7), dtype=np.float32)
+        found = np.frombuffer(statetable.state_scope(tail, 7), dtype=np.float32)
         expected = np.arange(20, dtype=np.float32)
         expected[17] = 7.0
         assert found.tolist() == expected.tolist()
-        assert webgpustate.state_scope(tail, 0) == tail
+        assert statetable.state_scope(tail, 0) == tail
 
     def test_the_scope_row_is_what_the_object_block_ends_with(self):
-        tail = webgpuscene.object_tail({'base_color': (1, 1, 1), 'emissive': (0, 0, 0), 'metallic': 0.0, 'roughness': 1.0}, 1.0, 0, False)
-        scoped = webgpustate.state_scope(webgpuscene.scoped_tail(tail, 3, True), 5)
+        tail = framescene.object_tail({'base_color': (1, 1, 1), 'emissive': (0, 0, 0), 'metallic': 0.0, 'roughness': 1.0}, 1.0, 0, False)
+        scoped = statetable.state_scope(framescene.scoped_tail(tail, 3, True), 5)
         assert np.frombuffer(scoped[-16:], dtype=np.float32).tolist() == [3.0, 5.0, 1.0, 0.0]
 
 
 class TestTheTable:
     def test_the_empty_state_is_index_zero_and_equal_states_are_one_entry(self):
-        table = webgpustate.StateTable()
-        planes = webgpustate.pack_state(planes=[(1, 0, 0, 0)])
-        assert table.add(webgpustate.NO_STATE) == 0
+        table = statetable.StateTable()
+        planes = statetable.pack_state(planes=[(1, 0, 0, 0)])
+        assert table.add(statetable.NO_STATE) == 0
         assert table.add(planes) == 1
         assert table.add(planes) == 1
-        assert table.add(webgpustate.pack_state(fog_depths=True)) == 2
-        assert len(table) == 3 and len(table.data()) == 3 * webgpustate.STATE_BYTES
+        assert table.add(statetable.pack_state(fog_depths=True)) == 2
+        assert len(table) == 3 and len(table.data()) == 3 * statetable.STATE_BYTES
 
     def test_a_frame_begins_with_the_empty_state_alone(self):
-        table = webgpustate.StateTable()
-        table.add(webgpustate.pack_state(fog_depths=True))
+        table = statetable.StateTable()
+        table.add(statetable.pack_state(fog_depths=True))
         table.reset()
-        assert len(table) == 1 and table.data() == webgpustate.NO_STATE
+        assert len(table) == 1 and table.data() == statetable.NO_STATE
 
 
 class TestWhatTheGeometryOffers:
@@ -85,12 +85,12 @@ class TestWhatTheGeometryOffers:
         quad = meshgeometry.IndexedTriangleSet(
             index=[0, 1, 2, 0, 2, 3], coord=x3dnodes.Coordinate(point=[(-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0)]),
             fogCoord=x3dnodes.FogCoordinate(depth=[0.0, 0.1, 0.2, 0.3]))
-        assert webgpustate.fog_depths_of(quad).tolist() == pytest.approx([0.0, 0.1, 0.2, 0.3])
+        assert statetable.fog_depths_of(quad).tolist() == pytest.approx([0.0, 0.1, 0.2, 0.3])
 
     def test_a_geometry_with_none_has_none(self):
-        assert webgpustate.fog_depths_of(basenodes.Box()) is None
+        assert statetable.fog_depths_of(basenodes.Box()) is None
         quad = meshgeometry.IndexedTriangleSet(index=[0, 1, 2], coord=x3dnodes.Coordinate(point=[(0, 0, 0), (1, 0, 0), (1, 1, 0)]))
-        assert webgpustate.fog_depths_of(quad) is None
+        assert statetable.fog_depths_of(quad) is None
 
     def test_the_second_vertex_buffer_ends_with_the_depth(self):
         from OpenGLContext.scenegraph.meshdata import geometry_arrays
@@ -98,16 +98,16 @@ class TestWhatTheGeometryOffers:
         box = basenodes.Box()
         arrays = geometry_arrays(box)
         count = len(arrays.attributes['POSITION'])
-        rows = np.frombuffer(webgpuscene.vertex_extras(arrays, np.linspace(0, 1, count)), dtype=np.float32).reshape(count, 11)
+        rows = np.frombuffer(framescene.vertex_extras(arrays, np.linspace(0, 1, count)), dtype=np.float32).reshape(count, 11)
         assert rows[:, 10].tolist() == pytest.approx(np.linspace(0, 1, count).tolist())
-        assert webgpuscene.EXTRAS_LAYOUT.stride == 44
-        assert not np.frombuffer(webgpuscene.vertex_extras(arrays), dtype=np.float32).reshape(count, 11)[:, 10].any()
+        assert framescene.EXTRAS_LAYOUT.stride == 44
+        assert not np.frombuffer(framescene.vertex_extras(arrays), dtype=np.float32).reshape(count, 11)[:, 10].any()
 
     def test_a_shape_with_a_lightmap_has_baked_light_of_its_own(self):
         shape = scenes.physical_ball((0, 0, 0)).children[0]
-        assert not webgpustate.carries_lightmap(shape)
+        assert not statetable.carries_lightmap(shape)
         shape.appearance.material.lightmapTexture = basenodes.ImageTexture()
-        assert webgpustate.carries_lightmap(shape)
+        assert statetable.carries_lightmap(shape)
 
     def test_the_grid_is_sampled_at_the_middle_of_the_bounds_in_the_world(self):
         asked = []
@@ -122,8 +122,8 @@ class TestWhatTheGeometryOffers:
 
         moved = np.identity(4)
         moved[3, :3] = (10.0, 0.0, 0.0)
-        webgpustate.grid_light(Grid(), moved, Bounds())
-        webgpustate.grid_light(Grid(), moved, None)
+        statetable.grid_light(Grid(), moved, Bounds())
+        statetable.grid_light(Grid(), moved, None)
         assert asked == [(11.0, 2.0, 3.0), (10.0, 0.0, 0.0)]
 
 
@@ -132,7 +132,7 @@ class TestTheWalk:
         from OpenGLContext.scenegraph.lightgrid import LightGrid
 
         fog, plane, grid, turned = LocalFog(), x3dnodes.ClipPlane(), LightGrid(), Billboard()
-        found = webgpuscene.walk([basenodes.Group(children=[fog, plane]), grid, turned])
+        found = framescene.walk([basenodes.Group(children=[fog, plane]), grid, turned])
         assert [path[-1] for path in found.local_fogs] == [fog]
         assert [path[-1] for path in found.clip_planes] == [plane]
         assert [path[-1] for path in found.light_grids] == [grid]
@@ -182,11 +182,11 @@ def entry_of(description, stage):
 @pytest.mark.needs_api('webgpu')
 class TestWhatTheDrawsCarry:
     def draws_of(self, children, **definition):
-        from OpenGLContext.passes.renderpass import webgpu_pass
+        from OpenGLContext.passes.renderpass import device_pass
 
         with scene_context(children, size=SIZE, api='webgpu', ibl='off', **definition) as context:
             drawn_image(context)
-            pass_ = webgpu_pass(context)
+            pass_ = device_pass(context)
             planned = pass_.prepare(context)
             return planned, pass_
 
@@ -312,17 +312,17 @@ class TestShaderFeatures:
     """The parts of a draw's state its fragment stage reads, given to the pipeline as the shader's ``FEATURES`` constant."""
 
     def test_a_draw_with_no_state_reads_none(self):
-        assert webgpustate.shader_features(0, clipped=False, zoned=False, mirrored=False) == 0
+        assert statetable.shader_features(0, clipped=False, zoned=False, mirrored=False) == 0
 
     def test_a_draw_with_a_state_reads_the_table_and_what_else_it_names(self):
-        assert webgpustate.shader_features(3, clipped=False, zoned=False, mirrored=False) == webgpustate.READS_STATE
-        everything = webgpustate.shader_features(3, clipped=True, zoned=True, mirrored=True)
-        assert everything == (webgpustate.READS_STATE | webgpustate.CLIPS | webgpustate.ZONES | webgpustate.MIRRORS)
+        assert statetable.shader_features(3, clipped=False, zoned=False, mirrored=False) == statetable.READS_STATE
+        everything = statetable.shader_features(3, clipped=True, zoned=True, mirrored=True)
+        assert everything == (statetable.READS_STATE | statetable.CLIPS | statetable.ZONES | statetable.MIRRORS)
 
     def test_the_bits_are_the_ones_the_shader_declares(self):
         source = (slang.SLANG_DIR / '_lit_frame.slang').read_text(encoding='utf-8')
-        for name, bit in (('FEATURE_STATE', webgpustate.READS_STATE), ('FEATURE_PLANES', webgpustate.CLIPS),
-                          ('FEATURE_ZONES', webgpustate.ZONES), ('FEATURE_MIRRORS', webgpustate.MIRRORS)):
+        for name, bit in (('FEATURE_STATE', statetable.READS_STATE), ('FEATURE_PLANES', statetable.CLIPS),
+                          ('FEATURE_ZONES', statetable.ZONES), ('FEATURE_MIRRORS', statetable.MIRRORS)):
             assert 'static const uint %s = %du;' % (name, bit) in source
 
 
@@ -331,15 +331,15 @@ class TestPipelinesAreMadeForWhatTheirDrawsRead:
     """A lit pipeline compiles out the state reads, the planes, the zones and the mirror that none of its draws has."""
 
     def lit_features(self, children, **definition):
-        return {each & webgpustate.STATE_FEATURES for each in self.lit_constants(children, **definition)}
+        return {each & statetable.STATE_FEATURES for each in self.lit_constants(children, **definition)}
 
     def lit_omissions(self, children, **definition):
-        """The parts of the lit surface each lit pipeline of the scene keeps, as sets of the names in ``webgpumaterial.OMISSIONS``."""
-        return {frozenset(name for name, bit in webgpumaterial.OMISSIONS.items() if not each & bit)
+        """The parts of the lit surface each lit pipeline of the scene keeps, as sets of the names in ``materialextensions.OMISSIONS``."""
+        return {frozenset(name for name, bit in materialextensions.OMISSIONS.items() if not each & bit)
                 for each in self.lit_constants(children, **definition)}
 
     def lit_constants(self, children, **definition):
-        from OpenGLContext.passes.renderpass import webgpu_pass
+        from OpenGLContext.passes.renderpass import device_pass
 
         with scene_context(children, size=SIZE, api='webgpu', ibl='off', **definition) as context:
             drawn_image(context)
@@ -352,7 +352,7 @@ class TestPipelinesAreMadeForWhatTheirDrawsRead:
                 return real(description)
 
             device.create_pipeline = record
-            webgpu_pass(context).recorder.made.clear()
+            device_pass(context).recorder.made.clear()
             drawn_image(context)
         return [int(description.constants['FEATURES']) for description in made
                 if entry_of(description, ShaderStage.FRAGMENT) in ('fragment_main', 'fragment_instanced')]
@@ -363,11 +363,11 @@ class TestPipelinesAreMadeForWhatTheirDrawsRead:
     def test_a_clipped_shape_reads_the_state_and_its_planes_and_a_plain_one_beside_it_none(self):
         group = basenodes.Group(children=[x3dnodes.ClipPlane(plane=(1, 0, 0, 0)), emissive_ball()])
         found = self.lit_features([seen_from_six(), group, basenodes.Transform(translation=(0, 3, 0), children=[emissive_ball(0.2)])])
-        assert found == {0, webgpustate.READS_STATE | webgpustate.CLIPS}
+        assert found == {0, statetable.READS_STATE | statetable.CLIPS}
 
     def test_a_local_fog_reads_the_state_alone(self):
         group = basenodes.Group(children=[LocalFog(color=(1, 0, 0), visibilityRange=9.0), emissive_ball()])
-        assert self.lit_features([seen_from_six(), group]) == {webgpustate.READS_STATE}
+        assert self.lit_features([seen_from_six(), group]) == {statetable.READS_STATE}
 
     def test_a_pbr_material_without_extensions_is_drawn_with_every_part_left_out(self):
         ball = basenodes.Shape(appearance=basenodes.Appearance(material=PhysicalMaterial(baseColor=(0.5, 0.2, 0.1))), geometry=basenodes.Sphere())
@@ -397,7 +397,7 @@ class TestPipelinesAreMadeForWhatTheirDrawsRead:
 
         with scene_context(scene(), size=(96, 96), api='webgpu', ibl='off') as context:
             lean = drawn_image(context).astype(int)
-        monkeypatch.setattr(webgpumaterial, 'omissions', lambda mapping: 0)
+        monkeypatch.setattr(materialextensions, 'omissions', lambda mapping: 0)
         with scene_context(scene(), size=(96, 96), api='webgpu', ibl='off') as context:
             full = drawn_image(context).astype(int)
         assert lean.std() > 10, 'the balls are in the picture'
@@ -407,4 +407,4 @@ class TestPipelinesAreMadeForWhatTheirDrawsRead:
         clipped = basenodes.Group(children=[x3dnodes.ClipPlane(plane=(1, 0, 0, 5)), emissive_ball(0.2)])
         balls = [emissive_ball(0.2) for _ in range(5)]
         found = self.lit_features([seen_from_six(), clipped, *balls])
-        assert webgpustate.READS_STATE | webgpustate.CLIPS in found
+        assert statetable.READS_STATE | statetable.CLIPS in found

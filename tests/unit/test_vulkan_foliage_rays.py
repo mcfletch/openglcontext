@@ -181,12 +181,12 @@ def test_a_reflection_of_an_opaque_card_shows_all_of_it():
 
 
 def traced_rays(context):
-    """The ray scene's :class:`~OpenGLContext.passes.webgpurays.FrameRays` of the context's frames."""
+    """The ray scene's :class:`~OpenGLContext.passes.device.rayrecords.FrameRays` of the context's frames."""
     import gc
 
-    from OpenGLContext.passes import webgpurays
+    from OpenGLContext.passes.device import rayrecords
 
-    found = [each for each in gc.get_objects() if isinstance(each, webgpurays.FrameRays) and each.device is context.windowsystem.device]
+    found = [each for each in gc.get_objects() if isinstance(each, rayrecords.FrameRays) and each.device is context.windowsystem.device]
     assert len(found) == 1
     return found[0]
 
@@ -238,21 +238,21 @@ def test_the_underside_of_a_leaf_that_a_reflection_shows_is_lit_by_the_sun_behin
 
 
 def test_the_diffuse_transmission_of_a_material_is_a_word_of_its_hit_record():
-    from OpenGLContext.passes import webgpurays
+    from OpenGLContext.passes.device import rayrecords
 
     block = bytearray(webgpuscene_mapping())
-    assert webgpurays.transmission_word(bytes(block)) == 0
-    assert webgpurays.transmission_word(None) == 0
+    assert rayrecords.transmission_word(bytes(block)) == 0
+    assert rayrecords.transmission_word(None) == 0
     block[272:288] = np.array([0.5, 1.0, 0.0, 0.25], np.float32).tobytes()
-    word = webgpurays.transmission_word(bytes(block))
+    word = rayrecords.transmission_word(bytes(block))
     assert (word >> 24, (word >> 16) & 255, (word >> 8) & 255, word & 255) == (64, 128, 255, 0)
 
 
 def webgpuscene_mapping():
-    from OpenGLContext.passes import webgpuscene
+    from OpenGLContext.passes.device import framescene
     from OpenGLContext.scenegraph.texturemapping import texture_mapping
 
-    return webgpuscene.mapping_bytes(texture_mapping(None, None))
+    return framescene.mapping_bytes(texture_mapping(None, None))
 
 
 def holed_card_floor(mode, monkeypatch, sun=False):

@@ -3,7 +3,8 @@
 import numpy as np
 import pytest
 
-from OpenGLContext.passes import webgpustate, webgpuzones, zonelayers
+from OpenGLContext.passes import zonelayers
+from OpenGLContext.passes.device import statetable, framezones
 from OpenGLContext.scenegraph import basenodes, nodepath
 from OpenGLContext.scenegraph.zone import placed_zones
 from OpenGLContext.testing.scenes import drawn_image, scene_context
@@ -24,8 +25,8 @@ class TestTheStateOfAZone:
     def test_the_layers_are_the_shaders_arrays_in_one_block_of_the_size_it_reads(self):
         (zone,) = placed(basenodes.Zone(size=(4, 4, 4), blend=1.0, settings=[basenodes.ZoneEnvironment(intensity=0.25)]))
         pack = zonelayers.environment_layers([zone], (-1, -1, -1), (1, 1, 6), lambda each: zonelayers.SCENE_PROBE)
-        block = np.frombuffer(webgpuzones.pack_zone_state(pack), dtype=np.float32)
-        assert len(block) * 4 == webgpuzones.ZONE_BYTES
+        block = np.frombuffer(framezones.pack_zone_state(pack), dtype=np.float32)
+        assert len(block) * 4 == framezones.ZONE_BYTES
         assert block[0] == 1.0, 'a layer'
         assert block[4] == 1.0, 'a box the object crosses, kind 1'
         assert block[72:76].tolist() == [2.0, 2.0, 2.0, 0.0], 'the half extents, after the count, the kinds and four matrices'
@@ -34,16 +35,16 @@ class TestTheStateOfAZone:
     def test_an_object_wholly_inside_has_a_constant_layer(self):
         (zone,) = placed(box_zone())
         pack = zonelayers.environment_layers([zone], (-1, -1, -1), (1, 1, 1), lambda each: zonelayers.SCENE_PROBE)
-        assert np.frombuffer(webgpuzones.pack_zone_state(pack), dtype=np.float32)[4] == 0.0
+        assert np.frombuffer(framezones.pack_zone_state(pack), dtype=np.float32)[4] == 0.0
 
     def test_the_index_of_a_zone_is_the_last_float_of_the_grid_direction_and_no_zone_is_zero(self):
-        block = np.frombuffer(webgpustate.pack_state(zone=7), dtype=np.float32).reshape(-1, 4)
+        block = np.frombuffer(statetable.pack_state(zone=7), dtype=np.float32).reshape(-1, 4)
         assert block[4, 3] == 7.0
-        assert webgpustate.pack_state(zone=0) == webgpustate.NO_STATE
+        assert statetable.pack_state(zone=0) == statetable.NO_STATE
 
     def test_the_table_of_zones_holds_the_empty_state_first(self):
-        table = webgpustate.StateTable(webgpuzones.ZONE_BYTES)
-        assert table.data() == bytes(webgpuzones.ZONE_BYTES)
+        table = statetable.StateTable(framezones.ZONE_BYTES)
+        assert table.data() == bytes(framezones.ZONE_BYTES)
         assert len(table) == 1
 
 
@@ -56,7 +57,7 @@ class TestWhatReachesADraw:
 
     def test_a_zone_a_box_is_in_reaches_it_and_one_it_is_far_from_does_not(self):
         zone = basenodes.Zone(size=(4, 4, 4), settings=[basenodes.ZoneEnvironment(intensity=0.5)])
-        frame = webgpuzones.FrameZones()
+        frame = framezones.FrameZones()
         group = nodepath.NodePath([zone])
         assert frame.place([group])
         near = self.draw(frame, basenodes.Box(size=(1, 1, 1)), np.identity(4))[0]
@@ -68,7 +69,7 @@ class TestWhatReachesADraw:
 
     def test_an_answer_is_kept_while_nothing_it_was_made_from_changes(self):
         zone = basenodes.Zone(size=(4, 4, 4), settings=[basenodes.ZoneEnvironment()])
-        frame = webgpuzones.FrameZones()
+        frame = framezones.FrameZones()
         frame.place([nodepath.NodePath([zone])])
         shape = basenodes.Shape(geometry=basenodes.Box(size=(1, 1, 1)))
         path, world, bounds = nodepath.NodePath([shape]), np.identity(4), shape.boundingVolume(None)
@@ -81,7 +82,7 @@ class TestWhatReachesADraw:
     def test_the_zones_are_placed_again_when_one_is_edited_and_the_answers_are_let_go_of(self):
         setting = basenodes.ZoneEnvironment(intensity=0.5)
         zone = basenodes.Zone(size=(4, 4, 4), settings=[setting])
-        frame = webgpuzones.FrameZones()
+        frame = framezones.FrameZones()
         group = nodepath.NodePath([zone])
         frame.place([group])
         assert not frame.place([group]), 'a zone that has not changed is the same placement'
@@ -92,7 +93,7 @@ class TestWhatReachesADraw:
     def test_the_light_a_zone_names_is_on_inside_it_and_off_outside_every_zone_that_names_it(self):
         light = basenodes.PointLight()
         zone = basenodes.Zone(size=(4, 4, 4), settings=[basenodes.ZoneLights(lights=[light])])
-        frame = webgpuzones.FrameZones()
+        frame = framezones.FrameZones()
         frame.place([nodepath.NodePath([zone])])
         frame.view(np.identity(4), [light, None])
         inside = self.draw(frame, basenodes.Box(size=(1, 1, 1)), np.identity(4))[0]
@@ -104,7 +105,7 @@ class TestWhatReachesADraw:
     def test_the_nodes_a_zone_hides_are_those_of_the_camera_it_is_inside(self):
         statue = basenodes.Transform()
         zone = basenodes.Zone(size=(4, 4, 4), settings=[basenodes.ZoneVisibility(nodes=[statue], visible=True)])
-        frame = webgpuzones.FrameZones()
+        frame = framezones.FrameZones()
         frame.place([nodepath.NodePath([zone])])
         assert frame.hidden_at((0, 0, 0)) == frozenset(), 'a camera inside sees what the zone shows'
         assert frame.hidden_at((50, 0, 0)) == frozenset([statue]), 'one outside does not'
@@ -114,11 +115,11 @@ class TestWhatReachesADraw:
         statue = basenodes.Transform()
         zone = basenodes.Zone(size=(4, 4, 4), settings=[basenodes.ZoneVisibility(nodes=[statue], visible=True)])
         paths = [nodepath.NodePath([zone])]
-        frame = webgpuzones.FrameZones()
+        frame = framezones.FrameZones()
         frame.place(paths)
         asked = []
-        real = webgpuzones.zonelayers.hidden_nodes
-        monkeypatch.setattr(webgpuzones.zonelayers, 'hidden_nodes', lambda *found: asked.append(1) or real(*found))
+        real = framezones.zonelayers.hidden_nodes
+        monkeypatch.setattr(framezones.zonelayers, 'hidden_nodes', lambda *found: asked.append(1) or real(*found))
         for _frame in range(3):
             frame.place(paths)
             assert frame.hidden_at((50, 0, 0)) == frozenset([statue])
@@ -143,13 +144,13 @@ class TestPlacingByTheStamp:
     """A frame in which no node on the zones' paths was touched asks the paths nothing."""
 
     def scene(self):
-        from OpenGLContext.passes import webgpuwatch
+        from OpenGLContext.passes.device import changewatch
 
         zone = box_zone()
         place = basenodes.Transform(translation=(0.0, 0.0, 0.0), children=[zone])
         path = CountingPath([place, zone])
-        changes = webgpuwatch.Changes()
-        return zone, place, path, changes, changes.stamp(), webgpuzones.FrameZones()
+        changes = changewatch.Changes()
+        return zone, place, path, changes, changes.stamp(), framezones.FrameZones()
 
     def test_the_first_frame_places_the_zones_and_the_next_asks_no_path_for_its_matrix(self):
         _zone, _place, path, _changes, stamp, frame = self.scene()
@@ -209,7 +210,7 @@ class TestObjectsThatMove:
     PROBE = staticmethod(lambda each: zonelayers.SCENE_PROBE)
 
     def scene(self, count=1, size=(4, 4, 4)):
-        frame = webgpuzones.FrameZones()
+        frame = framezones.FrameZones()
         frame.place([nodepath.NodePath([box_zone(size=size)])])
         shapes = [basenodes.Shape(geometry=basenodes.Box(size=(1, 1, 1))) for _ in range(count)]
         paths = [nodepath.NodePath([shape]) for shape in shapes]
@@ -300,7 +301,7 @@ class TestObjectsThatMove:
         frame, paths, bounds = self.scene(count=3)
         worlds = [self.at(0.0), self.at(3.5), self.at(60.0)]
         frame.refresh(list(zip(paths, worlds, bounds)))
-        alone = webgpuzones.FrameZones()
+        alone = framezones.FrameZones()
         alone.place([nodepath.NodePath([box_zone()])])
         for path, world, box in zip(paths, worlds, bounds):
             batched = frame.answer(path, world, box, self.PROBE)
@@ -321,10 +322,10 @@ class TestObjectsThatMove:
 
 class TestTheLayersOfTheProbe:
     def test_the_arrays_are_made_for_the_next_power_of_two_cubes(self):
-        assert [webgpuzones.capacity_for(count) for count in (1, 2, 3, 4, 5, 9)] == [1, 2, 4, 4, 8, 16]
+        assert [framezones.capacity_for(count) for count in (1, 2, 3, 4, 5, 9)] == [1, 2, 4, 4, 8, 16]
 
     def test_a_layer_is_held_for_a_zone_and_freed_with_it(self):
-        layers = webgpuzones.ProbeLayers()
+        layers = framezones.ProbeLayers()
         zone_a, zone_b = box_zone(), box_zone()
         both = placed(zone_a, zone_b)
         for each in both:
@@ -339,7 +340,7 @@ class TestTheLayersOfTheProbe:
 
         light = ImageBasedLight()
         zone = basenodes.Zone(size=(2, 2, 2), settings=[basenodes.ZoneEnvironment(light=light)])
-        layers = webgpuzones.ProbeLayers()
+        layers = framezones.ProbeLayers()
         assert layers.keys_of(placed(zone)) == {zone, light}
 
 
@@ -356,21 +357,21 @@ def frames(children, count=3, **definition):
 @pytest.mark.needs_api('webgpu')
 class TestOnTheDevice:
     def test_a_scene_with_no_zones_has_no_table_of_zones_and_carries_no_index(self):
-        from OpenGLContext.passes.renderpass import webgpu_pass
+        from OpenGLContext.passes.renderpass import device_pass
 
         with scene_context(zone_scenes.courtyard(), size=SIZE, api='webgpu', ibl='full') as context:
             drawn_image(context)
-            pass_ = webgpu_pass(context)
+            pass_ = device_pass(context)
             planned = pass_.prepare(context)
         assert pass_.report().zone_states == 1 and pass_.last_view.view.sources is None
         assert not any(np.frombuffer(d.block[-12:-8], dtype=np.float32)[0] for d in planned.draws_of_shapes)
 
     def test_the_draws_a_zone_reaches_carry_the_index_of_its_layers(self):
-        from OpenGLContext.passes.renderpass import webgpu_pass
+        from OpenGLContext.passes.renderpass import device_pass
 
         with scene_context(zone_scenes.a_zone_dims_the_environment(), size=SIZE, api='webgpu', ibl='full') as context:
             drawn_image(context)
-            pass_ = webgpu_pass(context)
+            pass_ = device_pass(context)
             planned = pass_.prepare(context)
         indices = [int(np.frombuffer(d.block[-12:-8], dtype=np.float32)[0]) for d in planned.draws_of_shapes]
         assert 0 in indices and max(indices) >= 1, 'the sphere outside has none and the ones the zone reaches have'
@@ -390,23 +391,23 @@ class TestOnTheDevice:
         assert abs(full[44, 52].sum() - dim[44, 52].sum()) < 10, 'the sphere outside is as it was'
 
     def test_a_zone_that_hides_a_node_from_outside_leaves_it_out_of_the_draws(self):
-        from OpenGLContext.passes.renderpass import webgpu_pass
+        from OpenGLContext.passes.renderpass import device_pass
 
         with scene_context(zone_scenes.a_zone_that_shows_a_shape_from_inside(), size=SIZE, api='webgpu', ibl='full') as context:
             drawn_image(context)
-            drawn_count = len(webgpu_pass(context).prepare(context).draws_of_shapes)
+            drawn_count = len(device_pass(context).prepare(context).draws_of_shapes)
         with scene_context(zone_scenes.a_zone_that_hides_a_shape_from_inside(), size=SIZE, api='webgpu', ibl='full') as context:
             drawn_image(context)
-            shown_count = len(webgpu_pass(context).prepare(context).draws_of_shapes)
+            shown_count = len(device_pass(context).prepare(context).draws_of_shapes)
         assert shown_count == drawn_count + 1
 
     def test_a_capturing_zone_takes_a_layer_a_cube_of_its_own_and_a_probe_of_two_cubes(self):
-        from OpenGLContext.passes.renderpass import webgpu_pass
+        from OpenGLContext.passes.renderpass import device_pass
 
         with scene_context(zone_scenes.a_zone_that_captures_its_probe(), size=SIZE, api='webgpu', ibl='full') as context:
             for _ in range(6):
                 drawn_image(context)
-            pass_ = webgpu_pass(context)
+            pass_ = device_pass(context)
             layers = pass_.environment.layers
             assert layers is not None and layers.schedule.layers == 2 and pass_.environment.probe.layers == 2
             (layer, (kind, held)) = next(iter(layers.sources.items()))
@@ -416,7 +417,7 @@ class TestOnTheDevice:
 
     def test_a_captures_shadows_do_not_follow_the_camera(self):
         """A zone's cube holds the same light where the camera looks at the whole courtyard and where it looks down at the sphere outside the zone."""
-        from OpenGLContext.passes.renderpass import webgpu_pass
+        from OpenGLContext.passes.renderpass import device_pass
 
         def captured(**view):
             scene = zone_scenes.a_zone_that_captures_its_probe_in_the_shade()
@@ -426,7 +427,7 @@ class TestOnTheDevice:
             with scene_context(scene, size=SIZE, api='webgpu', ibl='full') as context:
                 for _ in range(8):
                     drawn_image(context)
-                cube = next(iter(webgpu_pass(context).environment.zone_cubes.values()))
+                cube = next(iter(device_pass(context).environment.zone_cubes.values()))
                 return np.stack([context.windowsystem.device.read_texture(cube.color, layer=face) for face in range(6)])[..., :3].astype(float)
 
         wide = captured()
@@ -434,36 +435,36 @@ class TestOnTheDevice:
         assert np.abs(wide - aside).mean() < 0.05 * wide.mean(), (wide.mean(), aside.mean())
 
     def test_a_capture_holds_a_colour_background_where_the_zone_is_open_to_it(self):
-        from OpenGLContext.passes.renderpass import webgpu_pass
+        from OpenGLContext.passes.renderpass import device_pass
 
         scene = [*zone_scenes.a_zone_that_captures_its_probe(), basenodes.SimpleBackground(color=(0.8, 0.1, 0.1))]
         with scene_context(scene, size=SIZE, api='webgpu', ibl='full') as context:
             for _ in range(6):
                 drawn_image(context)
-            cube = next(iter(webgpu_pass(context).environment.zone_cubes.values()))
+            cube = next(iter(device_pass(context).environment.zone_cubes.values()))
             # The room has no roof: the middle of the +y face is the background.
             above = context.windowsystem.device.read_texture(cube.color, layer=2)
         red, green, blue = (float(v) for v in above[above.shape[0] // 2, above.shape[1] // 2, :3])
         assert red > 0.4 and green < 0.1 * red and blue < 0.1 * red, (red, green, blue)
 
     def test_a_zone_lit_by_an_image_light_has_it_in_a_layer(self):
-        from OpenGLContext.passes.renderpass import webgpu_pass
+        from OpenGLContext.passes.renderpass import device_pass
 
         with scene_context(zone_scenes.a_zone_lit_by_an_image_light(), size=SIZE, api='webgpu', ibl='full') as context:
             for _ in range(5):
                 drawn_image(context)
-            pass_ = webgpu_pass(context)
+            pass_ = device_pass(context)
             layers = pass_.environment.layers
             assert layers is not None and [kind for kind, _light in layers.sources.values()] == ['light']
             assert pass_.environment.probe.layers == 2
 
     def test_a_probe_made_again_is_filled_again_from_what_its_layers_were_made_from(self):
-        from OpenGLContext.passes.renderpass import webgpu_pass
+        from OpenGLContext.passes.renderpass import device_pass
 
         with scene_context(zone_scenes.a_zone_lit_by_an_image_light(), size=SIZE, api='webgpu', ibl='full') as context:
             for _ in range(5):
                 before = drawn_image(context).astype(int)
-            pass_ = webgpu_pass(context)
+            pass_ = device_pass(context)
             pass_.environment.grow_probe(5)
             assert pass_.environment.probe.layers == 8
             for _ in range(2):

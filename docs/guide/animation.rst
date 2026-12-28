@@ -153,7 +153,7 @@ by 90 degrees is 0.7071 m with linear blending and 1.0000 m with dual quaternion
 The engine's vertex stage is linear blend skinning and the palette holds matrices. It has no dual-quaternion path. A rig's joints carry scale (``local_of`` of ``skeleton_world.slang``
 composes translation, rotation and scale), and a dual quaternion holds none, so the change would also need a decomposition of each joint matrix.
 
-Source files: ``OpenGLContext/scenegraph/pbrmesh.py`` (``PBRMesh._deformed`` is the NumPy reference, ``surface(skin(morph(base)))``), ``OpenGLContext/passes/webgpuskin.py``.
+Source files: ``OpenGLContext/scenegraph/pbrmesh.py`` (``PBRMesh._deformed`` is the NumPy reference, ``surface(skin(morph(base)))``), ``OpenGLContext/passes/device/jointpalette.py``.
 Tests: ``tests/unit/test_guide_animation.py`` for the two examples, ``tests/unit/test_webgpu_skin.py`` and ``tests/unit/test_gltf_skin.py`` for the engine.
 
 .. _guide-animation-palette:
@@ -164,10 +164,10 @@ The joint palette and its compute passes
 Posing one figure is a few dozen rows of arithmetic. Posing 250 of them one at a time costs 250 times the overhead of a NumPy call. The same arithmetic fits a
 compute shader: one thread for each joint of each figure, the same code for every thread. What a crowd asks of the device is described by
 ``SkeletonCompute`` (``OpenGLContext/character/gpuskeleton.py``): describe the rig's skins and clips once, then each frame hand over the clips being played and the
-palette ranges to write, and read nothing back. ``WebGPUSkeleton`` (``character/webgpuskeleton.py``) implements it with three Slang modules, and
+palette ranges to write, and read nothing back. ``DeviceSkeleton`` (``character/deviceskeleton.py``) implements it with three Slang modules, and
 ``GPUSkeleton`` implements it for desktop OpenGL with GLSL compute shaders of the same names.
 
-The palette is one storage buffer for the device (``SkinPalette`` of ``passes/webgpuskin.py``). A mesh is given a range of it the first time it is posed, and its draws
+The palette is one storage buffer for the device (``SkinPalette`` of ``passes/device/jointpalette.py``). A mesh is given a range of it the first time it is posed, and its draws
 carry the first joint of the range in the last float of their object block. A range is returned when its mesh is collected, and the next mesh with as many joints
 takes it. The buffer starts at 1,024 joints, 64 KiB, and doubles. A figure of 57 joints takes 3,648 bytes of it, and 500 of them take 1.8 MB.
 
@@ -245,11 +245,11 @@ through, since a world matrix is built from translations, rotations and scales (
 The Python that records them
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-.. literalinclude:: ../../OpenGLContext/character/webgpuskeleton.py
+.. literalinclude:: ../../OpenGLContext/character/deviceskeleton.py
    :language: python
-   :pyobject: WebGPUSkeleton.run
+   :pyobject: DeviceSkeleton.run
    :lineno-match:
-   :caption: OpenGLContext/character/webgpuskeleton.py, WebGPUSkeleton.run
+   :caption: OpenGLContext/character/deviceskeleton.py, DeviceSkeleton.run
 
 ``run`` writes the pose where the CPU blended it and reserves the world table, writes the two tables that only the host changes (and only when they differ from the last write, ``held``), and
 dispatches the blend, if one was described by ``blend``, then the worlds, then the palettes. ``_dispatch`` puts the dispatches of one call in one compute pass of a frame of
@@ -264,7 +264,7 @@ The switches are ``OPENGLCONTEXT_GPU_SKELETON`` (default on: compose worlds and 
 does the arithmetic in NumPy and writes the palettes with ``SkinPalette.place_block``. The NumPy path is the reference: the tests hold the device's palettes and poses to it within 1e-5 for a 57-joint rig,
 a shallow one, masked layers, two clips at unequal weights, and linear and cubic-spline clips.
 
-Source files: ``OpenGLContext/character/gpuskeleton.py``, ``OpenGLContext/character/webgpuskeleton.py``, ``OpenGLContext/passes/webgpuskin.py``, ``OpenGLContext/shaders/slang/pose_blend.slang``,
+Source files: ``OpenGLContext/character/gpuskeleton.py``, ``OpenGLContext/character/deviceskeleton.py``, ``OpenGLContext/passes/device/jointpalette.py``, ``OpenGLContext/shaders/slang/pose_blend.slang``,
 ``skeleton_world.slang``, ``skeleton_palette.slang``, ``_skeleton.slang``. Tests: ``tests/unit/test_webgpu_skeleton.py`` (palettes against NumPy, submissions outside the frames in flight),
 ``tests/unit/test_webgpu_skin.py`` (the palette's ranges), ``tests/unit/test_character_gpu_skinning.py`` (the GL path). Debug: :ref:`below <guide-animation-reading>`.
 
@@ -302,7 +302,7 @@ entries ``vertex_motion_skinned`` and ``vertex_motion_skinned_instanced`` pose e
    :append: }
    :caption: OpenGLContext/shaders/slang/_lit_motion.slang, previous_pose
 
-``MotionBuffers`` (``passes/webgpumotion.py``) holds the copy of the palette. A buffer copy on the device makes it at the end of each frame drawn over time (``keep``). Where the palette's ranges were
+``MotionBuffers`` (``passes/device/motionbuffers.py``) holds the copy of the palette. A buffer copy on the device makes it at the end of each frame drawn over time (``keep``). Where the palette's ranges were
 given out or back, or its buffer was made again, since that copy, the copy holds other figures' joints, so ``prepare`` copies the present palette and the figures show the motion of their transform alone for that frame.
 
 Which draws are drawn is decided by a *pose stamp*. ``ShapeHistory.step`` compares each shape's world transform and its stamp with those of the frame before. For a mesh that the CPU poses the stamp is
@@ -316,7 +316,7 @@ texture in every frame. A crowd paused at one pose is therefore drawn with a shi
    device coordinates, and alpha 1; everything else is carried by the camera and is blank. A figure of a crowd is drawn into the same target with the shift of
    each of its vertices, so a walking crowd shows as the outlines of the figures.
 
-Source files: ``OpenGLContext/passes/webgpumotion.py``, ``OpenGLContext/shaders/slang/_lit_motion.slang``, ``_lit_vertex.slang``, ``_lit_shadows.slang``. Tests: ``tests/unit/test_webgpu_motion.py``, ``tests/unit/test_motion_history.py``,
+Source files: ``OpenGLContext/passes/device/motionbuffers.py``, ``OpenGLContext/shaders/slang/_lit_motion.slang``, ``_lit_vertex.slang``, ``_lit_shadows.slang``. Tests: ``tests/unit/test_webgpu_motion.py``, ``tests/unit/test_motion_history.py``,
 ``tests/unit/test_webgpu_skin.py``, ``tests/unit/test_vulkan_settled_with_crowds.py``. Debug: the ``motion`` target.
 
 .. _guide-animation-crowds:
@@ -329,25 +329,25 @@ material half of the object block with the figure's first joint in its last floa
 that poses the figure. A thousand figures are then one draw call and one table of records.
 
 The records of a figure change only when the figure moves, a pose changes or the camera moves. A frame that asks each of 1,000 figures for its matrix, its state and its joint does the same thousand
-asks to arrive at what it had the frame before. ``CrowdRows`` of ``passes/webgpucrowd.py`` keeps the answers as arrays, one ``CrowdGroup`` for each set of shapes that draw alike. A group holds the world matrices of
+asks to arrive at what it had the frame before. ``CrowdRows`` of ``passes/device/crowdrows.py`` keeps the answers as arrays, one ``CrowdGroup`` for each set of shapes that draw alike. A group holds the world matrices of
 its paths, the material half of each record, each figure's first joint, its palette range and the box its shadow is culled by.
 
-.. literalinclude:: ../../OpenGLContext/passes/devicecrowds.py
+.. literalinclude:: ../../OpenGLContext/passes/device/crowddraws.py
    :language: python
    :pyobject: DeviceCrowds.crowds_from_columns
    :lineno-match:
-   :caption: OpenGLContext/passes/devicecrowds.py, DeviceCrowds.crowds_from_columns
+   :caption: OpenGLContext/passes/device/crowddraws.py, DeviceCrowds.crowds_from_columns
 
 ``rows.select`` finds a table made from these shapes, node for node, and under the same *stamp*: the device, the palette's ranges and generation, the winding, ``OPENGLCONTEXT_INSTANCE_MIN`` and whether a light has a scope,
 together with the generation of every shape's state. Where any of them differs, the frame makes the groups again from the shapes (``crowd_batches``) and records them as a new table (``record_crowds``). Where the table matches, ``place`` reads
 each path's matrix from the cache holder it was made from and returns whether any moved. ``pose`` stacks the poses that changed and writes them to the palette as one block (``SkinPalette.place_block``), and
 ``blocks`` makes the records as arrays. A frame drawn from columns makes 5 or 6 Python and C calls for each figure however the figures are posed, in place of the asks of a draw of its own. ``tests/unit/test_webgpu_crowd_rows.py`` holds it to 8 and 9.
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpucrowd.py
+.. literalinclude:: ../../OpenGLContext/passes/device/crowdrows.py
    :language: python
    :pyobject: CrowdGroup.blocks
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpucrowd.py, CrowdGroup.blocks
+   :caption: OpenGLContext/passes/device/crowdrows.py, CrowdGroup.blocks
 
 The records of a group that nothing moved are answered as they were. The group is not kept where a figure's tail is its own (a light with a scope), a texture of its material is generated, or its figures are posed by both a compute pass
 and the processor. A frame with picking, a LocalFog, ClipPlanes, zones, a capture or the wireframe draws every shape as a draw of its own, which is ``crowds_allowed``.
@@ -361,15 +361,15 @@ ray structure could be built from. Traced shadows, reflections and bounce light 
 an emissive skinned shape makes no lights, a skinned shape is not reflected by traced rays, and it occludes nothing in the traced occlusion. The screen-space passes see what is on screen. ``plans/RT-REALTIME-PARITY.md`` lists skinned characters in
 the ray scene, refitted as they move, as open.
 
-.. literalinclude:: ../../OpenGLContext/passes/devicerayscene.py
+.. literalinclude:: ../../OpenGLContext/passes/device/rayscene.py
    :language: python
    :pyobject: rays_meet
    :lineno-match:
-   :caption: OpenGLContext/passes/devicerayscene.py, rays_meet
+   :caption: OpenGLContext/passes/device/rayscene.py, rays_meet
 
 **What a figure's motion is.** ``CrowdGroup.movers`` gives the motion pass each figure's token, world and pose stamp, so a crowd is drawn into the motion texture as one instanced draw.
 
-Source files: ``OpenGLContext/passes/webgpucrowd.py``, ``OpenGLContext/passes/devicecrowds.py`` (``crowd_batches``, ``crowd_batch``, ``crowds_from_columns``, ``record_crowds``, ``crowd_group_draw``),
+Source files: ``OpenGLContext/passes/device/crowdrows.py``, ``OpenGLContext/passes/device/crowddraws.py`` (``crowd_batches``, ``crowd_batch``, ``crowds_from_columns``, ``record_crowds``, ``crowd_group_draw``),
 ``OpenGLContext/character/crowd.py``. Tests: ``tests/unit/test_webgpu_crowd_rows.py``, ``tests/unit/test_vulkan_settled_with_crowds.py``, ``tests/unit/test_character_crowd.py``. The user documentation is :ref:`characters-crowds`
 and the paragraph on crowd columns in the Skinned meshes section of :doc:`../renderapi`.
 
@@ -453,11 +453,11 @@ the cross-fade needs no sorting. The pixel is counted from the lower left of the
 Where the cull runs in the frame
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-.. literalinclude:: ../../OpenGLContext/passes/devicenodes.py
+.. literalinclude:: ../../OpenGLContext/passes/device/nodestage.py
    :language: python
    :pyobject: DeviceNodes.compute_nodes
    :lineno-match:
-   :caption: OpenGLContext/passes/devicenodes.py, DeviceNodes.compute_nodes
+   :caption: OpenGLContext/passes/device/nodestage.py, DeviceNodes.compute_nodes
 
 Every node draw that has compute work contributes a function. They all run in one compute pass that precedes every render pass of the frame, the draws of the shadow maps included. ``record_node`` calls each one: a node whose function raises is logged once and left out of the scene. A node that is drawn in several
 places in a frame (each part of the frame, each shadow map) has a visible buffer and a command of its own for each (``_Rows.slot``), since one draw's rows are not another's. The slots are used again by the next frame. The
@@ -466,7 +466,7 @@ visible buffer is made 1.5 times the size of the set (``HEADROOM``), so a set th
 **Switches.** ``OPENGLCONTEXT_GPU_CULL`` (default on) belongs to the GL layers: off, or on a driver without compute shaders and indirect draws, the processor chooses clusters of rows and uploads them
 (``scenegraph/vegetation/gpucull.py``, ``viewcull.py``). The device pass always culls on the device and does not read it.
 
-Source files: ``OpenGLContext/passes/webgpuvegetation.py``, ``OpenGLContext/passes/webgpunodes.py`` (``NodeFrame.frustum_planes``), ``OpenGLContext/shaders/slang/vegetation_cull.slang``, ``vegetation.slang``;
+Source files: ``OpenGLContext/passes/device/vegetationdrawer.py``, ``OpenGLContext/passes/device/nodedrawers.py`` (``NodeFrame.frustum_planes``), ``OpenGLContext/shaders/slang/vegetation_cull.slang``, ``vegetation.slang``;
 the GL layers are ``OpenGLContext/scenegraph/vegetation/``. Tests: ``tests/unit/test_webgpu_vegetation.py``, ``tests/unit/test_vegetation_cull_gl.py``, ``tests/unit/test_guide_animation.py``. The user documentation is
 :doc:`../vegetation`. Rays: the near trees of an ``InstancedMeshLOD`` are in the ray scene as proxy meshes (:ref:`vegetation-rays`), and ground cover and impostors are not.
 
@@ -484,7 +484,7 @@ with the blended shapes, farthest first. An opaque system writes depth.
 The cost of a system is the step of its pool on the CPU, the upload of 64 bytes for each living particle and one draw. ``maxParticles`` bounds the pool (default 500, and the settings page allows up to 20,000). A system of 20,000
 particles uploads 1.28 MB a frame. The simulation is not on the device.
 
-Source files: ``OpenGLContext/passes/webgpuparticles.py``, ``OpenGLContext/shaders/slang/particles.slang``, ``OpenGLContext/scenegraph/particles.py``. Tests: ``tests/unit/test_webgpu_particles.py``,
+Source files: ``OpenGLContext/passes/device/particledrawer.py``, ``OpenGLContext/shaders/slang/particles.slang``, ``OpenGLContext/scenegraph/particles.py``. Tests: ``tests/unit/test_webgpu_particles.py``,
 ``tests/unit/test_particles.py``. The user documentation is ``docs/particles.rst``.
 
 .. _guide-animation-cost:
@@ -497,7 +497,7 @@ Each render or compute pass costs the thread about 45 microseconds to record wha
 and 250 figures would cost 11 ms before any of them did arithmetic. That is the reason the skeleton passes are few and wide. One pass holds the dispatches of a whole crowd, one thread for each joint of
 each figure, and a group of 64 threads covers a little more than one figure of 57 joints. 500 figures of 57 joints are 28,500 threads, 446 groups. The GPU does the work of 500 poses as wide dispatches, and the host records one pass.
 
-The example below counts the passes of one ``crowd.update``: 6 figures and 24 figures both record one compute pass (``webgpuskeleton._dispatch``), whatever the number of clips and layers, since all of the blend,
+The example below counts the passes of one ``crowd.update``: 6 figures and 24 figures both record one compute pass (``deviceskeleton._dispatch``), whatever the number of clips and layers, since all of the blend,
 worlds and palette dispatches share it. On the run recorded for this page (llvmpipe, 64 by 64, 8 frames, 2026-12-08) each crowd is one instanced draw, of 6 and of 24 instances. The example sets ``OPENGLCONTEXT_STORED_FIGURES=0``: a context holds skinned figures in the static store by default and draws them as one run (:ref:`vulkan-static-store`), which has no instanced groups to count.
 
 The vegetation cull works the same way: one compute pass for every node's cull in the frame, a dispatch for each set drawn, one thread for each row. The cull makes the CPU's work per set independent of the number of rows. The
@@ -630,8 +630,8 @@ How to see what these passes do
 -------------------------------
 
 The skeleton passes are not debug targets: they write buffers. ``OpenGLContext.debug.passlog.PassLog.attach(context.windowsystem.device)`` logs every pass of every frame the device begins, the skeleton's
-among them since each begins a frame of its own. ``animation_crowd.py`` does that around one ``crowd.update`` and prints ``webgpuskeleton._dispatch``. The ``motion`` target, read with ``webgpudebug.read(context, 'motion')``, holds
-the shift and an alpha of 1 where the motion pass drew. ``webgpudebug.names(context)`` lists what the last frame left:
+among them since each begins a frame of its own. ``animation_crowd.py`` does that around one ``crowd.update`` and prints ``deviceskeleton._dispatch``. The ``motion`` target, read with ``debugtargets.read(context, 'motion')``, holds
+the shift and an alpha of 1 where the motion pass drew. ``debugtargets.names(context)`` lists what the last frame left:
 
 .. literalinclude:: examples/animation_crowd.py
    :language: python
@@ -639,7 +639,7 @@ the shift and an alpha of 1 where the motion pass drew. ``webgpudebug.names(cont
    :pyobject: draw_crowd
 
 Run it with ``python docs/guide/examples/animation_crowd.py``, from a checkout of the repository since the rig is the one of ``tests/unit/_character_assets.py``. On the run recorded for this page (lavapipe, 64 by 64, 8 frames,
-``quality.temporalAA='taa'``, 2026-12-08) it prints, for a crowd of 6 and of 24 figures, one compute pass of ``webgpuskeleton._dispatch`` and one instanced draw of 6 and of 24 instances. The targets of the last frame are ``motion``, ``temporal.history``
+``quality.temporalAA='taa'``, 2026-12-08) it prints, for a crowd of 6 and of 24 figures, one compute pass of ``deviceskeleton._dispatch`` and one instanced draw of 6 and of 24 instances. The targets of the last frame are ``motion``, ``temporal.history``
 and ``output``. With the clips playing the motion pass draws 806 pixels with a largest shift of 0.0053 of the view (in normalised device coordinates, 2 means the whole view). With the clips paused it draws 831 pixels with a shift of 1e-7, which is
 rounding. A figure a compute pass poses is drawn in the motion texture in every frame. The test (``tests/unit/test_guide_animation.py``) holds the shift above 1e-4 playing and below 1e-5 paused.
 
@@ -655,7 +655,7 @@ Try it
 * ``python docs/guide/examples/animation_dualquat.py``, then print ``ring_radii(linear_skin(points, weight, twist_rotation(math.pi / 2)))`` for the whole profile. The radius falls from 1 at the ends to 0.7071 at the middle ring.
 * ``python docs/guide/examples/animation_cull.py``, then change the field of view in ``main`` to 40 and to 110 degrees, and the yaw of ``look_matrix`` to 1 radian, and read the share kept (11.6 per cent at 70 degrees and no yaw).
 * ``python docs/guide/examples/animation_crowd.py --figures 12``, then read the compute passes for 12 and 48 figures. Run it with ``OPENGLCONTEXT_GPU_SKELETON=0``, which reports no compute pass, and with ``OPENGLCONTEXT_GPU_BLEND=0``.
-* In a Python session, read ``webgpu_pass(context).skin_palette().used`` after ``animation_crowd.draw_crowd`` has drawn 6 figures inside your own ``scene_context``: it is 12, the 2 joints of each bar.
+* In a Python session, read ``device_pass(context).skin_palette().used`` after ``animation_crowd.draw_crowd`` has drawn 6 figures inside your own ``scene_context``: it is 12, the 2 joints of each bar.
 
 References
 ----------

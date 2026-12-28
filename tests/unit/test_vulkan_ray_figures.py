@@ -4,8 +4,8 @@ import struct
 import numpy as np
 import pytest
 
-from OpenGLContext.passes import webgpurayfigures, webgpuskin
-from OpenGLContext.passes.webgpurayfigures import NOTHING, RefitSchedule, rest_of, sources_of
+from OpenGLContext.passes.device import rayfigures, jointpalette
+from OpenGLContext.passes.device.rayfigures import NOTHING, RefitSchedule, rest_of, sources_of
 
 
 class Arrays:
@@ -88,7 +88,7 @@ def test_what_a_figure_is_posed_from_is_its_meshs_positions_and_triangles_and_it
     assert rest is not None
     assert np.array_equal(rest.positions, np.asarray(TRIANGLE, np.float32))
     assert rest.indices.tolist() == [[2, 1, 0]]
-    assert rest.skin == webgpuskin.skin_vertex_data(static.skin)
+    assert rest.skin == jointpalette.skin_vertex_data(static.skin)
     assert rest_of(static) is rest, 'kept with the mesh'
     assert rest_of(figure()).indices.tolist() == [[0, 1, 2]], 'a mesh without indices is its positions in threes'
 
@@ -143,7 +143,7 @@ def read_posed(device, geometry):
 
 def test_the_compute_pass_poses_each_figure_as_the_vertex_stage_does_from_its_own_range_of_the_palette(device):
     scene = device.create_ray_scene()
-    palette = webgpuskin.SkinPalette(device)
+    palette = jointpalette.SkinPalette(device)
     one_owner, other_owner = Owner(), Owner()
     one_pose = np.stack([moved(1, 0), moved(0, 2), moved(0, 0, 3)])
     other_pose = np.stack([moved(-1, 0), moved(0, -2), moved(5, 5)])
@@ -152,7 +152,7 @@ def test_the_compute_pass_poses_each_figure_as_the_vertex_stage_does_from_its_ow
     palette.flush()
     shared_static = figure(joints=[(0, 1, 2, 0), (1, 1, 0, 0), (2, 0, 0, 0)], weights=[(0.25, 0.25, 0.5, 0.0), (1, 0, 0, 0), (1, 0, 0, 0)])
     entries = [Entry(shared_static, one_base + 1), Entry(shared_static, other_base + 1), Entry(figure(), 0)]
-    rays = webgpurayfigures.FigureRays(device, scene)
+    rays = rayfigures.FigureRays(device, scene)
     posed = rays.pose(entries, palette)
     assert posed is not None and len(posed.geometries) == 3
     assert posed.geometries[0].vertices is posed.geometries[1].vertices
@@ -164,13 +164,13 @@ def test_the_compute_pass_poses_each_figure_as_the_vertex_stage_does_from_its_ow
 
 def test_a_new_pose_and_a_new_first_joint_are_written_by_the_next_frame_and_the_geometries_stay(device):
     scene = device.create_ray_scene()
-    palette = webgpuskin.SkinPalette(device)
+    palette = jointpalette.SkinPalette(device)
     owner = Owner()
     base = palette.place(owner, np.stack([moved(1, 0), moved(1, 0)]), 1)
     palette.flush()
     static = figure()
     entry = Entry(static, base + 1)
-    rays = webgpurayfigures.FigureRays(device, scene)
+    rays = rayfigures.FigureRays(device, scene)
     first = rays.pose([entry], palette)
     palette.place(owner, np.stack([moved(0, 4), moved(0, 4)]), 2)
     palette.flush()
@@ -185,14 +185,14 @@ def test_a_new_pose_and_a_new_first_joint_are_written_by_the_next_frame_and_the_
 
 
 def test_figures_past_the_room_of_the_buffers_are_posed_in_larger_ones(device, monkeypatch):
-    monkeypatch.setattr(webgpurayfigures, 'POSITION_ROOM', 4)
+    monkeypatch.setattr(rayfigures, 'POSITION_ROOM', 4)
     scene = device.create_ray_scene()
-    palette = webgpuskin.SkinPalette(device)
+    palette = jointpalette.SkinPalette(device)
     owner = Owner()
     base = palette.place(owner, np.stack([moved(0, 1), moved(0, 1)]), 1)
     palette.flush()
     statics = [figure(positions=np.asarray(TRIANGLE) + (index, 0, 0)) for index in range(5)]
-    rays = webgpurayfigures.FigureRays(device, scene)
+    rays = rayfigures.FigureRays(device, scene)
     entries = [Entry(static, base + 1) for static in statics]
     posed = rays.pose(entries[:1], palette)
     posed = rays.pose(entries, palette)
@@ -203,9 +203,9 @@ def test_figures_past_the_room_of_the_buffers_are_posed_in_larger_ones(device, m
 
 @pytest.mark.tolerates_failures
 def test_a_device_that_cannot_pose_the_figures_leaves_them_to_the_maps_from_then_on(device, monkeypatch, caplog):
-    rays = webgpurayfigures.FigureRays(device, device.create_ray_scene())
-    palette = webgpuskin.SkinPalette(device)
-    monkeypatch.setattr(webgpurayfigures.FigureRays, '_dispatch', lambda self, palette: 1 / 0)
+    rays = rayfigures.FigureRays(device, device.create_ray_scene())
+    palette = jointpalette.SkinPalette(device)
+    monkeypatch.setattr(rayfigures.FigureRays, '_dispatch', lambda self, palette: 1 / 0)
     assert rays.pose([Entry(figure(), 0)], palette) is None
     assert rays.failed and 'drawn into maps' in caplog.text
     assert rays.pose([Entry(figure(), 0)], palette) is None
@@ -221,13 +221,13 @@ class Refitted:
 
 def test_only_the_figures_whose_poses_were_written_since_the_last_frame_are_refitted(device):
     scene = device.create_ray_scene()
-    palette = webgpuskin.SkinPalette(device)
+    palette = jointpalette.SkinPalette(device)
     still, moving = Owner(), Owner()
     still_base = palette.place(still, np.stack([moved(1, 0), moved(1, 0)]), 1)
     moving_base = palette.place(moving, np.stack([moved(0, 1), moved(0, 1)]), 1)
     palette.flush()
     entries = [Entry(figure(), still_base + 1), Entry(figure(), moving_base + 1), Entry(figure(), 0)]
-    rays = webgpurayfigures.FigureRays(device, scene)
+    rays = rayfigures.FigureRays(device, scene)
     rays.schedule = Refitted()
     first = rays.pose(entries, palette)
     from OpenGLContext.render.rays import RayPlacement  # noqa: PLC0415 the device module is imported by the fixture's skip
@@ -251,13 +251,13 @@ class Rebuilt:
 
 def test_a_figure_whose_pose_is_not_written_is_not_built_anew(device):
     scene = device.create_ray_scene()
-    palette = webgpuskin.SkinPalette(device)
+    palette = jointpalette.SkinPalette(device)
     still, moving = Owner(), Owner()
     still_base = palette.place(still, np.stack([moved(1, 0), moved(1, 0)]), 1)
     moving_base = palette.place(moving, np.stack([moved(0, 1), moved(0, 1)]), 1)
     palette.flush()
     entries = [Entry(figure(), still_base + 1), Entry(figure(), moving_base + 1)]
-    rays = webgpurayfigures.FigureRays(device, scene)
+    rays = rayfigures.FigureRays(device, scene)
     rays.schedule = Rebuilt()
     first = rays.pose(entries, palette)
     from OpenGLContext.render.rays import RayPlacement  # noqa: PLC0415 the device module is imported by the fixture's skip
@@ -294,7 +294,7 @@ def _bars_on_a_floor():
 def _bar_shadows(traced_figures, bend_to=None, frames=4):
     """The pictures of the bars' shadows with figures in the ray scene or in maps, the second after the left bar is bent to ``bend_to``; the pass."""
     from OpenGLContext import renderoptions
-    from OpenGLContext.passes.renderpass import webgpu_pass
+    from OpenGLContext.passes.renderpass import device_pass
     from OpenGLContext.testing.glcontext import vulkan_unavailable
     from OpenGLContext.testing.scenes import drawn_image, scene_context
     from tests.helpers import scenes
@@ -316,7 +316,7 @@ def _bar_shadows(traced_figures, bend_to=None, frames=4):
             for _ in range(frames):
                 picture = drawn_image(context)
             pictures.append(picture.astype(int))
-        passed = webgpu_pass(context)
+        passed = device_pass(context)
         planned = passed.prepare(context)
         assert not context.windowsystem.device.messages
         return pictures, planned, passed

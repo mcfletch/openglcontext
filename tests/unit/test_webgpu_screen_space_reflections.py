@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 
 from OpenGLContext.passes.hiz import level_count
-from OpenGLContext.passes.webgpureflections import WebGPUHiZ, WebGPUReflections
+from OpenGLContext.passes.device.screenreflections import DepthPyramid, ScreenReflections
 from tests.helpers.ambient_occlusion import PROJECTION, SIZE, scene_buffers
 from tests.helpers.screen_space_reflections import expected, picture
 from tests.unit.webgpu_screen_space import colour_texture, depth_texture, gbuffer_textures, read
@@ -32,7 +32,7 @@ class Scene:
         self.buffers = gbuffer_textures(device, normal, self.hit, roughness, specular=light)
         self.shown = colour_texture(device, picture(self.world, self.hit))
         self.scene = colour_texture(device, np.full((SIZE, SIZE, 3), lit))
-        self.reflections = WebGPUReflections(device)
+        self.reflections = ScreenReflections(device)
         self.remembered = False
 
     def remember(self):
@@ -145,7 +145,7 @@ def test_the_pyramid_holds_the_nearest_depth_of_each_block_with_its_rows_from_th
     width, height = size
     depth = np.random.default_rng(5).random((height, width))
     commands = device.begin_frame()
-    pyramid = WebGPUHiZ(device)
+    pyramid = DepthPyramid(device)
     texture = pyramid.build(commands, depth_texture(device, depth))
     device.submit(commands)
     assert pyramid.levels == level_count(width, height) == texture.mip_levels

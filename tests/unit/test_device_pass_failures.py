@@ -5,11 +5,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from OpenGLContext.passes import webgpuibl, webgpuzones
-from OpenGLContext.passes.deviceenvironment import DeviceEnvironment
-from OpenGLContext.passes.deviceshapes import DeviceShapes
+from OpenGLContext.passes.device import environmentprobe, framezones
+from OpenGLContext.passes.device.environmentstage import DeviceEnvironment
+from OpenGLContext.passes.device.shapestage import DeviceShapes
 from OpenGLContext.passes.layerguard import FailureLog
-from OpenGLContext.passes.webgpupass import WebGPUPass
+from OpenGLContext.passes.device.devicepass import DevicePass
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.helpers import scenes
@@ -41,7 +41,7 @@ class TestAZonesImageLight:
     def environment(self):
         found = DeviceEnvironment.__new__(DeviceEnvironment)
         found.state = SimpleNamespace(device=object(), request_redraw=lambda: self.redraws.append(1))
-        found.layers = webgpuzones.ProbeLayers()
+        found.layers = framezones.ProbeLayers()
         found.probe = SimpleNamespace(layers=8)
         found.lit_by = object()
         found._zones = SimpleNamespace(probe_version=0)
@@ -56,17 +56,17 @@ class TestAZonesImageLight:
     @pytest.mark.tolerates_failures
     def test_a_refused_upload_is_tried_once_for_each_edit(self, environment, monkeypatch, errors):
         light = scenes.image_light()
-        monkeypatch.setattr(webgpuibl, 'upload_light', lambda *args: None)
+        monkeypatch.setattr(environmentprobe, 'upload_light', lambda *args: None)
         self.frame(environment, light)
         held = self.frame(environment, light)
-        monkeypatch.setattr(webgpuibl, 'upload_light', refuse)
+        monkeypatch.setattr(environmentprobe, 'upload_light', refuse)
         light.intensity = 3.0
         self.redraws.clear()
         for _ in range(4):
             assert self.frame(environment, light) == held
         assert logged(errors, 'could not be uploaded') == 1
         assert len(self.redraws) == 1
-        monkeypatch.setattr(webgpuibl, 'upload_light', lambda *args: None)
+        monkeypatch.setattr(environmentprobe, 'upload_light', lambda *args: None)
         light.intensity = 4.0
         self.frame(environment, light)
         assert environment.layers.uploaded[light] == light.version
@@ -75,17 +75,17 @@ class TestAZonesImageLight:
     @pytest.mark.tolerates_failures
     def test_a_light_refused_the_first_time_is_uploaded_after_an_edit(self, environment, monkeypatch, errors):
         light = scenes.image_light()
-        monkeypatch.setattr(webgpuibl, 'upload_light', refuse)
+        monkeypatch.setattr(environmentprobe, 'upload_light', refuse)
         for _ in range(3):
             self.frame(environment, light)
         assert logged(errors, 'could not be uploaded') == 1
-        monkeypatch.setattr(webgpuibl, 'upload_light', lambda *args: None)
+        monkeypatch.setattr(environmentprobe, 'upload_light', lambda *args: None)
         light.intensity = 4.0
         self.frame(environment, light)
         assert environment.layers.uploaded[light] == light.version
 
     def test_a_refused_upload_raises_in_a_test(self, environment, monkeypatch):
-        monkeypatch.setattr(webgpuibl, 'upload_light', refuse)
+        monkeypatch.setattr(environmentprobe, 'upload_light', refuse)
         with pytest.raises(RuntimeError, match='refused'):
             self.frame(environment, scenes.image_light())
 
@@ -113,7 +113,7 @@ def test_a_text_that_cannot_be_made_is_tried_again_when_it_is_edited(monkeypatch
 @pytest.mark.needs_api('webgpu')
 @pytest.mark.tolerates_failures
 def test_a_generated_texture_that_cannot_be_drawn_is_logged_once(monkeypatch, errors):
-    monkeypatch.setattr(WebGPUPass, 'plan_capture', refuse)
+    monkeypatch.setattr(DevicePass, 'plan_capture', refuse)
     with scene_context(scenes.a_generated_cube_reflects_the_scene(), size=(32, 32), api='webgpu', ibl='off') as context:
         for _ in range(4):
             drawn_image(context)
@@ -127,5 +127,5 @@ def test_an_overlay_is_asked_again_and_each_run_of_failures_is_logged_once(error
     pass_ = SimpleNamespace(
         context=SimpleNamespace(windowsystem=SimpleNamespace(device=SimpleNamespace(api='webgpu'))), _failures=FailureLog(logging.getLogger('OpenGLContext.passes')))
     for expected in (1, 1, 1, 2):
-        WebGPUPass.encode_overlay(pass_, context, None, None)
+        DevicePass.encode_overlay(pass_, context, None, None)
         assert logged(errors, 'overlay could not be drawn') == expected

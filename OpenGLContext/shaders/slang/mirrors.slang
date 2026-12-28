@@ -1,4 +1,4 @@
-// The passes the reflection atlas takes (passes/webgpumirrors.py): a tile cleared, the atlas copied for the mirrors seen in mirrors to
+// The passes the reflection atlas takes (passes/device/mirroratlas.py): a tile cleared, the atlas copied for the mirrors seen in mirrors to
 // read, and its blurred levels.
 
 #include "_cover.slang"

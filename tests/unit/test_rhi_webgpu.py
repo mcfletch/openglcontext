@@ -283,7 +283,7 @@ class TestTheDeviceItself:
             texture.write(np.zeros((2, 2, 4), np.uint8), x=3, y=0)
 
     def test_a_closed_device_refuses_work(self):
-        from OpenGLContext.renderapi.webgpu import device as webgpudevice
+        from OpenGLContext.backends.webgpu import device as webgpudevice
 
         reason = webgpu_unavailable()
         if reason:
@@ -316,7 +316,7 @@ class NoDeviceAdapter(FakeAdapter):
 
 
 def test_an_adapter_that_makes_no_device_is_an_unavailable_device():
-    from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
+    from OpenGLContext.backends.webgpu.device import WebGPUDevice
 
     with pytest.raises(DeviceUnavailable, match=r'(?s)a GL adapter.*OpenGL.*Parent device is lost'):
         WebGPUDevice(NoDeviceAdapter('a GL adapter', 'Unknown', 'OpenGL'))
@@ -325,7 +325,7 @@ def test_an_adapter_that_makes_no_device_is_an_unavailable_device():
 class TestAdapterChoice:
     @pytest.fixture
     def choose(self):
-        from OpenGLContext.renderapi.webgpu.device import choose_adapter
+        from OpenGLContext.backends.webgpu.device import choose_adapter
 
         return choose_adapter
 
@@ -382,7 +382,7 @@ class TestAdapterBackends:
 
     @pytest.fixture
     def choose(self):
-        from OpenGLContext.renderapi.webgpu.device import choose_adapter
+        from OpenGLContext.backends.webgpu.device import choose_adapter
 
         return lambda asked, adapters=ALL_BACKENDS, **env: choose_adapter(adapters, asked, environ=env)
 
@@ -437,7 +437,7 @@ class TestAdapterBackends:
         assert named(choose('software', only_gl)) == 'llvmpipe (LLVM 20, 256 bits)'
 
     def test_an_opengl_adapter_named_for_a_software_rasteriser_is_software(self, choose):
-        from OpenGLContext.renderapi.webgpu.device import is_software
+        from OpenGLContext.backends.webgpu.device import is_software
 
         assert is_software(ALL_BACKENDS[3])
         assert not is_software(ALL_BACKENDS[2])
@@ -1267,7 +1267,7 @@ class TestVolumes:
 
 class TestDeviceLimits:
     def test_the_device_reads_more_textures_than_webgpu_guarantees_where_the_adapter_does(self, device):
-        from OpenGLContext.renderapi.webgpu import device as webgpudevice
+        from OpenGLContext.backends.webgpu import device as webgpudevice
 
         wanted = webgpudevice._wanted_limits(device.adapter.limits)
         assert wanted['max-sampled-textures-per-shader-stage'] == webgpudevice.STAGE_TEXTURES
@@ -1275,13 +1275,13 @@ class TestDeviceLimits:
         assert device.wgpu.limits['max-samplers-per-shader-stage'] >= webgpudevice.GUARANTEED_STAGE_LIMIT
 
     def test_an_adapter_that_offers_no_more_than_the_guaranteed_limit_is_asked_for_nothing_more(self):
-        from OpenGLContext.renderapi.webgpu import device as webgpudevice
+        from OpenGLContext.backends.webgpu import device as webgpudevice
 
         assert webgpudevice._wanted_limits({'max-sampled-textures-per-shader-stage': 16,
                                             'max-samplers-per-shader-stage': 16}) == {}
 
     def test_an_adapter_that_offers_a_few_more_is_asked_for_what_it_offers(self):
-        from OpenGLContext.renderapi.webgpu import device as webgpudevice
+        from OpenGLContext.backends.webgpu import device as webgpudevice
 
         assert webgpudevice._wanted_limits({'max-sampled-textures-per-shader-stage': 20,
                                             'max-samplers-per-shader-stage': 1000}) == {

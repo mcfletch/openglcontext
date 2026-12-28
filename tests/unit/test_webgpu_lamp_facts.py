@@ -6,7 +6,8 @@ same lamps, from a camera that has moved, asks neither.
 
 import pytest
 
-from OpenGLContext.passes import lightscope, webgpurayshadows
+from OpenGLContext.passes import lightscope
+from OpenGLContext.passes.device import rayshadows
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.helpers import scenes
@@ -20,7 +21,7 @@ SIZE = (64, 64)
 def asked(monkeypatch):
     """The count of calls to the two functions a frame asks of its lamps."""
     calls = {'casting_mask': 0, 'scoped_lights': 0}
-    casting_mask, scoped_lights = webgpurayshadows.casting_mask, lightscope.scoped_lights
+    casting_mask, scoped_lights = rayshadows.casting_mask, lightscope.scoped_lights
 
     def counted_mask(*args, **named):
         calls['casting_mask'] += 1
@@ -30,7 +31,7 @@ def asked(monkeypatch):
         calls['scoped_lights'] += 1
         return scoped_lights(*args, **named)
 
-    monkeypatch.setattr(webgpurayshadows, 'casting_mask', counted_mask)
+    monkeypatch.setattr(rayshadows, 'casting_mask', counted_mask)
     monkeypatch.setattr(lightscope, 'scoped_lights', counted_scoped)
     return calls
 
@@ -38,7 +39,7 @@ def asked(monkeypatch):
 def settled(context):
     for _ in range(20):
         drawn_image(context)
-        if not context._webgpuPass.frame_state.loading:
+        if not context._devicePass.frame_state.loading:
             break
     for _ in range(3):
         drawn_image(context)
@@ -71,7 +72,7 @@ def test_a_light_whose_shadows_are_turned_off_is_asked_again(asked):
         light.shadows = False
         drawn_image(context)
         assert asked['casting_mask'] == before['casting_mask'] + 1
-        assert context._webgpuPass.shadows.facts.dedicated == 0
+        assert context._devicePass.shadows.facts.dedicated == 0
 
 
 def test_a_light_that_becomes_scoped_is_asked_again(asked):
@@ -79,10 +80,10 @@ def test_a_light_that_becomes_scoped_is_asked_again(asked):
     light = next(each for each in children if isinstance(each, basenodes.DirectionalLight))
     with scene_context(children, size=SIZE, api='webgpu', ibl='off') as context:
         settled(context)
-        assert context._webgpuPass.shadows.facts.scoped == ()
+        assert context._devicePass.shadows.facts.scoped == ()
         setattr(light, 'global', False)
         drawn_image(context)
-        assert len(context._webgpuPass.shadows.facts.scoped) == 1
+        assert len(context._devicePass.shadows.facts.scoped) == 1
 
 
 def test_a_light_carried_by_a_transform_that_moves_draws_its_map_again():
@@ -92,7 +93,7 @@ def test_a_light_carried_by_a_transform_that_moves_draws_its_map_again():
     with scene_context(children, size=SIZE, api='webgpu', ibl='off', shadowCascades=2) as context:
         settled(context)
         drawn_image(context)
-        assert context._webgpuPass.shadow_passes_drawn == 0
+        assert context._devicePass.shadow_passes_drawn == 0
         carrier.translation = (-2, 5, 3)
         drawn_image(context)
-        assert context._webgpuPass.shadow_passes_drawn == 1
+        assert context._devicePass.shadow_passes_drawn == 1

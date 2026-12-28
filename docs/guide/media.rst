@@ -106,7 +106,7 @@ Hillaire (2015) gives the grid physically based medium parameters. ``plans/RT-RE
 `author's reconstruction of the GTA VI renderer <https://ben3d.ca/blog/gta-6-graphics-rendering-what-we-know-so-far>`_. The plan's row for it names a camera grid of 160 by 88 by 64 cells
 to 160 m with the local lights in it, which is the engine's default grid. The sections below say how the engine treats the distance beyond the grid and the lights.
 
-Source files: ``passes/webgpufog.py`` (the passes and their bindings), ``passes/fogvolume.py`` (the grid, the lights and the blocks, with no device),
+Source files: ``passes/device/fogpasses.py`` (the passes and their bindings), ``passes/fogvolume.py`` (the grid, the lights and the blocks, with no device),
 ``shaders/slang/fog_columns.slang``, ``fog_inject.slang``, ``fog_integrate.slang``, ``fog_apply.slang`` and ``_fog_grid.slang``. The scene's ``Fog`` node
 (``scenegraph/fog.py``) is the medium. Tests: ``tests/unit/test_fog_volume.py`` (the arithmetic), ``tests/unit/test_vulkan_volumetric_fog.py`` (drawn
 pictures against closed forms) and ``tests/unit/test_vulkan_aerial.py``.
@@ -155,11 +155,11 @@ Each cell is four floats (16 bytes): 14.4 MB for the default grid, 43 MB for the
 integrated copy, ``docs/vulkan.rst``). The Fog's fields (extinction, colour, anisotropy, height falloff and the rest) are in the table of :ref:`vulkan-volumetric-fog`.
 The function that reads the options and decides whether a frame is fogged is short:
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpufog.py
+.. literalinclude:: ../../OpenGLContext/passes/device/fogpasses.py
    :language: python
    :pyobject: plan_for
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpufog.py, plan_for
+   :caption: OpenGLContext/passes/device/fogpasses.py, plan_for
 
 ``plan_for`` returns None, and the frame is drawn without volumetric fog, when the option is off, when no ``Fog`` is bound, or when the Fog has neither an ``extinction`` nor a
 ``visibilityRange``. A frame that is fogged volumetrically leaves the Fog's fade by distance out of its draws (``NO_FOG``). A frame that is not keeps that fade, as the
@@ -169,7 +169,7 @@ Where the fog sits in the frame
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 The frame draws the lit colour, then the water, then the screen-space passes (reflections, bounce light, occlusion), then the fog, then the temporal resolve and the bloom, which tone-maps
-(``WebGPUPass.draw_frame``). The screen-space passes leave the water's pixels alone (:ref:`guide-media-water`). The fog reads the frame's colour and depth in linear light, so the medium's light is anti-aliased and tone-mapped with the surfaces. The rain and the weighted transparency are drawn into the colour pass ahead of it. Three passes make the fog:
+(``DevicePass.draw_frame``). The screen-space passes leave the water's pixels alone (:ref:`guide-media-water`). The fog reads the frame's colour and depth in linear light, so the medium's light is anti-aliased and tone-mapped with the surfaces. The rain and the weighted transparency are drawn into the colour pass ahead of it. Three passes make the fog:
 
 .. list-table::
    :widths: auto
@@ -227,7 +227,7 @@ metres, with directional lights first and the headlight left out. A frame with m
 ``RAYS`` 0
    The shadow maps of the lamps answer, with one hardware-filtered comparison each. The grid and the history blur the result, so the cascades and cubes need no further filter.
 
-The shader is compiled in both forms (the ``RAYS`` define selects the pipeline in ``WebGPUFog._pipeline``) and a frame uses one.
+The shader is compiled in both forms (the ``RAYS`` define selects the pipeline in ``DeviceFog._pipeline``) and a frame uses one.
 
 The phase function is one line of the shader:
 
@@ -345,7 +345,7 @@ The engine script ``media_fog.py`` draws a wall in a medium and reads this targe
 On the software Vulkan device (lavapipe) at 64 by 64 pixels, with a medium of 0.05 per metre and the default grid, after 12 frames, the lit wall at 5, 10 and 20 m reads 0.802, 0.624 and 0.379
 against the closed form 0.783, 0.610 and 0.370 (2.3 to 2.4 per cent high). The black wall in an even light of 0.5 reads 0.099, 0.188 and 0.311 against 0.109, 0.195 and 0.315.
 The grid has 64 slices and a cell samples one point of itself, and the tests hold the reads to 4 per cent of the closed form for the lit wall and to 0.012 for the black one.
-The script lists the passes of the last frame, which for this scene are the colour pass, three compute passes recorded by ``webgpufog.apply`` (the columns' depths, the inject and the integration), the apply pass into ``rgba16float``, and the final pass that tone-maps.
+The script lists the passes of the last frame, which for this scene are the colour pass, three compute passes recorded by ``fogpasses.apply`` (the columns' depths, the inject and the integration), the apply pass into ``rgba16float``, and the final pass that tone-maps.
 
 .. _guide-media-aerial:
 
@@ -411,14 +411,14 @@ The inject pass runs one thread for each cell and the apply pass one thread for 
      - 1.07
 
 The hero frame of ``plans/VULKAN-GPU-TIME.md`` (global illumination off, 3840 by 2160 from 1080p, Radeon 8060S, 2026-12-08) spends 0.55 ms in the fog. The figures of the petrol station are the medians of one run of 520 frames in which the four
-configurations took turns, 30 frames each. The time follows the cells and the pixels and not the scene. The debug target is ``fog.corrected``. ``WebGPUFog.measure()`` times the passes with timestamp queries, and the
-value is ``WebGPUFog.milliseconds``. Limits:
+configurations took turns, 30 frames each. The time follows the cells and the pixels and not the scene. The debug target is ``fog.corrected``. ``DeviceFog.measure()`` times the passes with timestamp queries, and the
+value is ``DeviceFog.milliseconds``. Limits:
 
 * The haze reads the sky only where the frame has an environment of its own (``ibl`` ``full`` with an ``HDRBackground``, an image-based light, or a face set). With the studio or ``ibl`` ``off`` it takes the medium's own colour.
 * Blended surfaces are fogged as if they were at the depth of the opaque surface behind them, since they write no depth. A hit shaded by traced reflections takes no fog.
 * The visibility of a light in the grid is that of the ray scene's casters or the shadow maps. A shape that neither holds casts no shaft.
 * At most 16 lights scatter and four have their visibility read.
-* A device that runs WGSL (``api='webgpu'``) draws with no volumetric fog: the passes are written in SPIR-V compute and fragment shaders (``webgpufog.unsupported_reason``).
+* A device that runs WGSL (``api='webgpu'``) draws with no volumetric fog: the passes are written in SPIR-V compute and fragment shaders (``fogpasses.unsupported_reason``).
 
 Alternatives
 ~~~~~~~~~~~~
@@ -438,7 +438,7 @@ Alternatives
      - Part of it: ``heightFalloff`` and ``baseHeight`` of the medium shape the grid's extinction and the closed form past it (``atmosphere.optical_depth``).
    * - Froxel grid with temporal accumulation (Wronski, Hillaire)
      - Lights, shadows and any density function, at the cost of the cells. Resolution is the grid's, blurred by the history, and the result lags a moving light.
-     - Yes, ``WebGPUFog``.
+     - Yes, ``DeviceFog``.
    * - Ray marching for each pixel
      - Pixel-sharp shafts, at a cost of pixels times steps (commonly 32 to 128 shadow reads a pixel), usually with a noise pattern to hide the banding. No grid, no history.
      - Not for fog. ``passes/volumepass.py`` marches X3D voxel volumes with up to 2048 samples a ray, which is volume rendering of data, not a medium lit by the scene (:ref:`x3d-volume-rendering`).
@@ -467,15 +467,15 @@ roughness of water on that grain. Water stands in puddles where the ground faces
 Tatarchuk and Isidoro (2006) present a rain system for city environments that an artist can direct, with the ripples and puddles on the streets among its parts. ``plans/RT-REALTIME-PARITY.md`` lists rain on surfaces, wet roughness and darkening, puddle
 reflections and falling rain lit by the scene as a goal after the `author's reconstruction of the GTA VI renderer <https://ben3d.ca/blog/gta-6-graphics-rendering-what-we-know-so-far>`_.
 
-Source files: ``scenegraph/weather.py`` (the ``Weather`` node), ``passes/webgpuweather.py`` (what the lit shader reads, with no device), ``shaders/slang/_weather.slang`` (the wet surface),
-``passes/webgpurain.py`` and ``shaders/slang/rain.slang`` (the streaks). Tests: ``tests/unit/test_vulkan_weather.py``, with ``test_weather_node.py`` and ``test_weather_rain.py`` for the node and the arithmetic. :doc:`../weather` is the
+Source files: ``scenegraph/weather.py`` (the ``Weather`` node), ``passes/device/weatherblock.py`` (what the lit shader reads, with no device), ``shaders/slang/_weather.slang`` (the wet surface),
+``passes/device/raindrawer.py`` and ``shaders/slang/rain.slang`` (the streaks). Tests: ``tests/unit/test_vulkan_weather.py``, with ``test_weather_node.py`` and ``test_weather_rain.py`` for the node and the arithmetic. :doc:`../weather` is the
 user guide, with the node's fields.
 
 A wet surface
 ~~~~~~~~~~~~~
 
 The ``weather`` option (env ``OPENGLCONTEXT_WEATHER``, off by default) compiles the wet surface into every lit pipeline. The frame block's last two vectors hold the scene's ``Weather``: wetness, puddles, rain and the clock, then
-the puddle frequency, the wind and a 1 that says the frame has weather (``webgpuweather.frame_block``). A frame without weather has zeros there.
+the puddle frequency, the wind and a 1 that says the frame has weather (``weatherblock.frame_block``). A frame without weather has zeros there.
 The lit shader (``_lit_shade.slang``) and the shading of a traced reflection's hit (``_rt_scene_hit.slang``) call ``wet_surface`` with the surface's albedo, roughness, metallic factor and its normal, and use what it returns. A surface sets its material's
 ``wettable`` field false to stay dry.
 
@@ -519,16 +519,16 @@ The rain is one instanced draw of quads with no vertex buffer. The place of a dr
 
 A drop's start is three hashed numbers in a box, advanced by its velocity (the fall speed, varied 0.85 to 1.15 by the drop, and nine tenths of the wind) times the clock. The line ``relative = relative - side * floor(relative / side + 0.5)`` wraps the
 drop into the box about the camera, so that the rain is a fixed field of drops that the camera passes through, and a drop stands still in the world as the camera moves. Two boxes hold the drops: the near box, of half-side ``rainRadius`` (14 m by default), and a far box 3.2 times as wide with three times as many drops, whose
-drops fade in as the near box's fade out. At a ``rainIntensity`` of 1, :math:`16{,}384 + 3 \cdot 16{,}384 = 65{,}536` streaks are drawn, and rain falls to 45 m from the eye (``webgpurain.streaks_drawn``).
+drops fade in as the near box's fade out. At a ``rainIntensity`` of 1, :math:`16{,}384 + 3 \cdot 16{,}384 = 65{,}536` streaks are drawn, and rain falls to 45 m from the eye (``raindrawer.streaks_drawn``).
 
 A streak at a distance is thinner than a pixel. The pass widens it to at least 1.1 pixels and lengthens it to at least 6, and keeps at least 0.3 of the light of a pixel, because a drop that thin is blurred by its fall and by the exposure, and
 a coverage computed from its geometry would lose it:
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpurain.py
+.. literalinclude:: ../../OpenGLContext/passes/device/raindrawer.py
    :language: python
    :pyobject: streak_extent
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpurain.py, streak_extent
+   :caption: OpenGLContext/passes/device/raindrawer.py, streak_extent
 
 A streak is lit by the lights of the tile it is in (the tile lists of :ref:`vulkan-lights`), at most 16 of them, by each light's colour, distance and cone, and by a phase factor that scatters forward:
 
@@ -611,7 +611,7 @@ gives the share of each: about 2 per cent of the light reflects looking straight
 Light that has crossed the water is attenuated by the Beer-Lambert law of :ref:`the first section <guide-media-equation>`, and the extinction differs by wavelength: red goes first in clear water, which turns what is deep green and blue.
 The sun's light bent by the waves gathers on the bed in bright patterns, the caustics.
 
-Source files: ``passes/webgpuwater.py`` (the pass and its data), ``shaders/slang/water.slang`` (the shading), ``water_depth.slang`` (a copy of the frame's depth), ``_lit_waves.slang`` (the wave field, which the vertex stage and
+Source files: ``passes/device/tracedwater.py`` (the pass and its data), ``shaders/slang/water.slang`` (the shading), ``water_depth.slang`` (a copy of the frame's depth), ``_lit_waves.slang`` (the wave field, which the vertex stage and
 the caustics read). Tests: ``tests/unit/test_vulkan_ray_water.py`` (pictures, caustics, foam, the body and the films), ``tests/unit/test_webgpu_water.py``. :ref:`water-traced` in the water guide has the pass's options and the style fields.
 ``plans/RT-REALTIME-PARITY.md`` lists traced reflection and refraction of the sheet as a goal after the `author's reconstruction of the GTA VI renderer <https://ben3d.ca/blog/gta-6-graphics-rendering-what-we-know-so-far>`_.
 
@@ -621,17 +621,17 @@ Data flow
 With ``water.traced`` on (env ``OPENGLCONTEXT_RAY_WATER``, off by default) on a device that traces reflections (ray queries, a table of 1,024 textures), reads depth texel by texel and renders to ``r32float``, a sheet is not a blended surface. Its draw is not among
 the blended steps, and the pass shades it once, after the opaque surfaces are lit and before the screen-space passes:
 
-.. literalinclude:: ../../OpenGLContext/passes/devicescreen.py
+.. literalinclude:: ../../OpenGLContext/passes/device/screenstage.py
    :language: python
    :pyobject: DeviceScreen.encode_water
    :lineno-match:
-   :caption: OpenGLContext/passes/devicescreen.py, DeviceScreen.encode_water
+   :caption: OpenGLContext/passes/device/screenstage.py, DeviceScreen.encode_water
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpuwater.py
+.. literalinclude:: ../../OpenGLContext/passes/device/tracedwater.py
    :language: python
    :pyobject: eligible
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpuwater.py, eligible
+   :caption: OpenGLContext/passes/device/tracedwater.py, eligible
 
 A draw is a sheet when a wave moves its mesh and it is drawn once, on its own, with no skin, no instancing, no wireframe and no glass. The pass copies the lit picture (a texture of the colour target's format, ``rgba16float`` with bloom) and then records three passes over the sheets:
 
@@ -651,7 +651,7 @@ The reflection is traced apart from the draw that shades the sheet because a com
 The inputs of the sheet's fragment:
 
 * The opaque depth, as a texture, and the copy of the lit colour.
-* The frame before: its finished colour (``WebGPUFrameHistory``) and the opaque depth it was drawn with, copied to an ``r32float`` texture at the end of the pass (``water_depth.slang``). A reflection ray's hit that was on screen a frame ago reads its colour there.
+* The frame before: its finished colour (``ColorHistory``) and the opaque depth it was drawn with, copied to an ``r32float`` texture at the end of the pass (``water_depth.slang``). A reflection ray's hit that was on screen a frame ago reads its colour there.
 * The sheet's block: the wave field's rows, the medium's colour and visibility, the refraction index, the foam and film settings, and the world-to-sheet matrix that the wave field is a function of.
 * The ray scene, with its hit records, and the tile lists of the lights, for the rays toward the lights.
 * The traced reflection.
@@ -791,7 +791,7 @@ The coverage :math:`1 - \prod(1-a_i)` is exact, and is the coverage that sorted 
 one pass over the transparent surfaces with two render targets computes every term, and a second pass lays the result over the frame. The method is an approximation: sorted blending weights a layer by the layers in front of it, and this one weights by :math:`w_i`, which can depend only on the layer's own opacity and depth.
 It is exact for one layer and for layers whose weights follow the order of their depth. Where the weights do not follow it, the result is the average of the layers, which the example below measures.
 
-Source files: ``passes/webgpuoit.py`` (the targets, the blend states, the runs of draws), ``shaders/slang/pbr_lit.slang`` (``fragment_weighted``) and ``shaders/slang/oit.slang`` (the composite). The GL pass has the same in ``passes/oit.py`` and ``shaders/_oit_inc.glsl``. The option is ``orderIndependentTransparency``
+Source files: ``passes/device/oittargets.py`` (the targets, the blend states, the runs of draws), ``shaders/slang/pbr_lit.slang`` (``fragment_weighted``) and ``shaders/slang/oit.slang`` (the composite). The GL pass has the same in ``passes/oit.py`` and ``shaders/_oit_inc.glsl``. The option is ``orderIndependentTransparency``
 (env ``OPENGLCONTEXT_ORDER_INDEPENDENT_TRANSPARENCY``, on by default). Tests: ``tests/unit/test_webgpu_oit.py`` (the composite, the runs, the order independence of a drawn frame).
 
 The two targets
@@ -808,12 +808,12 @@ The lit shader's weighted entry point shades the fragment with the lit shader's 
 
 The first target holds :math:`c\,a\,w` in rgb. The second holds :math:`a\,w`. The blend states do the sums:
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpuoit.py
+.. literalinclude:: ../../OpenGLContext/passes/device/oittargets.py
    :language: python
    :start-at: ACCUMULATE_BLEND = BlendState(
    :end-at: ACCUMULATE_BLEND = BlendState(
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpuoit.py, ACCUMULATE_BLEND
+   :caption: OpenGLContext/passes/device/oittargets.py, ACCUMULATE_BLEND
 
 The colour terms are ``ONE, ONE, ADD``: the target adds the fragment's output. The alpha terms are ``ZERO, ONE_MINUS_SRC_ALPHA``: the target's alpha becomes its alpha times :math:`1 - a`, the running product of what the layers let through. The targets are cleared to
 (0, 0, 0, 1), nothing added and all the light let through (``CLEAR``). The first is ``rgba16float`` and the second ``r16float``. The pipeline tests depth against the opaque surfaces' depth (``LESS_EQUAL``) and writes none, so a
@@ -888,19 +888,19 @@ Runs, and why the composite recurs in the pass list
 The frame sorts its blended draws farthest first by the eye-space depth of each shape's origin, then cuts the list into runs. A run of draws that go through the targets is one weighted step. A draw that blends in order (text, and any shape for which ``Shape.drawsWeighted()`` is false: an appearance with a program of its own, a
 blend or depth mode, or a geometry that blends in order) cuts the run. It is drawn over the frame after the weighted run before it, so that text in front of a surface hides what is behind the text:
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpuoit.py
+.. literalinclude:: ../../OpenGLContext/passes/device/oittargets.py
    :language: python
    :pyobject: runs_of
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpuoit.py, runs_of
+   :caption: OpenGLContext/passes/device/oittargets.py, runs_of
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpupass.py
+.. literalinclude:: ../../OpenGLContext/passes/device/devicepass.py
    :language: python
-   :pyobject: WebGPUPass.plan_steps
+   :pyobject: DevicePass.plan_steps
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpupass.py, WebGPUPass.plan_steps
+   :caption: OpenGLContext/passes/device/devicepass.py, DevicePass.plan_steps
 
-A weighted step is two passes: a render pass into the two targets, which clears them, and the composite. So a frame has one such pair for each weighted run. With one run, the passes of a frame of three overlapping veils are the colour pass, the weighted pass (``rgba16float`` with one extra attachment, clearing) and ``webgpuoit.compose``. With a text between two veils
+A weighted step is two passes: a render pass into the two targets, which clears them, and the composite. So a frame has one such pair for each weighted run. With one run, the passes of a frame of three overlapping veils are the colour pass, the weighted pass (``rgba16float`` with one extra attachment, clearing) and ``oittargets.compose``. With a text between two veils
 (``tests/helpers/scenes/order_independent_transparency.veils_and_text``), the list has two pairs: colour pass, weighted pass, composite, the pass of the text, weighted pass, composite. Each weighted step reuses the same two targets and clears them. A debug read of ``oit.accumulated`` or ``oit.weights`` shows the **last** run of the frame.
 A frame that draws into a captured view (a mirror, a zone's probe, each face of a cube) or into each part of an X3D layer stack has its own runs there, and composites into that view's colour target (``draw_frame``, where ``targets.compose(frame, held.color, face or 0)`` follows the pass of each weighted step).
 The targets are made once for each size and kept; a frame with no blended draw makes none.
@@ -914,13 +914,13 @@ Glass: transmission and the backdrop
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 A material with ``KHR_materials_transmission`` lets light through and bends it. A blended surface cannot show that: it adds the colour behind it at the pixel's own place. The glass is drawn by the lit shader with a copy of the opaque picture to read. The transmission mode (``transmission``, env
-``OPENGLCONTEXT_TRANSMISSION``) chooses among three routings (``webgpuglass.route``):
+``OPENGLCONTEXT_TRANSMISSION``) chooses among three routings (``glassdraws.route``):
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpuglass.py
+.. literalinclude:: ../../OpenGLContext/passes/device/glassdraws.py
    :language: python
    :pyobject: route
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpuglass.py, route
+   :caption: OpenGLContext/passes/device/glassdraws.py, route
 
 In ``full`` the frame copies the opaque colour into a backdrop (``Backdrop.record``): an ``rgba8unorm`` texture with a mip chain down to one texel on the longer side, each level one bilinear read of the level above (blits in one step of the frame on Vulkan, a draw of ``transmission.slang`` for each on WebGPU), and
 the glass is drawn over it, farthest first. In a frame of 64 pixels that is 7 levels. ``blend`` draws glass as a blended surface of opacity ``1 - transmission``, no less than 0.08, which is what a software adapter does under ``auto``. ``off`` draws it solid. A draw that blends already goes with the blended ones and transmits nothing.
@@ -943,7 +943,7 @@ other glass: both draw over the same backdrop, farthest first, and the nearer gl
 Volume scatter
 ~~~~~~~~~~~~~~
 
-``KHR_materials_volume_scatter`` describes a material (skin, wax, marble) that scatters light inside its volume. The engine draws the shapes with that extension into a 32-bit float target before the colour passes (``webgpuscatter.ScatterTargets``, ``fragment_scatter``): the light their diffuse transmission takes in, in rgb, and the distance in front of the eye
+``KHR_materials_volume_scatter`` describes a material (skin, wax, marble) that scatters light inside its volume. The engine draws the shapes with that extension into a 32-bit float target before the colour passes (``scattertargets.ScatterTargets``, ``fragment_scatter``): the light their diffuse transmission takes in, in rgb, and the distance in front of the eye
 in alpha. The lit pass reads the buffer texel by texel at 55 golden-angle offsets around each fragment of a scattering material, weighted by the Burley diffusion profile over the distance between the two points (``subsurface_light``, ``_lit_scatter.slang``). This is a screen-space approximation of light that has scattered many times: the profile gives the
 spread, and the buffer gives the light that entered nearby. The buffer is drawn before the colour passes and read by them, so the pass order is scatter, then the colour pass, and a blended surface reads an empty buffer and gets no subsurface light. :ref:`webgpu-volume-scatter` has the details. Tests: ``tests/unit/test_webgpu_scatter.py``, ``tests/unit/test_vulkan_volume_scatter.py``.
 
@@ -1018,14 +1018,14 @@ Try it
 #. ``oglc-fog-demo`` (from ``openglcontext-raytrace-demo``): ``f`` switches the fog, ``[`` and ``]`` halve and double its density, ``a`` steps the anisotropy, ``s`` the sun and ``l`` the lamps. ``--ray-shadows`` traces the shafts' visibility and ``--taa taau --render-scale 0.5`` draws at half size.
 #. ``oglc-weather-demo --weather storm``: ``1`` to ``4`` set dry, wet, rain and a storm. Walk the street and watch the puddles keep their place as the camera moves.
 #. ``oglc-water-demo``: ``w`` switches the water between traced and blended and planar-mirrored, ``c`` between a calm canal and a choppy one. Compare the bed through the water.
-#. Open ``fog.corrected``, ``oit.accumulated`` and ``oit.weights`` with ``webgpudebug.picture(context, name)`` after a few frames, and list the frame's passes with ``PassLog.attach(context.windowsystem.device)``. The debug targets are in :ref:`frame-debug-targets`.
+#. Open ``fog.corrected``, ``oit.accumulated`` and ``oit.weights`` with ``debugtargets.picture(context, name)`` after a few frames, and list the frame's passes with ``PassLog.attach(context.windowsystem.device)``. The debug targets are in :ref:`frame-debug-targets`.
 #. ``OPENGLCONTEXT_ORDER_INDEPENDENT_TRANSPARENCY=0`` draws every blended surface in order. ``OPENGLCONTEXT_TRANSMISSION=blend`` draws glass as a blended surface, and ``off`` solid.
 
 Debugging
 ~~~~~~~~~
 
-The targets of this chapter are ``fog.corrected``, ``oit.accumulated`` (rgb the sum of :math:`c\,a\,w`, alpha the product of :math:`1 - a`) and ``oit.weights`` (the sum of :math:`a\,w`). ``WebGPUFog.measure()`` times the fog's three passes. ``scripts/gpu_pass_profile.py`` prints the GPU time of each pass of a frame, and ``PassLog`` lists the passes in order: the fog shows as two
-``webgpufog.apply`` compute passes and a render pass into ``rgba16float``, the weighted draws as a pass with one extra attachment followed by ``webgpuoit.compose``, and the water as a pass named for ``webgpuwater``.
+The targets of this chapter are ``fog.corrected``, ``oit.accumulated`` (rgb the sum of :math:`c\,a\,w`, alpha the product of :math:`1 - a`) and ``oit.weights`` (the sum of :math:`a\,w`). ``DeviceFog.measure()`` times the fog's three passes. ``scripts/gpu_pass_profile.py`` prints the GPU time of each pass of a frame, and ``PassLog`` lists the passes in order: the fog shows as two
+``fogpasses.apply`` compute passes and a render pass into ``rgba16float``, the weighted draws as a pass with one extra attachment followed by ``oittargets.compose``, and the water as a pass named for ``tracedwater``.
 
 References
 ----------

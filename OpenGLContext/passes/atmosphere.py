@@ -17,7 +17,7 @@ from typing import NamedTuple, Optional, cast
 
 import numpy as np
 
-from OpenGLContext.passes import webgpuscene
+from OpenGLContext.passes.device import framescene
 from OpenGLContext.scenegraph.fog import Aerial
 
 __all__ = [
@@ -32,7 +32,7 @@ BLEND_START = 0.5
 #: The lowest the sky is sampled for the haze, as the vertical part of a unit direction: a ray that looks at the ground takes the
 #: haze of the sky just above the horizon.
 HORIZON = 0.03
-#: The level of the prefiltered environment the haze is read from (``PREFILTER_LEVELS`` of :mod:`OpenGLContext.passes.webgpuibl` has
+#: The level of the prefiltered environment the haze is read from (``PREFILTER_LEVELS`` of :mod:`OpenGLContext.passes.device.environmentprobe` has
 #: 5, from the sharp environment to a roughness of 1): a blur of about a quarter of the sky.
 HAZE_LOD = 2.5
 
@@ -138,15 +138,15 @@ def sun_of(rows: np.ndarray, to_world: Optional[np.ndarray] = None) -> tuple[np.
 
     Both are zero where there is none.  ``to_world`` is the row-vector matrix that carries the direction out of eye space.
     """
-    from OpenGLContext.passes import webgpulights  # noqa: PLC0415 kept with its use
+    from OpenGLContext.passes.device import lighttiles  # noqa: PLC0415 kept with its use
 
     nothing = np.zeros(3), np.zeros(3)
     if not len(rows):
         return nothing
-    directional = np.flatnonzero(rows[:, webgpulights.KIND] == 1)
+    directional = np.flatnonzero(rows[:, lighttiles.KIND] == 1)
     if not len(directional):
         return nothing
-    strengths = webgpulights.importances(rows[directional])
+    strengths = lighttiles.importances(rows[directional])
     row = rows[directional[int(np.argmax(strengths))]]
     toward = -np.asarray(row[12:15], dtype=np.float64)
     length = np.linalg.norm(toward)
@@ -155,7 +155,7 @@ def sun_of(rows: np.ndarray, to_world: Optional[np.ndarray] = None) -> tuple[np.
     toward = toward / length
     if to_world is not None:
         toward = toward @ np.asarray(to_world, dtype=np.float64)[:3, :3]
-    return toward, np.asarray(row[webgpulights.COLOUR], dtype=np.float64) * float(row[webgpulights.INTENSITY])
+    return toward, np.asarray(row[lighttiles.COLOUR], dtype=np.float64) * float(row[lighttiles.INTENSITY])
 
 
 def sky_of(available: bool, scale: float = 1.0, lod: float = HAZE_LOD) -> SkyLight:
@@ -212,7 +212,7 @@ def apply_block(atmosphere: Atmosphere, sky: SkyLight, sun: tuple[np.ndarray, np
         (*(radiance * aerial.sun_glow), sky.lod),
         (*eye[3, :3], 0.0),
     ], dtype=np.float32)
-    block = webgpuscene.matrix_bytes(eye) + rows.tobytes()
+    block = framescene.matrix_bytes(eye) + rows.tobytes()
     assert len(block) == BLOCK_BYTES
     return block
 

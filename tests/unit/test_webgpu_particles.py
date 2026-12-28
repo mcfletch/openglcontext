@@ -72,7 +72,7 @@ class TestTheDrawOfAFrame:
             real = drawer._rows.write
             drawer._rows.write = lambda *arguments, **named: (writes.append(1), real(*arguments, **named))[1]
             frame = context.drawingPass().frame_state.frames
-            from OpenGLContext.passes.webgpunodes import NodeFrame
+            from OpenGLContext.passes.device.nodedrawers import NodeFrame
 
             for _ in range(2):
                 drawer.upload(NodeFrame(None, np.eye(4), np.eye(4), np.eye(4), 1.0, 0, False, False, (0, 0.0, (0, 0, 0)), SIZE, serial=frame + 1),
@@ -166,12 +166,12 @@ class TestManySystemsInAFrame:
         return [scenes.particle_view(), scenes.sun(), *placed]
 
     def test_the_view_volume_and_the_lights_are_made_once_for_all_of_them(self, monkeypatch):
-        from OpenGLContext.passes import webgpuscene, webgpustore
+        from OpenGLContext.passes.device import framescene, staticstore
 
         planes, packs = [], []
-        real_planes, real_pack = webgpustore.frustum_planes, webgpuscene.LightRecord.pack
-        monkeypatch.setattr(webgpustore, 'frustum_planes', lambda *a, **k: (planes.append(1), real_planes(*a, **k))[1])
-        monkeypatch.setattr(webgpuscene.LightRecord, 'pack', lambda self: (packs.append(1), real_pack(self))[1])
+        real_planes, real_pack = staticstore.frustum_planes, framescene.LightRecord.pack
+        monkeypatch.setattr(staticstore, 'frustum_planes', lambda *a, **k: (planes.append(1), real_planes(*a, **k))[1])
+        monkeypatch.setattr(framescene.LightRecord, 'pack', lambda self: (packs.append(1), real_pack(self))[1])
         with scene_context(self.scene(), size=SIZE, api='webgpu', ibl='off') as context:
             drawn_image(context)
             planes.clear()
@@ -205,7 +205,7 @@ class TestEmittersOfOneLook:
 
     @staticmethod
     def uploads(count, frames=4):
-        from OpenGLContext.passes.webgpuparticles import ParticleDrawer
+        from OpenGLContext.passes.device.particledrawer import ParticleDrawer
         from OpenGLContext.scenegraph.particles import ParticleEmitter
 
         steps, nodes = [], []
@@ -233,7 +233,7 @@ class TestEmittersOfOneLook:
         assert len(nodes) >= 4 and set(steps) == {'ParticleEmitter'}
 
     def test_a_swarm_small_on_screen_is_stepped_every_third_frame(self):
-        from OpenGLContext.passes.webgpuparticles import ParticleDrawer
+        from OpenGLContext.passes.device.particledrawer import ParticleDrawer
         from OpenGLContext.scenegraph.particles import FAR_INTERVAL
 
         uploaded = []

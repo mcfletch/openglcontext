@@ -11,9 +11,8 @@ from vrml import protofunctions
 import OpenGLContext
 from OpenGLContext import rendersettings, renderoptions
 from OpenGLContext.contextdefinition import ContextDefinition
-from OpenGLContext.passes import (
-    fogvolume, ibl, lightchoice, quality, shading, tonemapping, uploadbudget, webgpulights, webgpurayshadows, zoneprobes,
-)
+from OpenGLContext.passes import fogvolume, ibl, lightchoice, quality, shading, tonemapping, uploadbudget, zoneprobes
+from OpenGLContext.passes.device import lighttiles, rayshadows
 from OpenGLContext.testing.paths import tests_root
 
 OPTIONS = renderoptions.OPTIONS
@@ -131,8 +130,8 @@ def test_defaults_that_depend_on_the_frame():
     ('maximumLights', lightchoice.MAX_SHADED_LIGHTS), ('iblStudioFill', ibl.STUDIO_FILL),
     ('fog.haloLights', fogvolume.HALO_LIGHTS), ('fog.range', fogvolume.DEFAULT_RANGE),
     ('fog.grid', (fogvolume.DEFAULT_COLUMNS, fogvolume.DEFAULT_ROWS, fogvolume.DEFAULT_SLICES)),
-    ('zoneCaptureFaces', zoneprobes.FACES_PER_FRAME), ('lights.sampleFrom', webgpulights.SELECT_FROM),
-    ('shadowing.maskLights', webgpurayshadows.MASK_LIGHTS), ('drawing.uploadMilliseconds', uploadbudget.DEFAULT_MILLISECONDS),
+    ('zoneCaptureFaces', zoneprobes.FACES_PER_FRAME), ('lights.sampleFrom', lighttiles.SELECT_FROM),
+    ('shadowing.maskLights', rayshadows.MASK_LIGHTS), ('drawing.uploadMilliseconds', uploadbudget.DEFAULT_MILLISECONDS),
 ])
 def test_the_table_agrees_with_the_constant_of_the_module(name, value):
     assert _plain(OPTIONS[name].default) == _plain(value)

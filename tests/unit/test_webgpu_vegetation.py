@@ -2,7 +2,7 @@
 import numpy as np
 import pytest
 
-from OpenGLContext.passes import webgpuvegetation
+from OpenGLContext.passes.device import vegetationdrawer
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.testing.scenes import draw_scene, drawn_image, scene_context
 from tests.unit import webgpu_layer_scenes as scenes
@@ -78,8 +78,8 @@ class TestWhatTheLayersOfAViewShare:
     def layers(self, context, monkeypatch, nodes):
         """The blocks the drawers of ``nodes`` write in one frame, and how many times the values of a view were worked out for them."""
         made, blocks = [], []
-        view_values = webgpuvegetation.view_values
-        monkeypatch.setattr(webgpuvegetation, 'view_values', lambda *a: made.append(1) or view_values(*a))
+        view_values = vegetationdrawer.view_values
+        monkeypatch.setattr(vegetationdrawer, 'view_values', lambda *a: made.append(1) or view_values(*a))
         for node in nodes:
             ring = drawer_of(context, node).ring
             monkeypatch.setattr(ring, 'add', lambda block, add=ring.add: blocks.append(block) or add(block))
