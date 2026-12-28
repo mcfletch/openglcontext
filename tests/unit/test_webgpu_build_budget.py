@@ -217,5 +217,5 @@ def test_a_frame_of_several_views_is_loading_until_none_of_them_left_a_shape(mon
         drawn_image(context)
         passing = webgpu_pass(context)
         assert passing.frame_state.loading
-        assert passing._unbuilt >= sum(counts) - 4
-        assert context.shapesPreparing() == passing._unbuilt
+        assert passing.shapes.unbuilt >= sum(counts) - 4
+        assert context.shapesPreparing() == passing.shapes.unbuilt

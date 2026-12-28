@@ -8,6 +8,7 @@ the frame before asks no shape for anything.
 import numpy as np
 import pytest
 
+from OpenGLContext.passes.devicecrowds import DeviceCrowds  # noqa: E402 after the skip
 from OpenGLContext.character.crowd import Crowd
 from OpenGLContext.passes import webgpucrowd
 from OpenGLContext.passes.webgpupass import WebGPUPass
@@ -59,7 +60,7 @@ class Figures:
 
     def fresh(self):
         """The records of a plan made by asking every shape."""
-        self.pass_._crowd_rows.forget()
+        self.pass_.crowds.rows.forget()
         return records_of(self.plan())
 
 
@@ -211,7 +212,7 @@ class TestTheRecordsOfAllTheGroupsAreMadeTogether:
     def groups(self, context):
         figures = Figures(context)
         figures.columns()
-        return list(figures.pass_._crowd_rows.groups)
+        return list(figures.pass_.crowds.rows.groups)
 
     def camera(self, x=0.0):
         camera = np.eye(4)
@@ -266,7 +267,7 @@ class TestAPosedCrowd:
             crowd.update(1 / 60.0, mode=context)
             kept = records_of(pass_.prepare(context))
             assert pass_.report().crowd_groups
-            pass_._crowd_rows.forget()
+            pass_.crowds.rows.forget()
             fresh = records_of(pass_.prepare(context))
             assert kept == fresh
             joints = {np.frombuffer(kept[0], np.float32).reshape(-1, webgpucrowd.OBJECT_BYTES // 4)[row, -1] for row in range(8)}
@@ -281,7 +282,7 @@ class TestAPosedCrowd:
                 self.frames(context, crowd, 2)
                 for _ in range(2):
                     if not columns:
-                        context._webgpuPass._crowd_rows.forget()
+                        context._webgpuPass.crowds.rows.forget()
                     crowd.update(1 / 60.0, mode=context)
                     image = drawn_image(context).astype(int)
                 pictures.append(image)
@@ -296,12 +297,12 @@ class TestAPosedCrowd:
             crowd.update(1 / 60.0, mode=context)
             kept = records_of(pass_.prepare(context))
             assert pass_.report().crowd_groups
-            pass_.skin_palette().flush()
-            palette = pass_.skin_palette()
+            pass_.skin.skin_palette().flush()
+            palette = pass_.skin.skin_palette()
             stored = palette._copy[:palette.used].copy()
-            pass_._crowd_rows.forget()
+            pass_.crowds.rows.forget()
             fresh = records_of(pass_.prepare(context))
-            pass_.skin_palette().flush()
+            pass_.skin.skin_palette().flush()
             assert kept == fresh
             assert np.array_equal(stored, palette._copy[:palette.used])
 
@@ -314,7 +315,7 @@ class TestAPosedCrowd:
                 self.frames(context, crowd, 2)
                 for _ in range(3):
                     if not columns:
-                        context._webgpuPass._crowd_rows.forget()
+                        context._webgpuPass.crowds.rows.forget()
                     crowd.update(1 / 60.0, mode=context)
                     image = drawn_image(context).astype(int)
                 pictures.append(image)
@@ -327,11 +328,11 @@ class TestAPosedCrowd:
             context.platform.setPosition((0, 2, 14))
             self.frames(context, crowd)
             pass_ = context._webgpuPass
-            assert figures < pass_.instance_minimum()
+            assert figures < pass_.frame_state.instance_minimum()
             crowd.update(1 / 60.0, mode=context)
             kept = records_of(pass_.prepare(context))
             assert pass_.report().crowd_groups and len(kept) == 1
-            pass_._crowd_rows.forget()
+            pass_.crowds.rows.forget()
             assert records_of(pass_.prepare(context)) == kept
 
     def test_the_picture_of_a_few_posed_figures_is_the_one_each_drawn_on_its_own_makes(self, monkeypatch):
@@ -341,7 +342,7 @@ class TestAPosedCrowd:
             with scene_context(roots, size=SIZE, api='webgpu', ibl='off') as context:
                 context.platform.setPosition((0, 2, 14))
                 if not columns:
-                    monkeypatch.setattr(WebGPUPass, 'crowds_allowed', lambda self, view: False)
+                    monkeypatch.setattr(DeviceCrowds, 'crowds_allowed', lambda self, view: False)
                 self.frames(context, crowd, 2)
                 for _ in range(2):
                     crowd.update(1 / 60.0, mode=context)
@@ -383,7 +384,7 @@ class TestAPosedCrowd:
                 planned = pass_.prepare(context)
                 (batch,) = planned.crowd_casters
                 kept = np.array(batch.local())
-            pass_._crowd_rows.forget()
+            pass_.crowds.rows.forget()
             planned = pass_.prepare(context)
             (batch,) = planned.crowd_casters
             assert np.abs(kept - np.array(batch.local())).max() < 1e-9

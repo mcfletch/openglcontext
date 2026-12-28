@@ -335,7 +335,7 @@ class TestOnTheDevice:
         with scene_context(children, size=SIZE, api='webgpu', ibl='off') as context:
             for _ in range(2):
                 drawn_image(context)
-            palette = context._webgpuPass.skin_palette()
+            palette = context._webgpuPass.skin.skin_palette()
             written = []
             real = palette.buffer.write
             palette.buffer.write = lambda data, offset=0: written.append((offset, len(data))) or real(data, offset)

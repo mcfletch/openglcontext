@@ -19,7 +19,7 @@ def webgpu_is_available():
 
 
 def drawer_of(context, geometry):
-    return context.drawingPass()._drawers[geometry]
+    return context.drawingPass().layer_nodes.drawers[geometry]
 
 
 def kept(device, slot, parts=1):

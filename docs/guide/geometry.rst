@@ -114,14 +114,14 @@ too large for a page draws from buffers of its own. Meshes on one page that bind
 
 A shape may be held where ``storable`` is true:
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpupass.py
+.. literalinclude:: ../../OpenGLContext/passes/devicestored.py
    :language: python
-   :pyobject: WebGPUPass.storable
+   :pyobject: DeviceStored.storable
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpupass.py, WebGPUPass.storable
+   :caption: OpenGLContext/passes/devicestored.py, DeviceStored.storable
 
 A shape that blends, is glass or scatters light, mirrors, is skinned, waves, is a billboard card, or stands for placements (an
-``InstancedShape``) is drawn by the per-shape path. ``WebGPUPass.stores`` also turns the store off for a view that has a picking
+``InstancedShape``) is drawn by the per-shape path. ``DeviceStored.stores`` also turns the store off for a view that has a picking
 event, a wireframe or point shading, a light scope, a state of its own, or ``instancing`` off.
 
 The key that groups the store's shapes into runs is the page, the maps, the mapping, the extras, the culling, the winding and whether the
@@ -147,7 +147,7 @@ A held shape that moves is written into its column, and the store keeps it apart
 Instancing and collapse
 ~~~~~~~~~~~~~~~~~~~~~~~
 
-Shapes that the store does not hold can still share a draw. ``WebGPUPass.collapse`` groups the opaque draws whose ``group_key`` matches
+Shapes that the store does not hold can still share a draw. ``DeviceShapes.collapse`` groups the opaque draws whose ``group_key`` matches
 and whose winding is the same once placed. A group of four or more (``OPENGLCONTEXT_INSTANCE_MIN``, 4 by default) becomes one instanced
 draw whose records hold each member's matrices and material factors. A shape of placements (an ``InstancedShape`` or
 ``EXT_mesh_gpu_instancing``) is a group of its own at any count. ``OPENGLCONTEXT_INSTANCING=0``, or the ``instancing`` field, turns the
@@ -155,11 +155,11 @@ step off. The instance records of a frame are limited to the device's storage bi
 
 What is left after grouping goes through ``pooled_runs``: draws of pooled meshes on one page with the same maps are made one multi-draw:
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpupass.py
+.. literalinclude:: ../../OpenGLContext/passes/deviceshapes.py
    :language: python
-   :pyobject: WebGPUPass.pooled_draw
+   :pyobject: DeviceShapes.pooled_draw
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpupass.py, WebGPUPass.pooled_draw
+   :caption: OpenGLContext/passes/deviceshapes.py, DeviceShapes.pooled_draw
 
 Sixty-four boxes of one size and one material, drawn on a software device, make one draw with instancing and sixty-four without
 (``python docs/guide/examples/geometry_gbuffer.py --counts``, lavapipe, 2026-12-08; ``tests/unit/test_guide_geometry.py`` holds the numbers).

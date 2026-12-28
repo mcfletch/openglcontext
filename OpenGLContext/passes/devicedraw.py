@@ -1071,3 +1071,10 @@ def tail_glows(tail: bytes, threshold: float) -> bool:
 def emits(draw: 'Draw') -> bool:
     """Whether ``draw`` is one ``lights.emissive`` makes lights of where its material glows: an opaque triangle mesh, drawn, not posed or waved."""
     return draw.kind == 'mesh' and not (draw.blended or draw.glass or draw.skin is not None or draw.waved or draw.world is None or draw.shadow_only)
+
+
+def oit_enabled(context: Any) -> bool:
+    """Whether blended surfaces are drawn order-independently: the definition's ``orderIndependentTransparency``."""
+    from OpenGLContext.passes import oit  # noqa: PLC0415 the GL pass's module imports GL
+
+    return oit.enabled(context)

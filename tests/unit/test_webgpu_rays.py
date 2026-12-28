@@ -1013,7 +1013,7 @@ def _frame_ends(unbuilt, pending, waiting=0):
     scene = RayScene()
     if pending is not None:
         scene.made = SimpleNamespace(scene=SimpleNamespace(pending=pending), waiting=waiting)
-    stand_in = SimpleNamespace(_temporal=None, _occlusion=None, _reflections=None, _glass_reflections=None, _traced_bounce=None, _bounce=None, _unbuilt=unbuilt, _levels=SimpleNamespace(warming=0), _ray_scene=scene, _probe_grid=None, _first_load=FirstLoad())
+    stand_in = SimpleNamespace(_temporal=None, _occlusion=None, _reflections=None, _glass_reflections=None, _traced_bounce=None, _bounce=None, shapes=SimpleNamespace(unbuilt=unbuilt), _levels=SimpleNamespace(warming=0), _ray_scene=scene, _probe_grid=None, _first_load=FirstLoad())
     stand_in.unmade = MethodType(WebGPUPass.unmade, stand_in)
     context = _Context()
     WebGPUPass.ask_for_convergence(stand_in, context)

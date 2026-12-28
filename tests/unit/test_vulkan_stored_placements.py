@@ -6,7 +6,7 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
-from OpenGLContext.passes import devicedraw, devicerayscene, webgpupass, webgpustore  # noqa: E402 after the skip
+from OpenGLContext.passes import devicedraw, devicerayscene, devicestored, webgpustore  # noqa: E402 after the skip
 from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
 from OpenGLContext.scenegraph import basenodes  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.instancedshape import InstancedShape, placement_matrices  # noqa: E402 after the skip
@@ -28,7 +28,7 @@ def available(monkeypatch):
     reason = vulkan_unavailable(prefer='software')
     if reason:
         pytest.skip(reason)
-    monkeypatch.setattr(webgpupass, 'PLACED_STILL', STILL)
+    monkeypatch.setattr(devicestored, 'PLACED_STILL', STILL)
 
 
 def looks(colour):
@@ -106,7 +106,7 @@ def test_a_set_is_drawn_as_it_is_alone(available, monkeypatch, name, after):
     """The picture is that of the set collapsed into a draw of its own, in the first frame of an edit and when the set stands still again."""
     found, was, _now = pictured(EDITS[name], after)
     assert was is not None and len(was.columns) == 15
-    monkeypatch.setattr(webgpupass, 'PLACED_STILL', 10 ** 6)
+    monkeypatch.setattr(devicestored, 'PLACED_STILL', 10 ** 6)
     alone, none, _now = pictured(EDITS[name], after)
     assert none is None
     assert np.abs(found - alone).max() <= 1

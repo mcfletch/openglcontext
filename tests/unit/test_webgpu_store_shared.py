@@ -6,6 +6,7 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
+from OpenGLContext.passes.devicestored import DeviceStored  # noqa: E402 after the skip
 from OpenGLContext.passes import devicedraw  # noqa: E402 after the skip
 from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
 from OpenGLContext.passes.webgpupass import WebGPUPass  # noqa: E402 after the skip
@@ -55,7 +56,7 @@ def pictures(monkeypatch, build, change=None):
     found, entries = [], 0
     for storing in (True, False):
         if not storing:
-            monkeypatch.setattr(WebGPUPass, 'stores', lambda *given: False)
+            monkeypatch.setattr(DeviceStored, 'stores', lambda *given: False)
         children = build()
         with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off') as context:
             drawn(context)

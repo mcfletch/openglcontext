@@ -271,7 +271,6 @@ class DeviceMirrors:
                      window: tuple[int, int]) -> list['Planned']:
         from OpenGLContext.multiview.strategy import ViewFrame  # noqa: PLC0415 the GL pass's module
         from OpenGLContext.multiview.views import View  # noqa: PLC0415 kept with its use
-        from OpenGLContext.passes import reflection  # noqa: PLC0415 kept with its use
         from OpenGLContext.passes.reflectionplanner import ReflectionPlanner  # noqa: PLC0415 kept with its use
 
         context, device, zones = of.context, of.device, of.zones
@@ -291,7 +290,7 @@ class DeviceMirrors:
         self.read_sight()
         planner.hidden = self._hidden
         size, budget = self._budget(context, of.traced, window)
-        records = [webgpumirrors.mirror_record(shape, path, path.transformMatrix(), self._host.bounds_of(shape), np.identity(4)) for shape, path in mirrors]
+        records = [webgpumirrors.mirror_record(shape, path, path.transformMatrix(), self._host.statics.bounds_of(shape), np.identity(4)) for shape, path in mirrors]
         if self._base_view is None:
             self._base_view = View()
         frames = []
@@ -386,7 +385,6 @@ class DeviceMirrors:
         The mirror's own surface is left out, and so is a mirror in the view whose reflection for it is drawn this frame for the first
         time (the view is drawn again the next frame, when that reflection is there to read).
         """
-        from OpenGLContext.passes import reflection  # noqa: PLC0415 kept with its use
 
         mirror = draw.mirror
         camera = webgpugenerated.FixedCamera(mirror.modelView, mirror.projection)

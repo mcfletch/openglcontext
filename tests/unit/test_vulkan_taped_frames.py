@@ -12,6 +12,7 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
+from OpenGLContext.passes.deviceshapes import DeviceShapes  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan import frame as vulkan_frame  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan import commands, device as vulkan_device, quirks  # noqa: E402 the import skips above
 from OpenGLContext.debug.passlog import PassLog  # noqa: E402 the import skips above
@@ -547,7 +548,7 @@ def moving_scene():
 def frames_of(options, taped, monkeypatch, count=8):
     """The pictures of ``count`` frames in which a box moves, and how many passes were played from their words."""
     # Every shape is made in the frame that asks for it, whatever the time.
-    monkeypatch.setattr(webgpupass.WebGPUPass, 'build_budget', lambda self, loading: devicedraw.BuildBudget(math.inf, sys.maxsize))
+    monkeypatch.setattr(DeviceShapes, 'build_budget', lambda self, loading: devicedraw.BuildBudget(math.inf, sys.maxsize))
     moved, children = moving_scene()
     pictures = []
     with scene_context(children, size=(64, 64), api='vulkan', software=True, **options) as context:

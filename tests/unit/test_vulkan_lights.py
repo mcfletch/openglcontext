@@ -7,6 +7,7 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
+from OpenGLContext.passes.devicestored import DeviceStored  # noqa: E402 after the skip
 from OpenGLContext.passes import webgpudebug, webgpulights, webgpurayshadows  # noqa: E402 after the skip
 from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
 from OpenGLContext.passes.webgpupass import WebGPUPass  # noqa: E402 after the skip
@@ -210,7 +211,7 @@ class TestEmissiveLights:
     @pytest.mark.parametrize('stored', [True, False], ids=['static store', 'drawn by the pass'])
     def test_the_light_comes_from_the_shape_whether_or_not_the_store_holds_it(self, monkeypatch, stored):
         if not stored:
-            monkeypatch.setattr(WebGPUPass, 'stores', lambda *given: False)
+            monkeypatch.setattr(DeviceStored, 'stores', lambda *given: False)
         view = planned_lights(scenes.neon_street(), lights={'emissive': True}, shadows=False)
         assert view.count == webgpu_emitters_parts()
 

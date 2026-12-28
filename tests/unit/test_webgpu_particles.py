@@ -74,7 +74,7 @@ class TestTheDrawOfAFrame:
         node = scenes.emitter()
         with scene_context([scenes.particle_view(), node], size=SIZE, api='webgpu', ibl='off') as context:
             drawn_image(context)
-            drawer = context.drawingPass()._drawers[node]
+            drawer = context.drawingPass().layer_nodes.drawers[node]
             writes = []
             real = drawer._rows.write
             drawer._rows.write = lambda *arguments, **named: (writes.append(1), real(*arguments, **named))[1]

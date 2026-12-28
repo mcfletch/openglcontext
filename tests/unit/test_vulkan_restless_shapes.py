@@ -4,6 +4,7 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
+from OpenGLContext.passes.devicestored import DeviceStored  # noqa: E402 after the skip
 from OpenGLContext.passes import devicestatics, webgpupass  # noqa: E402 after the skip
 from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
 from OpenGLContext.passes.webgpustore import StaticStore  # noqa: E402 after the skip
@@ -56,7 +57,7 @@ class TestAShapeWhoseLookIsSetEveryFrame:
     def test_the_picture_is_the_one_drawn_with_no_store(self, monkeypatch, alpha):
         def pictures(held):
             if not held:
-                monkeypatch.setattr(webgpupass.WebGPUPass, 'stores', lambda *given: False)
+                monkeypatch.setattr(DeviceStored, 'stores', lambda *given: False)
             children, materials = field(alpha)
             found = []
             with scene(children, shadows=True) as context:
@@ -71,7 +72,7 @@ class TestAShapeWhoseLookIsSetEveryFrame:
     def test_a_picture_scrolled_by_its_texture_transform_is_the_one_drawn_with_no_store(self, monkeypatch):
         def pictures(held):
             if not held:
-                monkeypatch.setattr(webgpupass.WebGPUPass, 'stores', lambda *given: False)
+                monkeypatch.setattr(DeviceStored, 'stores', lambda *given: False)
             children, materials = field()
             stripes = np.zeros((8, 8, 3), np.uint8)
             stripes[:, :4] = (255, 40, 0)

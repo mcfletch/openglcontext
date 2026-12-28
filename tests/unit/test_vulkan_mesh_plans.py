@@ -108,7 +108,7 @@ def test_plans_of_draws_no_frame_has_made_lately_are_let_go_and_made_again_by_th
         pool = webgpu_pass(context)
         made = [key for key in pool.recorder.groups.plans if key[0] == 'mesh']
         assert made
-        pool._frames += GROUP_FRAMES + 1
+        pool.frame_state.frames += GROUP_FRAMES + 1
         pool.recorder.let_go(pool.frame_number)
         assert not [key for key in pool.recorder.groups.plans if key[0] == 'mesh']
         after = drawn_image(context).astype(int)
@@ -152,7 +152,7 @@ def test_the_draws_of_a_crowd_name_their_static_and_do_not_hold_it():
         pool = webgpu_pass(context)
         for fresh in (False, True):
             if fresh:
-                pool._crowd_rows.forget()
+                pool.crowds.rows.forget()
             planned = pool.prepare(context)
             groups = [each for each in planned.draws if each.instanced and each.run_key is None]
             assert groups and all(each.token is not None for each in groups)

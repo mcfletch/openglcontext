@@ -1,6 +1,7 @@
 """A WebGPU pass given a new device starts as a new pass does: nothing made on the first one, and nothing planned for the frames drawn on it, is left."""
 
 import collections
+import inspect
 import enum
 import weakref
 
@@ -9,6 +10,7 @@ import pytest
 
 from OpenGLContext.passes import webgpupass
 from OpenGLContext.passes.devicestate import FrameState
+from OpenGLContext.passes.renderstats import RenderStats
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.unit import webgpu_mirror_scenes as mirror_scenes
@@ -28,7 +30,9 @@ def differences(held, fresh, path, depth=0):
     """
     if held is fresh or depth > DEPTH:
         return []
-    if depth and isinstance(held, (webgpupass.WebGPUPass, FrameState)):
+    if inspect.ismethod(held):
+        return []  # a request of the pass that a part holds
+    if depth and isinstance(held, (webgpupass.WebGPUPass, FrameState, RenderStats)):
         return []  # what the parts share: the pass, whose attributes are compared from the top, and the state it keeps between devices
     if type(held) is not type(fresh):
         return ['%s is a %s, a new pass has a %s' % (path, type(held).__name__, type(fresh).__name__)]

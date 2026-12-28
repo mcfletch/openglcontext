@@ -1,7 +1,10 @@
-"""The state the parts of a device pass share: the context, the device, the count of frames and what the frame being drawn does.
+"""The state the parts of a device pass share: the context, the device, the count of frames and what the frame being
+drawn does.
 
-:class:`FrameState` is held by the pass and by each of its parts.  It holds what four or more of them read, and the two requests each
-makes of the context: that it log something once (:meth:`FrameState.note`) and that it draw another frame (:meth:`FrameState.request_redraw`).
+:class:`FrameState` is held by the pass and by each of its parts.  It holds what four or more of them read, and the two
+requests each
+makes of the context: that it log something once (:meth:`FrameState.note`) and that it draw another frame
+(:meth:`FrameState.request_redraw`).
 """
 
 from __future__ import annotations
@@ -9,6 +12,7 @@ from __future__ import annotations
 import logging
 from typing import Any, Optional
 
+from OpenGLContext import renderoptions
 from OpenGLContext.render.device import Device
 
 log = logging.getLogger(__name__)
@@ -42,6 +46,16 @@ class FrameState:
         if key not in self._noted:
             self._noted.add(key)
             log.log(level, message)
+
+    def instancing_enabled(self) -> bool:
+        """Whether shapes that draw alike are collapsed: the definition's ``instancing``, else
+        ``OPENGLCONTEXT_INSTANCING``."""
+        return renderoptions.option_flag(self.context, 'instancing')
+
+    @staticmethod
+    def instance_minimum() -> int:
+        """The fewest instances worth one instanced draw: ``OPENGLCONTEXT_INSTANCE_MIN``, 4 where it is unset."""
+        return int(renderoptions.env_number_once('OPENGLCONTEXT_INSTANCE_MIN', 4, integer=True))
 
     def request_redraw(self) -> None:
         """Ask the context for another frame."""

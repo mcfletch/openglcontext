@@ -1,6 +1,8 @@
-"""What each shape is drawn with on a device: its mesh, its material's blocks, maps and layers, and the state of its pipeline.
+"""What each shape is drawn with on a device: its mesh, its material's blocks, maps and layers, and the state of its
+pipeline.
 
-:class:`DeviceStatics` makes a shape's :class:`~OpenGLContext.passes.devicedraw.Static` when the shape is first drawn and keeps it while no
+:class:`DeviceStatics` makes a shape's :class:`~OpenGLContext.passes.devicedraw.Static` when the shape is first drawn
+and keeps it while no
 field it was made from has been set.  It holds the meshes the statics share and the table of textures their runs read.
 """
 
@@ -27,7 +29,9 @@ from OpenGLContext.render.device import (
 )
 from OpenGLContext.passes import (webgpumaptable, webgpumeshpool, webgpuprepare, webgpuwatch)
 from OpenGLContext.scenegraph import drawproperties, rendermodes, texturemapping
-from OpenGLContext.scenegraph.texturelayers import COORD_SET, COORD_VOLUME, KIND_2D, KIND_3D, KIND_CUBE, MAX_LAYERS, texture_layers
+from OpenGLContext.scenegraph.texturelayers import (
+    COORD_SET, COORD_VOLUME, KIND_2D, KIND_3D, KIND_CUBE, MAX_LAYERS, texture_layers,
+)
 from OpenGLContext.scenegraph.physicalmaterial import two_sided
 from OpenGLContext.scenegraph.lightmap import lightmap_strength
 from OpenGLContext.scenegraph.meshdata import geometry_arrays
@@ -37,8 +41,10 @@ from vrml.x3d import nodes as x3dnodes
 log = logging.getLogger(__name__)
 
 
-#: A shape whose static was made again :data:`RESTLESS_AFTER` times, each within :data:`RESTLESS_WITHIN` frames of the last, has a look that is being
-#: animated (a scrolling texture, a pulsing colour).  It is drawn by itself until its static has been left alone for :data:`RESTLESS_FRAMES` frames,
+#: A shape whose static was made again :data:`RESTLESS_AFTER` times, each within :data:`RESTLESS_WITHIN` frames of the
+#: last, has a look that is being
+#: animated (a scrolling texture, a pulsing colour).  It is drawn by itself until its static has been left alone for
+#: :data:`RESTLESS_FRAMES` frames,
 #: since holding it anew makes the runs, the kept walks and what is made from them again each time.
 RESTLESS_AFTER = 4
 
@@ -62,9 +68,11 @@ class DeviceStatics:
         self._changes = changes
         self.layers_bound = True
         self.meshes: 'weakref.WeakKeyDictionary[Any, Mesh]' = weakref.WeakKeyDictionary()
-        #: The static each shape was last made, which is drawn while the frame's budget defers the shape's rebuild after a field of it was set.
+        #: The static each shape was last made, which is drawn while the frame's budget defers the shape's rebuild after
+        #: a field of it was set.
         self._last_statics: 'weakref.WeakKeyDictionary[Any, Static]' = weakref.WeakKeyDictionary()
-        #: The frame each shape's static was last made again in, and how many times in a row it was within :data:`RESTLESS_WITHIN` frames.
+        #: The frame each shape's static was last made again in, and how many times in a row it was within
+        #: :data:`RESTLESS_WITHIN` frames.
         self._remade: 'weakref.WeakKeyDictionary[Any, tuple[int, int]]' = weakref.WeakKeyDictionary()
         #: The table of textures the static store's draws read their maps from, on a device that has one.
         self.map_table: Optional[webgpumaptable.MapTable] = None
@@ -109,18 +117,21 @@ class DeviceStatics:
         assert resources is not None
         if held is not None:
             return held
-        if not self.tabling(device) or resources.layers is not self.textures.no_layers(device) or resources.extension[0] is not self.textures.white_array(device):
+        if (not self.tabling(device) or resources.layers is not self.textures.no_layers(device)
+                or resources.extension[0] is not self.textures.white_array(device)):
             return resources
         if self.map_table is None:
             self.map_table = webgpumaptable.MapTable(device, self.textures.white(device))
         row = self.map_table.row_for(resources, resources.textures)
         if row is None:
             return resources
-        key = ('shell', *resources.samplers, *resources.extension, *resources.layers.textures, *resources.layers.samplers,
+        key = ('shell', *resources.samplers, *resources.extension, *resources.layers.textures,
+            *resources.layers.samplers,
                resources.layers.cube, resources.layers.volume)
         shell = self.textures.resources.get(key)
         if shell is None:
-            shell = self.textures.resources[key] = Resources((), resources.samplers, resources.extension, resources.layers)
+            shell = self.textures.resources[key] = Resources((), resources.samplers, resources.extension,
+                resources.layers)
             shell.tabled = True
         static.shell = shell
         static.stored_tail = webgpumaptable.with_row(static.tail, row)
@@ -136,8 +147,10 @@ class DeviceStatics:
     def static_for(self, device: Device, shape: Any, budget: Optional['BuildBudget'] = None) -> Optional[Static]:
         """What ``shape`` draws with: the one made for an earlier frame while no field it was made from has been set.
 
-        A shape that cannot be built is logged once and answers a static that draws nothing, which a field set on the shape clears.
-        With a ``budget`` that is spent, the static the shape had before a field of it was set, and None for a shape that has had none:
+        A shape that cannot be built is logged once and answers a static that draws nothing, which a field set on the
+        shape clears.
+        With a ``budget`` that is spent, the static the shape had before a field of it was set, and None for a shape
+        that has had none:
         the frame draws the shape as it was, or without it, and the next makes it.
         """
         cache = self.context.cache
@@ -145,18 +158,21 @@ class DeviceStatics:
         if held is not None and held.device is device and held.current():
             return cast(Static, held)
         last = self._last_statics.get(shape)
-        if last is not None and not (last.device is device and last.mesh is self.meshes.get(getattr(shape, 'geometry', None))):
+        if last is not None and not (last.device is device and last.mesh is self.meshes.get(getattr(shape, 'geometry',
+            None))):
             last = None
         if budget is not None and not budget.allows(last is not None):
             return last
         began = time.perf_counter()
-        if budget is not None and self.ahead is not None and not self.ahead.ready(shape, budget.patience(last is not None)):
+        if budget is not None and self.ahead is not None and not self.ahead.ready(shape,
+            budget.patience(last is not None)):
             budget.waited(time.perf_counter() - began, last is not None)
             return last
         try:
             made = self.complete_static(device, shape)
         except Exception:  # noqa: BLE001 one shape's failure must not take the frame with it
-            log.exception('the shape %r could not be prepared for %s and is left out until a field of it is set', shape, device.api)
+            log.exception('the shape %r could not be prepared for %s and is left out until a field of it is set',
+                shape, device.api)
             made = Static(device, 'none')
         self.note_remade(shape)
         self._last_statics[shape] = made
@@ -167,22 +183,26 @@ class DeviceStatics:
         return made
 
     def complete_static(self, device: Device, shape: Any) -> Static:
-        """:meth:`build_static`'s static with what the shape itself says of it: its bounds, its shadows and its place in the ray scene."""
+        """:meth:`build_static`'s static with what the shape itself says of it: its bounds, its shadows and its place in
+        the ray scene."""
         made = self.build_static(device, shape)
         made.volume = self.volume_of(shape)
         made.bounded = made.volume is not None
         state = shapestate.state_of(shape)
-        # A PBRMesh's arrays are relative to its origin; a geometry that draws through one answers them with the origin added.
+        # A PBRMesh's arrays are relative to its origin; a geometry that draws through one answers them with the origin
+        # added.
         geometry = shape.geometry
         made.placed = isinstance(geometry, PBRMesh) and geometry.meshOrigin() is not None
-        made.casts, made.shadow_only, made.rays, made.proxied = state.casts, state.shadow_only, state.rays, state.proxied
+        made.casts, made.shadow_only = state.casts, state.shadow_only
+        made.rays, made.proxied = state.rays, state.proxied
         # The ray scene holds triangles where their arrays put them, and a skinned mesh's are where its pose puts them.
         made.posed_rays = made.rays and made.skin is not None
         made.rays = made.rays and made.skin is None
         return made
 
     def note_remade(self, shape: Any) -> None:
-        """Count the static of ``shape`` being made again, where it had one; not while a world loads, whose pictures arrive one after another."""
+        """Count the static of ``shape`` being made again, where it had one; not while a world loads, whose pictures
+        arrive one after another."""
         if self.state.loading or shape not in self._last_statics:
             return
         frame, times = self._remade.get(shape, (self.state.frames, 0))
@@ -205,7 +225,8 @@ class DeviceStatics:
         return volume
 
     def has_bounds(self, shape: Any) -> bool:
-        """Whether ``shape`` has a bounding volume with points, which is what the GL pass asks of each shape before it trims its projection."""
+        """Whether ``shape`` has a bounding volume with points, which is what the GL pass asks of each shape before it
+        trims its projection."""
         from OpenGLContext.scenegraph import boundingvolume  # noqa: PLC0415 kept with its use
 
         if hasattr(shape, 'worldSphere'):
@@ -215,6 +236,15 @@ class DeviceStatics:
         except (AttributeError, boundingvolume.UnboundedObject):
             return False
         return True
+
+    def bounds_of(self, shape: Any) -> Any:
+        """``shape``'s bounding volume, or None for a shape with none."""
+        from OpenGLContext.scenegraph import boundingvolume  # noqa: PLC0415 kept with its use
+
+        try:
+            return shape.boundingVolume(self)
+        except (AttributeError, boundingvolume.UnboundedObject):
+            return None
 
     def mesh_pool(self, device: Device) -> webgpumeshpool.DeviceMeshPool:
         """The pages of ``device`` that pooled meshes are on, made with the first."""
@@ -258,9 +288,11 @@ class DeviceStatics:
                 if content is None and skin is None and pools:
                     mesh = self.meshes[geometry] = Mesh.in_pool(device, self.mesh_pool(device), arrays, ready)
                 elif content is None and skin is not None and device.multi_draw:
-                    # A skinned mesh's vertices are those of its rest pose for as long as it lives, so it is on a page of skinned meshes, which the
+                    # A skinned mesh's vertices are those of its rest pose for as long as it lives, so it is on a page
+                    # of skinned meshes, which the
                     # static store draws figures from in runs.
-                    mesh = self.meshes[geometry] = Mesh.in_pool(device, self.mesh_pool(device), arrays, None, skin=skin, estimate=estimate)
+                    mesh = self.meshes[geometry] = Mesh.in_pool(device, self.mesh_pool(device), arrays, None,
+                        skin=skin, estimate=estimate)
                 elif content is None and ready is not None:
                     mesh = self.meshes[geometry] = Mesh.of(device, ready)
                 elif content is None:
@@ -269,9 +301,11 @@ class DeviceStatics:
                     key = (content, estimate, None if skin is None else webgpuskin.skin_digest(skin))
                     shared = self._contents.get(key)
                     if shared is None and skin is not None and device.multi_draw:
-                        shared = self._contents[key] = Mesh.in_pool(device, self.mesh_pool(device), arrays, None, skin=skin, estimate=estimate)
+                        shared = self._contents[key] = Mesh.in_pool(device, self.mesh_pool(device), arrays, None,
+                            skin=skin, estimate=estimate)
                     elif shared is None and skin is None and pools:
-                        # The shapes of equal triangles draw from the one range of a page, and those that differ from ranges of the same pages.
+                        # The shapes of equal triangles draw from the one range of a page, and those that differ from
+                        # ranges of the same pages.
                         shared = self._contents[key] = Mesh.in_pool(device, self.mesh_pool(device), arrays, ready)
                     elif shared is None:
                         shared = self._contents[key] = Mesh(device, arrays, skin=skin, estimate=estimate)
@@ -280,8 +314,10 @@ class DeviceStatics:
         appearance = shape.appearance or None
         static = self.mesh_static(device, shape, mesh, arrays, back=False)
         static.mirror = self.is_mirror(shape)
-        if (static.group_key is not None and not (static.blended or static.glass or static.scatters or static.mirror or static.fog_depths)
-                and static.card is None and not hasattr(shape, 'instancePlacements') and not getattr(shape, 'shadowOnly', False)):
+        if (static.group_key is not None and not (static.blended or static.glass or static.scatters or static.mirror
+            or static.fog_depths)
+                and static.card is None and not hasattr(shape, 'instancePlacements')
+                    and not getattr(shape, 'shadowOnly', False)):
             static.crowd_key = static.group_key
         if static.transmissive:
             static.captured = self.mesh_static(device, shape, mesh, arrays, back=False, transmission='off')
@@ -296,7 +332,8 @@ class DeviceStatics:
 
     def mesh_static(self, device: Device, shape: Any, mesh: Mesh, arrays: Any, back: bool,
                     transmission: Optional[str] = None) -> Static:
-        """The static of a shape's triangles drawn with the material of its front faces, or of its back faces where ``back``.
+        """The static of a shape's triangles drawn with the material of its front faces, or of its back faces where
+        ``back``.
 
         ``transmission`` is the mode its glass is drawn under, the definition's where it is None.
         """
@@ -322,8 +359,10 @@ class DeviceStatics:
         plan, held_layers = self.layer_resources(device, chain, static, arrays, geometry)
         static.resources = self.textures.resources_for(device, maps, extension, held_layers)
         alpha_mode, cutoff = pbrpass.appearance_alpha(appearance)
-        routed = webgpuglass.route(self.transmission_of(material), transmission or self.transmission_mode(), alpha_mode == 'BLEND')
-        static.transmissive = self.transmission_of(material) > 0.0 and (transmission or self.transmission_mode()) != 'off'
+        routed = webgpuglass.route(self.transmission_of(material), transmission or self.transmission_mode(),
+            alpha_mode == 'BLEND')
+        static.transmissive = self.transmission_of(material) > 0.0 and (transmission
+            or self.transmission_mode()) != 'off'
         if routed.opacity is not None:
             opacity = routed.opacity
         # A shape with a back material draws a side at a time, each culling the other.
@@ -334,13 +373,15 @@ class DeviceStatics:
         fill = drawproperties.fill_style(getattr(appearance, 'fillProperties', None))
         static.mapping = webgpuscene.mapping_bytes(
             mapping, webgpuglass.glass_bytes(factors, routed.transmission),
-            webgpumaterial.pack_extension(factors, layers, fill, webgpumaterial.wire_winding(static.cull, static.front_face)),
+            webgpumaterial.pack_extension(factors, layers, fill,
+                webgpumaterial.wire_winding(static.cull, static.front_face)),
             plan.block)
         mask = webgpuscene.map_bits(channel for channel, found in maps.items() if found is not None)
         reads_more = chain is not None and any(
             kind and (layer.coordinate == COORD_VOLUME or (layer.coordinate == COORD_SET and layer.set == 1))
             for layer, kind in zip(chain.layers, plan.kinds))
-        static.extras = webgpuscene.wants_extras(mask, mapping, webgpumaterial.wants_tangents(factors, layers), reads_more)
+        static.extras = webgpuscene.wants_extras(mask, mapping, webgpumaterial.wants_tangents(factors, layers),
+            reads_more)
         if mesh.skin_data is not None:
             # A posed vertex turns its tangent too, so the second buffer is always bound; the draw reads the palette.
             static.skin, static.extras = geometry, True
@@ -348,7 +389,8 @@ class DeviceStatics:
             # The fog depths are in the second buffer.
             static.fog_depths, static.extras = True, True
         lightmap = lightmap_strength(material)
-        if maps.get('lightmap') and getattr((getattr(material, 'textures', None) or {}).get('lightmap'), 'directional', False):
+        if maps.get('lightmap') and getattr((getattr(material, 'textures', None) or {}).get('lightmap'), 'directional',
+            False):
             mask |= webgpuscene.LIGHTMAP_DIRECTIONAL
         static.tail = webgpuscene.object_tail(
             factors, opacity, mask, 'COLOR_0' in arrays.attributes, lightmap,
@@ -363,7 +405,8 @@ class DeviceStatics:
             static.wave = geometry
         atlas = maps.get('baseColor') or maps.get('emissive')
         static.card = webgpustate.card_row(material, atlas.width if atlas is not None and atlas.width else 1)
-        # Glass that blends draws alone, in the order of its origins; so does water, which each draw moves by a wave of its own.  Shapes of one skinned mesh
+        # Glass that blends draws alone, in the order of its origins; so does water, which each draw moves by a wave of
+        # its own.  Shapes of one skinned mesh
         # are in one pose, so they group.
         static.group_key = None if (routed.glass and routed.blended) or sides or static.wave is not None else (
             static.mesh, static.resources, static.mapping, static.extras, static.cull, static.front_face)
@@ -373,7 +416,8 @@ class DeviceStatics:
     def with_modes(self, static: Static, appearance: Any, shape: Any) -> None:
         """Give ``static`` the blending and depth state of ``appearance``'s BlendMode and DepthMode.
 
-        A BlendMode makes the shape blended.  A shape with either is drawn by itself; one that stands for placements keeps them
+        A BlendMode makes the shape blended.  A shape with either is drawn by itself; one that stands for placements
+        keeps them
         as the one instanced draw of its own.
         """
         static.modes = rendermodes.device_modes(appearance)
@@ -387,7 +431,8 @@ class DeviceStatics:
             self.state.note('modes:depthRange', 'DepthMode.depthRange is not drawn on WebGPU or Vulkan')
 
     def transmission_mode(self) -> str:
-        """How transmissive draws are drawn: ``full``, ``blend`` or ``off``, as :func:`~OpenGLContext.passes.transmission.resolve_mode` chooses for the definition's ``transmission``.
+        """How transmissive draws are drawn: ``full``, ``blend`` or ``off``, as
+        :func:`~OpenGLContext.passes.transmission.resolve_mode` chooses for the definition's ``transmission``.
 
         ``auto`` is ``full`` on a hardware adapter and ``blend`` on a software one.  The answer is
         kept for the life of the device, as the GL pass keeps its own.
@@ -405,7 +450,9 @@ class DeviceStatics:
     @staticmethod
     def transmission_of(material: Any) -> float:
         """The transmission factor of a PhysicalMaterial, 0 for any other material."""
-        from OpenGLContext.scenegraph.physicalmaterial import ChannelMaterial, source_of  # noqa: PLC0415 kept with its use
+        from OpenGLContext.scenegraph.physicalmaterial import (  # noqa: PLC0415 kept with its use
+            ChannelMaterial, source_of,
+        )
 
         source = source_of(material)
         if not isinstance(source, ChannelMaterial):
@@ -424,7 +471,8 @@ class DeviceStatics:
         for channel in webgpuscene.MAP_CHANNELS:
             node = held.get(channel)
             movie = isinstance(node, MovieTexture)
-            picture = self.textures.movie_of(device, node, static) if movie else self.textures.picture_of(device, node) if node else None
+            picture = self.textures.movie_of(device, node, static) if movie else self.textures.picture_of(device,
+                node) if node else None
             if picture is not None:
                 texture, state, width = picture
                 found[channel] = Map(texture, self.textures.sampler_for(device, state), width)
@@ -433,17 +481,20 @@ class DeviceStatics:
             elif isinstance(node, x3dnodes.RenderedTexture):
                 target = self.textures.generated_target(device, node, static)
                 state = webgpuscene.sampler_state(node, target.size)
-                found[channel] = Map(target.texture, self.textures.sampler_for(device, self.textures.depth_sampler(state) if target.depth_map else state))
+                found[channel] = Map(target.texture, self.textures.sampler_for(device,
+                    self.textures.depth_sampler(state) if target.depth_map else state))
             else:
                 found[channel] = None
                 if node and not movie:
-                    # A picture that comes to a node that has none is found when the node's ``image`` is no longer what it was.
+                    # A picture that comes to a node that has none is found when the node's ``image`` is no longer what
+                    # it was.
                     static.pictures.append((node, getattr(node, 'image', None)))
         return found
 
     def layer_resources(self, device: Device, table: Any, static: Static, arrays: Any, geometry: Any
                         ) -> tuple[webgpulayers.LayerPlan, Layers]:
-        """The layer fields and the textures of the chain ``table`` (:func:`~OpenGLContext.scenegraph.texturelayers.texture_layers`).
+        """The layer fields and the textures of the chain ``table``
+        (:func:`~OpenGLContext.scenegraph.texturelayers.texture_layers`).
 
         Each 2D layer has the texture and sampler of its own place in the chain, the first cube map layer a
         cube and the first 3D layer a volume, each read with the sampler of the layer's place.  A layer whose
@@ -464,7 +515,8 @@ class DeviceStatics:
             made = False
             if layer.kind == KIND_2D:
                 movie = isinstance(node, MovieTexture)
-                picture = self.textures.movie_of(device, node, static) if movie else self.textures.picture_of(device, node)
+                picture = self.textures.movie_of(device, node, static) if movie else self.textures.picture_of(device,
+                    node)
                 if picture is not None:
                     textures[index], state, _width = picture
                     samplers[index] = self.textures.sampler_for(device, state)
@@ -475,12 +527,14 @@ class DeviceStatics:
                     target = self.textures.generated_target(device, node, static)
                     textures[index] = target.texture
                     state = webgpuscene.sampler_state(node, target.size)
-                    samplers[index] = self.textures.sampler_for(device, self.textures.depth_sampler(state) if target.depth_map else state)
+                    samplers[index] = self.textures.sampler_for(device, self.textures.depth_sampler(state)
+                        if target.depth_map else state)
                     made = True
             elif layer.kind == KIND_CUBE and cube is blank.cube and isinstance(node, x3dnodes.GeneratedCubeMapTexture):
                 target = self.textures.generated_target(device, node, static)
                 cube = target.color
-                samplers[index] = self.textures.sampler_for(device, webgpuscene.sampler_state(node, (target.size, target.size)))
+                samplers[index] = self.textures.sampler_for(device,
+                    webgpuscene.sampler_state(node, (target.size, target.size)))
                 made = True
             elif layer.kind == KIND_CUBE and cube is blank.cube:
                 faces = node.faceImages() if hasattr(node, 'faceImages') else None
@@ -548,7 +602,8 @@ class DeviceStatics:
     def stream_static(self, device: Device, shape: Any) -> Optional[Static]:
         """The static of a shape's lines or points, or None where its geometry is neither.
 
-        The lines and points of a ``PBRMesh`` are lit (:meth:`mesh_stream_static`); an X3D line set or point set is drawn in its own colours.
+        The lines and points of a ``PBRMesh`` are lit (:meth:`mesh_stream_static`); an X3D line set or point set is
+        drawn in its own colours.
         """
         geometry = shape.geometry
         if isinstance(geometry, PBRMesh):
@@ -576,15 +631,18 @@ class DeviceStatics:
                        'metallic': 0.0, 'roughness': 1.0}
             static.tail = webgpuscene.object_tail(factors, 1.0, False, False)
         else:
-            static.tail = webgpuscene.point_tail(webgpuscene.point_size_of(geometry, getattr(shape.drawnAppearance, 'pointProperties', None)))
+            static.tail = webgpuscene.point_tail(webgpuscene.point_size_of(geometry,
+                getattr(shape.drawnAppearance, 'pointProperties', None)))
         self.with_modes(static, shape.drawnAppearance, shape)
         return static
 
     def mesh_stream_static(self, device: Device, shape: Any) -> Optional[Static]:
         """The static of a ``PBRMesh``'s lines or points (glTF's primitive modes), None for a mesh that has none.
 
-        They are shaded as the mesh's triangles are, with its material, its maps and the light that reaches them; glass is drawn
-        opaque.  A point is a square of the size its ``PointProperties`` gives, or :data:`~OpenGLContext.scenegraph.drawproperties.MESH_POINT_SIZE`.
+        They are shaded as the mesh's triangles are, with its material, its maps and the light that reaches them; glass
+        is drawn
+        opaque.  A point is a square of the size its ``PointProperties`` gives, or
+        :data:`~OpenGLContext.scenegraph.drawproperties.MESH_POINT_SIZE`.
         """
         found = webgpuscene.mesh_stream_arrays(shape.geometry)
         if found is None:
@@ -597,7 +655,8 @@ class DeviceStatics:
         static.cull = 'none'
         static.group_key = None
         if kind == 'point':
-            size = drawproperties.point_size(getattr(shape.drawnAppearance, 'pointProperties', None), drawproperties.MESH_POINT_SIZE)
+            size = drawproperties.point_size(getattr(shape.drawnAppearance, 'pointProperties', None),
+                drawproperties.MESH_POINT_SIZE)
             assert static.mapping is not None
             static.mapping = webgpuscene.with_point_size(static.mapping, size)
             static.square_tail = webgpuscene.point_tail(size)

@@ -149,7 +149,7 @@ def frames(children, count, skip=8, size=SIZE, **definition):
                 if number >= skip:
                     pictures.append(picture)
                 if number == 0 and skip == 0:
-                    complete = not webgpu_pass(context)._unbuilt
+                    complete = not webgpu_pass(context).shapes.unbuilt
             assert not context.windowsystem.device.messages
         if skip or complete:
             return pictures

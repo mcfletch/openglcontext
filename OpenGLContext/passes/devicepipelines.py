@@ -18,7 +18,7 @@ from OpenGLContext.backends.common.passdraws import PassDraws
 from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.passes import (
     shadowmath, webgpucasters, webgpuglass, webgpuibl, webgpulightstore, webgpumaptable, webgpumaterial, webgpumotion, webgpuoit, webgpupick,
-    webgpuprobegrid, webgpurayocclusion, webgpurayreflections, webgpurayshadows, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpugbuffer,
+    webgpuprobegrid, webgpurayshadows, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpugbuffer,
 )
 from OpenGLContext.passes.devicedraw import CasterRun, Draw, Layers, Mesh, Resources
 from OpenGLContext.passes.webgpupassstate import PassReads, PassState
@@ -675,7 +675,7 @@ class DevicePipelines:
                 record_meshes()
                 current = bound = None
             if draw.kind == 'node':
-                host.record_node(draw.node, draw.node.record, encoder, host.node_target(draw, state, reads))
+                host.layer_nodes.record_node(draw.node, draw.node.record, encoder, host.layer_nodes.node_target(draw, state, reads))
                 current = bound = None
                 continue
             pipeline = self.pipeline(device, draw, state)
@@ -787,7 +787,7 @@ class DevicePipelines:
         found = self.groups.plans.get(key)
         if isinstance(found, MeshPlan):
             return found
-        made = self.make_mesh_plan(device, of, draw, state, None if draw.skin is None else self._host.skin_palette().buffer)
+        made = self.make_mesh_plan(device, of, draw, state, None if draw.skin is None else self._host.skin.skin_palette().buffer)
         if made is not None:
             self.groups.plans[key] = made
         return made
@@ -824,7 +824,7 @@ class DevicePipelines:
         resources, mesh = draw.resources, draw.mesh
         assert resources is not None and of.instances is not None and mesh.index_buffer is not None
         table = of.instances
-        palette = None if draw.skin is None else self._host.skin_palette().buffer
+        palette = None if draw.skin is None else self._host.skin.skin_palette().buffer
         group = self.group_for(device, pipeline, 1, ('instances', kind, resources, palette),
                                lambda: self.map_bindings(of, resources, self.skin_bindings([BufferBinding(14, table)], palette)))
         made = RunPlan(pipeline, group, mesh.vertices, mesh.extras() if draw.extras else None, mesh.index_buffer,
@@ -905,7 +905,7 @@ class DevicePipelines:
                     draw: Draw, kind: tuple) -> None:
         """Bind group 1 for ``draw``: its object block, its maps and mapping, or the table of its instances."""
         resources = draw.resources
-        palette = None if draw.skin is None else self._host.skin_palette().buffer
+        palette = None if draw.skin is None else self._host.skin.skin_palette().buffer
         if resources is None:
             encoder.set_bind_group(1, self.bare_group(device, of, pipeline, draw, kind, palette), offsets=() if draw.instanced else (draw.offset,))
             return

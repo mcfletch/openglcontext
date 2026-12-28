@@ -51,7 +51,7 @@ def test_posed_figures_are_held_by_the_store_and_drawn_in_its_runs():
     assert len(posed) >= 2 and all(entry.static.skin is not None for entry in posed)
     runs = [each for each in planned.draws if each.run_key is not None and each.skin is not None]
     assert runs and sum(len(each.parts) for each in runs) == len(posed)
-    assert not passed._crowd_rows.groups
+    assert not passed.crowds.rows.groups
     cast = [each for each in planned.map_casters if each.skin is not None]
     assert len(cast) == len(posed) and all(each.stored_caster for each in cast), 'each figure casts in its pose'
 

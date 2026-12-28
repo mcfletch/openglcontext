@@ -3,6 +3,7 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
+from OpenGLContext.passes.devicestored import DeviceStored  # noqa: E402 after the skip
 from OpenGLContext.passes import devicedraw  # noqa: E402 after the skip
 from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
 from OpenGLContext.passes.webgpupass import WebGPUPass  # noqa: E402 after the skip
@@ -21,7 +22,7 @@ def available(monkeypatch):
     reason = vulkan_unavailable(prefer='software')
     if reason:
         pytest.skip(reason)
-    monkeypatch.setattr(WebGPUPass, 'stores', lambda *given: False)
+    monkeypatch.setattr(DeviceStored, 'stores', lambda *given: False)
 
 
 def field():
