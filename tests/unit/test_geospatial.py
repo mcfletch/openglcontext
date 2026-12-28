@@ -176,7 +176,7 @@ def test_colliders_and_mirrors_read_geo_coordinates_in_the_scene():
 
 def test_geo_coordinate_geometry_draws_where_it_is(gl_context):
     """A two-metre square on the equator, seen from five metres above"""
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
+    from OpenGLContext.testing.scenes import draw_scene  # noqa: PLC0415 GL
     scene = read('<NavigationInfo headlight="false"/>'
                  '<Viewpoint position="0 5 0" orientation="1 0 0 -1.5707963"/>'
                  '<Shape><Appearance><Material diffuseColor="0 0 0" emissiveColor="1 0 0"/>'
@@ -184,9 +184,7 @@ def test_geo_coordinate_geometry_draws_where_it_is(gl_context):
                  'point="-0.00001 -0.00001 0 -0.00001 0.00001 0 0.00001 0.00001 0 '
                  '0.00001 -0.00001 0"><GeoOrigin containerField="geoOrigin" geoCoords="0 0 0" '
                  'rotateYUp="true"/></GeoCoordinate></IndexedFaceSet></Shape>')
-    with scene_context(scene, size=(48, 48)) as context:
-        drawn_image(context)
-        image = drawn_image(context).astype(int)
+    image = draw_scene(scene, size=(48, 48), frames=2).astype(int)
     assert image[24, 24, 0] > 200
     assert image[2, 2, 0] < 50
 
@@ -218,14 +216,12 @@ def test_a_geo_elevation_grid_follows_its_fields_and_origin():
 
 def test_a_geo_elevation_grid_faces_up(gl_context):
     """Solid, seen from above, a flat grid on the equator is drawn"""
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
+    from OpenGLContext.testing.scenes import draw_scene  # noqa: PLC0415 GL
     scene = read('<NavigationInfo headlight="false"/>'
                  '<Viewpoint position="0 5 0" orientation="1 0 0 -1.5707963"/>'
                  '<Shape><Appearance><Material diffuseColor="0 0 0" emissiveColor="1 0 0"/>'
                  '</Appearance>%s</Shape>' % (GEO_GRID % 0))
-    with scene_context(scene, size=(48, 48)) as context:
-        drawn_image(context)
-        image = drawn_image(context).astype(int)
+    image = draw_scene(scene, size=(48, 48), frames=2).astype(int)
     assert image[24, 24, 0] > 200
     assert image[2, 2, 0] < 50
 
@@ -272,7 +268,7 @@ def test_a_bound_geo_viewpoint_places_the_camera(gl_context):
     ('0 0 30', '1 0 0 1.5707963'),         # overhead, looking up
 ])
 def test_a_geo_viewpoint_looks_the_way_it_is_turned(gl_context, box, orientation):
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
+    from OpenGLContext.testing.scenes import draw_scene  # noqa: PLC0415 GL
     scene = read('<NavigationInfo headlight="false"/>'
                  '<GeoViewpoint position="0 0 2" orientation="%s"><GeoOrigin '
                  'containerField="geoOrigin" geoCoords="0 0 0"/></GeoViewpoint>'
@@ -280,9 +276,7 @@ def test_a_geo_viewpoint_looks_the_way_it_is_turned(gl_context, box, orientation
                  'geoCoords="0 0 0"/><Shape><Appearance><Material diffuseColor="0 0 0" '
                  'emissiveColor="1 0 0"/></Appearance><Box size="4 4 4"/></Shape>'
                  '</GeoLocation>' % (orientation, box))
-    with scene_context(scene, size=(48, 48)) as context:
-        drawn_image(context)
-        image = drawn_image(context).astype(int)
+    image = draw_scene(scene, size=(48, 48), frames=2).astype(int)
     assert image[24, 24, 0] > 200
 
 

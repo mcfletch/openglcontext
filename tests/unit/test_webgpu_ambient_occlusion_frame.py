@@ -10,7 +10,7 @@ from OpenGLContext.passes.renderpass import webgpu_pass
 from OpenGLContext.scenegraph.basenodes import Appearance, Box, NavigationInfo, Shape, Transform, Viewpoint
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.glcontext import api_unavailable
-from OpenGLContext.testing.scenes import drawn_image, scene_context, settled_image
+from OpenGLContext.testing.scenes import draw_scene, drawn_image, scene_context
 from tests.unit.test_ambient_occlusion_frame import SIZE, room
 from OpenGLContext.rendersettings import merged
 
@@ -24,8 +24,7 @@ def webgpu_is_available(built_at_once):
 
 def frame(**definition):
     # The pass makes a few statics a frame, so the first frame of a context holds the shapes made so far
-    with scene_context(room(), size=(SIZE, SIZE), api='webgpu', **definition) as context:
-        return settled_image(context).astype(int)
+    return draw_scene(room(), size=(SIZE, SIZE), api='webgpu', settle=True, **definition).astype(int)
 
 
 def test_the_crease_between_floor_and_wall_is_darker_with_occlusion_and_the_rest_is_not():
@@ -100,9 +99,8 @@ def crease_over_plates(*colours):
 
 def test_surfaces_at_one_depth_are_corrected_as_the_one_that_shows():
     def drawn(*colours):
-        with scene_context(crease_over_plates(*colours), size=(SIZE, SIZE), api='webgpu', ibl='analytic',
-                           occlusion={'method': 'screen', 'radius': 1.5}) as context:
-            return drawn_image(context).astype(int)
+        return draw_scene(
+            crease_over_plates(*colours), size=(SIZE, SIZE), api='webgpu', ibl='analytic', occlusion={'method': 'screen', 'radius': 1.5}).astype(int)
 
     red, blue = (0.6, 0.05, 0.05), (0.05, 0.05, 0.9)
     assert np.abs(drawn(red, blue) - drawn(red)).max() < 4

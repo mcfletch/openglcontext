@@ -400,11 +400,9 @@ class TestCulling:
         assert np.abs(with_caster - without).max() > 30, 'the sphere is behind the camera, its shadow is in front of it'
 
     def picture(self, children):
-        from OpenGLContext.testing.scenes import drawn_image, scene_context
+        from OpenGLContext.testing.scenes import draw_scene
 
-        with scene_context(children, size=(48, 48), api='webgpu', ibl='off') as context:
-            drawn_image(context)
-            return drawn_image(context).astype(int)
+        return draw_scene(children, size=(48, 48), api='webgpu', ibl='off', frames=2).astype(int)
 
     def test_a_shape_made_not_to_cast_after_frames_were_drawn_leaves_the_maps(self):
         from OpenGLContext.testing.scenes import drawn_image, scene_context

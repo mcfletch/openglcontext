@@ -8,7 +8,7 @@ from OpenGLContext.scenegraph import basenodes  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.pbrmesh import LINE_LOOP, LINE_STRIP, LINES, POINTS, PBRMesh  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
-from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
+from OpenGLContext.testing.scenes import draw_scene  # noqa: E402 after the skip
 from tests.unit import webgpu_scenes as scenes  # noqa: E402 after the skip
 
 SIZE = (64, 64)
@@ -30,9 +30,7 @@ def primitive(mode, positions, indices=None):
 
 
 def red_pixels(shape):
-    with scene_context([scenes.sun(), shape], size=SIZE, api='vulkan', software=True, ibl='off') as context:
-        for _ in range(3):
-            picture = drawn_image(context)
+    picture = draw_scene([scenes.sun(), shape], size=SIZE, api='vulkan', software=True, ibl='off', frames=3)
     found = picture.astype(int)
     return int(((found[..., 0] > 120) & (found[..., 1] < 60) & (found[..., 2] < 60)).sum())
 

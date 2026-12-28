@@ -4,7 +4,7 @@ import pytest
 
 from OpenGLContext import renderoptions
 from OpenGLContext.render import api as render_api
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import draw_scene
 from OpenGLContext.scenegraph.lightgrid import LightGrid
 from tests.unit.lightmap_scenes import DARK, brick_wall, directional_lightmap, irradiance_lightmap
 
@@ -25,9 +25,7 @@ def drawing_api(request, monkeypatch):
 
 
 def wall(lightmap, turn=0):
-    with scene_context(brick_wall(lightmap, turn), size=(96, 96), environment=DARK) as context:
-        context.OnDraw(force=1)
-        return drawn_image(context).astype('d')
+    return draw_scene(brick_wall(lightmap, turn), size=(96, 96), environment=DARK, frames=2).astype('d')
 
 
 def test_the_wall_is_lit_by_the_light_the_lightmap_holds():
@@ -73,9 +71,7 @@ def test_uv_set_names_the_coordinates_the_lightmap_is_addressed_by(value):
 
 
 def wall_in(lightmap, environment, extra=()):
-    with scene_context(list(brick_wall(lightmap)) + list(extra), size=(96, 96), environment=environment) as context:
-        context.OnDraw(force=1)
-        return drawn_image(context).astype('d')[24:72, 24:72]
+    return draw_scene(list(brick_wall(lightmap)) + list(extra), size=(96, 96), environment=environment, frames=2).astype('d')[24:72, 24:72]
 
 
 SKY = {'OPENGLCONTEXT_IBL': 'analytic'}

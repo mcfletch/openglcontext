@@ -8,7 +8,7 @@ import pytest
 from OpenGLContext.passes import devicedraw, webgpugenerated, webgpupass, webgpuscene
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.scenegraph import basenodes
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import draw_scene, drawn_image, scene_context
 from tests.unit import webgpu_scenes as scenes
 
 SIZE = (48, 48)
@@ -158,9 +158,7 @@ class TestAsTheEnvironment:
 
 
 def frames_of(scene, ibl='full'):
-    with scene_context(scene, size=SIZE, api='webgpu', ibl=ibl) as context:
-        for _ in range(5):
-            image = drawn_image(context)
+    image = draw_scene(scene, size=SIZE, api='webgpu', ibl=ibl, frames=5)
     return image.astype(int)
 
 

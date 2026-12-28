@@ -4,15 +4,13 @@ import pytest
 
 from OpenGLContext.loaders.loader import Loader
 from OpenGLContext.scenegraph import basenodes
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import draw_scene
 
 SIZE = (64, 64)
 
 
 def drawn(scene):
-    with scene_context(scene, size=SIZE) as context:
-        drawn_image(context)
-        return drawn_image(context).astype(int)
+    return draw_scene(scene, size=SIZE, frames=2).astype(int)
 
 
 def document(body, appearance=''):
@@ -61,9 +59,7 @@ PROFILES = ['core', 'compatibility']
 
 
 def drawn_in(scene, profile):
-    with scene_context(scene, size=SIZE, environment={'OPENGLCONTEXT_PROFILE': profile}) as context:
-        drawn_image(context)
-        return drawn_image(context).astype(int)
+    return draw_scene(scene, size=SIZE, environment={'OPENGLCONTEXT_PROFILE': profile}, frames=2).astype(int)
 
 
 def rows(image):

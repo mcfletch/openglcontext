@@ -25,7 +25,7 @@ from OpenGLContext.passes.transmission import (
 )
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.testing.glcontext import gl_available
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import draw_scene
 
 
 def _window_point(projection, point):
@@ -222,9 +222,7 @@ def _centre(*children):
              # Off the view axis, so the highlight is beside the pixels read, and with no shadow
              # map, so what is behind a block is the same lit wall whatever its depth
              basenodes.DirectionalLight(direction=(-1, -1, -1), intensity=1.0, shadows=False), _wall(), *children]
-    with scene_context(scene, size=(48, 48), api='gl', ibl='off', transmission='full') as context:
-        for _ in range(2):
-            image = drawn_image(context)
+    image = draw_scene(scene, size=(48, 48), api='gl', ibl='off', transmission='full', frames=2)
     return image[20:28, 20:28].reshape(-1, image.shape[2])[:, :3].astype(float).mean(axis=0)
 
 

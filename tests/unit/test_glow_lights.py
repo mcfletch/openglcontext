@@ -172,10 +172,10 @@ DEVICE_APIS = ['webgpu', 'vulkan']
 
 def floor_light(api, room=None, **definition):
     """The mean linear light of the middle of the room's floor, seen from above."""
-    from OpenGLContext.testing.scenes import scene_context, settled_image  # noqa: PLC0415 skipped where none
+    from OpenGLContext.testing.scenes import draw_scene  # noqa: PLC0415 skipped where none
     available(api)
-    with scene_context(lit_room() if room is None else room, size=(96, 96), api=api, ibl='off', toneMapping='none', **{'shadows': False, **definition}) as context:
-        picture = settled_image(context).astype(float)
+    picture = draw_scene(
+        lit_room() if room is None else room, size=(96, 96), api=api, ibl='off', toneMapping='none', settle=True, **{'shadows': False, **definition}).astype(float)
     scaled = picture[32:64, 32:64] / 255.0
     return float(np.where(scaled <= 0.04045, scaled / 12.92, ((scaled + 0.055) / 1.055) ** 2.4).mean())
 
@@ -289,11 +289,10 @@ def grille_room():
 
 def floor_stripes(api, **definition):
     """The variation of the floor's light across the slats' shadow, as a share of its mean."""
-    from OpenGLContext.testing.scenes import scene_context, settled_image  # noqa: PLC0415 skipped where none
+    from OpenGLContext.testing.scenes import draw_scene  # noqa: PLC0415 skipped where none
     available(api)
-    with scene_context(grille_room(), size=(96, 96), api=api, ibl='off', toneMapping='none', shadows=True,
-                       **merged({'lights': {'emissive': True}}, definition)) as context:
-        picture = settled_image(context).astype(float)[40:56, 40:56].mean(axis=(0, 2))
+    picture = draw_scene(
+        grille_room(), size=(96, 96), api=api, ibl='off', toneMapping='none', shadows=True, settle=True, **merged({'lights': {'emissive': True}}, definition)).astype(float)[40:56, 40:56].mean(axis=(0, 2))
     return float(picture.std() / max(picture.mean(), 1e-6))
 
 
@@ -314,11 +313,10 @@ def blind_room():
 
 def blind_floor(api, **definition):
     """The middle of the floor under the slats, as linear floats ``(rows, columns)``."""
-    from OpenGLContext.testing.scenes import scene_context, settled_image  # noqa: PLC0415 skipped where none
+    from OpenGLContext.testing.scenes import draw_scene  # noqa: PLC0415 skipped where none
     available(api)
-    with scene_context(blind_room(), size=(192, 192), api=api, ibl='off', toneMapping='none', shadows=True,
-                       **merged({'lights': {'emissive': True}}, definition)) as context:
-        return settled_image(context).astype(float)[64:128, 64:128].mean(axis=2)
+    return draw_scene(
+        blind_room(), size=(192, 192), api=api, ibl='off', toneMapping='none', shadows=True, settle=True, **merged({'lights': {'emissive': True}}, definition)).astype(float)[64:128, 64:128].mean(axis=2)
 
 
 @pytest.mark.parametrize('api', APIS)

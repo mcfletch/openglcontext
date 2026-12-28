@@ -56,10 +56,9 @@ WALL = b'''<X3D version="4.0"><Scene>
 
 def test_the_depths_fog_the_surface(gl_context):
     from OpenGLContext.loaders.loader import Loader  # noqa: PLC0415 kept with its use
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
+    from OpenGLContext.testing.scenes import draw_scene  # noqa: PLC0415 GL
     scene = Loader.loads(WALL, 'fogged.x3d')
-    with scene_context(scene, size=(64, 64)) as context:
-        image = drawn_image(context).astype(int)
+    image = draw_scene(scene, size=(64, 64)).astype(int)
     left, right = image[32, 14], image[32, 50]
     assert left[0] > 150 and left[2] < 100, left
     assert right[2] > 150 and right[0] < 100, right

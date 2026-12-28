@@ -5,7 +5,7 @@ import pytest
 from OpenGLContext.passes import webgpuvegetation
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.testing.glcontext import api_unavailable
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import draw_scene, drawn_image, scene_context
 from tests.unit import webgpu_layer_scenes as scenes
 
 SIZE = (64, 64)
@@ -186,8 +186,7 @@ class TestASetThatChanges:
     def test_a_node_that_is_switched_off_is_not_drawn(self):
         shape = scenes.cards(count=50)
         shape.geometry.drawn = False
-        with scene_context(scene(shape), size=SIZE, api='webgpu', ibl='off') as context:
-            image = drawn_image(context)
+        image = draw_scene(scene(shape), size=SIZE, api='webgpu', ibl='off')
         assert (image == scene_image_without(scene(scenes.cards(count=0)))).all()
 
     def test_the_trees_staged_again_replace_those_drawn(self):
@@ -203,5 +202,4 @@ class TestASetThatChanges:
 
 
 def scene_image_without(children):
-    with scene_context(children, size=SIZE, api='webgpu', ibl='off') as context:
-        return drawn_image(context)
+    return draw_scene(children, size=SIZE, api='webgpu', ibl='off')

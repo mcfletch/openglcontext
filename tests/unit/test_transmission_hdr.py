@@ -10,15 +10,12 @@ import pytest
 
 from OpenGLContext.passes import renderpass, transmission
 from OpenGLContext.testing.glcontext import api_unavailable, gl_available
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import draw_scene, drawn_image, scene_context
 from tests.unit import webgpu_scenes as scenes
 
 
 def _centre(api, bloom, glass):
-    with scene_context([*scenes.stripes(), glass], size=(48, 48), api=api, ibl='off',
-                       transmission='full', bloom=bloom) as context:
-        for _ in range(2):
-            image = drawn_image(context)
+    image = draw_scene([*scenes.stripes(), glass], size=(48, 48), api=api, ibl='off', transmission='full', bloom=bloom, frames=2)
     return image[20:28, 20:28].reshape(-1, image.shape[2])[:, :3].astype(float).mean(axis=0)
 
 

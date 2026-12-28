@@ -68,12 +68,10 @@ SIDES = ' '.join('%sTexture' % side for side in ('front', 'back', 'left', 'right
 
 def drawn(content):
     from OpenGLContext.loaders.loader import Loader  # noqa: PLC0415 kept with its use
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
+    from OpenGLContext.testing.scenes import draw_scene  # noqa: PLC0415 GL
     scene = Loader.loads(b'<X3D version="4.0"><Scene><Viewpoint position="0 0 0"/>'
                          + content + b'</Scene></X3D>', 'scene.x3d')
-    with scene_context(scene, size=(32, 32)) as context:
-        drawn_image(context)
-        return drawn_image(context)[16, 16].astype(int)
+    return draw_scene(scene, size=(32, 32), frames=2)[16, 16].astype(int)
 
 
 def test_the_sky_colour_is_drawn(gl_context):
@@ -123,12 +121,9 @@ def test_transparency_leaves_the_sides_their_own(gl_context):
 
 def test_a_transparent_sky_is_blended_in_the_compatibility_profile(gl_context_compat):
     from OpenGLContext.loaders.loader import Loader  # noqa: PLC0415 kept with its use
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
+    from OpenGLContext.testing.scenes import draw_scene  # noqa: PLC0415 GL
     scene = Loader.loads(b'<X3D version="4.0"><Scene><Viewpoint position="0 0 0"/>'
                          b'<Background skyColor="1 1 1" transparency="0.75"/></Scene></X3D>',
                          'scene.x3d')
-    with scene_context(scene, size=(32, 32),
-                       environment={'OPENGLCONTEXT_PROFILE': 'compatibility'}) as context:
-        drawn_image(context)
-        colour = drawn_image(context)[16, 16].astype(int)
+    colour = draw_scene(scene, size=(32, 32), environment={'OPENGLCONTEXT_PROFILE': 'compatibility'}, frames=2)[16, 16].astype(int)
     assert colour == pytest.approx((64, 64, 64), abs=3)

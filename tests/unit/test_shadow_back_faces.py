@@ -12,7 +12,7 @@ from OpenGLContext.scenegraph.basenodes import (
 )
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.glcontext import api_unavailable
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import draw_scene
 
 SIZE = (64, 64)
 #: The columns of the middle row that see the floor in the occluder's shadow, and out of it.
@@ -40,8 +40,6 @@ def test_a_floor_seen_from_behind_is_lit_where_nothing_shades_it(api):
     reason = api_unavailable(api)
     if reason:
         pytest.skip(reason)
-    with scene_context(seen_from_behind(), size=SIZE, api=api, ibl='off', shadows=True) as context:
-        for _ in range(3):
-            picture = drawn_image(context)
+    picture = draw_scene(seen_from_behind(), size=SIZE, api=api, ibl='off', shadows=True, frames=3)
     row = picture[SIZE[1] // 2].astype(float).mean(axis=1)
     assert row[LIT] > 100 and row[SHADED] < 0.6 * row[LIT], (row[SHADED], row[LIT])

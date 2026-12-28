@@ -18,7 +18,7 @@ from OpenGLContext.scenegraph.gaussiansplats import (
 from OpenGLContext.testing.glcontext import profile_unavailable
 from OpenGLContext.testing.layers import check_failing_layer
 from OpenGLContext.testing.memo import check_memo_inputs
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import draw_scene, scene_context
 from OpenGLContext.testing.stillframe import check_still_frame
 
 SIZE = 96
@@ -57,10 +57,7 @@ def _scene(*children, background=None):
 
 
 def _draw(children, environment=PBR, frames=2):
-    with scene_context(children, size=(SIZE, SIZE), environment=environment) as context:
-        for _ in range(frames):
-            context.OnDraw(force=1)
-        return drawn_image(context).astype(float)
+    return draw_scene(children, size=(SIZE, SIZE), environment=environment, frames=frames + 1).astype(float)
 
 
 def _placed(node, translation=(0.0, 0.0, -4.0), **named):

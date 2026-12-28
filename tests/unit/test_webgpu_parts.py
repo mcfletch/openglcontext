@@ -5,7 +5,7 @@ import pytest
 
 from OpenGLContext.events.mouseevents import MouseButtonEvent
 from OpenGLContext.testing.glcontext import api_unavailable
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import draw_scene, drawn_image, scene_context
 from tests.unit import webgpu_scenes as scenes
 
 SIZE = (96, 96)
@@ -163,9 +163,7 @@ class TestSeveralViews:
             pytest.skip(reason)
 
     def drawn(self, scene, base, **definition):
-        with scene_context(scene, size=(128, 128), api='webgpu', ibl='off', base=base, **definition) as context:
-            for _ in range(3):
-                image = drawn_image(context)
+        image = draw_scene(scene, size=(128, 128), api='webgpu', ibl='off', base=base, frames=3, **definition)
         return image.astype(int)
 
     def test_the_views_that_face_the_sphere_blend_it_over_the_box(self):

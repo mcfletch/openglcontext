@@ -16,6 +16,7 @@ from OpenGLContext.passes.glzones import Zones
 from OpenGLContext.passes.zonepass import ZonesMixin
 from OpenGLContext.scenegraph.environmentlight import EnvironmentLight
 from OpenGLContext.scenegraph.imagebasedlight import ImageBasedLight
+from OpenGLContext.testing.scenes import draw_scene
 
 COEFFICIENTS = [0.5, 0.25, 0.125] + [0.0] * 24
 
@@ -67,7 +68,6 @@ def test_the_scene_is_lit_by_its_environment_light():
 
 def test_a_document_is_lit_by_its_environment_light(gl_context):
     from OpenGLContext.loaders.loader import Loader  # noqa: PLC0415 kept with its use
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
 
     def middle(colour):
         scene = Loader.loads(b'''<X3D version="4.1"><Scene>
@@ -78,9 +78,7 @@ def test_a_document_is_lit_by_its_environment_light(gl_context):
           <Shape><Appearance><PhysicalMaterial baseColor="1 1 1" roughness="1"
               metallic="0"/></Appearance><Sphere/></Shape>
         </Scene></X3D>''', 'scene.x3d')
-        with scene_context(scene, size=(32, 32), ibl='full') as context:
-            for _ in range(3):
-                image = drawn_image(context)
+        image = draw_scene(scene, size=(32, 32), ibl='full', frames=3)
         return image[16, 16].astype(int)
 
     # The environment replaces the studio's white one: each tints the sphere.
@@ -144,27 +142,20 @@ def test_a_cube_map_with_no_faces_yet_lights_nothing_until_it_has_them():
 def test_the_compatibility_profile_draws_a_document_with_one(gl_context_compat):
     """The fixed-function lights pass over it: it is no GL lamp"""
     from OpenGLContext.loaders.loader import Loader  # noqa: PLC0415 kept with its use
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
     scene = Loader.loads(b'''<X3D version="4.1"><Scene><Viewpoint position="0 0 4"/>
       <EnvironmentLight/><Shape><Appearance><Material diffuseColor="1 0 0"/></Appearance>
       <Sphere/></Shape></Scene></X3D>''', 'scene.x3d')
-    with scene_context(scene, size=(32, 32),
-                       environment={'OPENGLCONTEXT_PROFILE': 'compatibility'}) as context:
-        drawn_image(context)
-        image = drawn_image(context)
+    image = draw_scene(scene, size=(32, 32), environment={'OPENGLCONTEXT_PROFILE': 'compatibility'}, frames=2)
     assert image[16, 16, 0] > 100 and image[16, 16, 1] < 30
 
 
 def lit_middle(body, frames=4):
     """The middle of a white rough sphere at the origin, drawn after `frames` frames"""
     from OpenGLContext.loaders.loader import Loader  # noqa: PLC0415 kept with its use
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
     scene = Loader.loads(b'''<X3D version="4.1"><Scene>
       <NavigationInfo headlight="false"/><Background skyColor="0 0 0"/>
       <Viewpoint position="0 0 4"/>''' + body + b'''</Scene></X3D>''', 'scene.x3d')
-    with scene_context(scene, size=(32, 32), ibl='full') as context:
-        for _ in range(frames):
-            image = drawn_image(context)
+    image = draw_scene(scene, size=(32, 32), ibl='full', frames=frames)
     return image[16, 16].astype(int)
 
 
@@ -291,7 +282,6 @@ def test_the_scene_light_is_placed_by_its_path():
 
 def test_a_light_in_a_turned_group_is_lit_from_where_the_turn_puts_it(gl_context):
     from OpenGLContext.loaders.loader import Loader  # noqa: PLC0415 kept with its use
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
 
     def front(angle):
         scene = Loader.loads(b'''<X3D version="4.1"><Scene>
@@ -303,9 +293,7 @@ def test_a_light_in_a_turned_group_is_lit_from_where_the_turn_puts_it(gl_context
           <Shape><Appearance><PhysicalMaterial baseColor="1 1 1" roughness="1"
               metallic="0"/></Appearance><Sphere/></Shape>
         </Scene></X3D>''', 'scene.x3d')
-        with scene_context(scene, size=(32, 32), ibl='full') as context:
-            for _ in range(3):
-                image = drawn_image(context)
+        image = draw_scene(scene, size=(32, 32), ibl='full', frames=3)
         return image[16, 16].astype(int)
 
     # Red light from +Z lights the sphere's front; the Transform turns it behind.

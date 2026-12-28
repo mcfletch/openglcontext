@@ -22,7 +22,7 @@ from OpenGLContext.loaders.loader import Loader
 from OpenGLContext.loaders.x3d import X3DHandler, prototypes
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.scenegraph import SceneGraph
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import draw_scene
 
 XML = b'''<?xml version="1.0" encoding="UTF-8"?>
 <X3D profile="Interchange" version="4.0">
@@ -177,9 +177,7 @@ def test_a_head_with_nothing_to_say_is_no_notice():
 
 def test_a_loaded_scene_draws(gl_context):
     scene = Loader.loads(XML, 'scene.x3d')
-    with scene_context(list(scene.children)[1:2]) as context:
-        context.OnDraw(force=1)
-        image = drawn_image(context)
+    image = draw_scene(list(scene.children)[1:2], frames=2)
     centre = image[image.shape[0] // 2 - 4:image.shape[0] // 2 + 4,
                    image.shape[1] // 2 - 4:image.shape[1] // 2 + 4].reshape(-1, 3).mean(axis=0)
     assert centre[0] > 100 and centre[0] > 3 * max(centre[1], centre[2], 1)
@@ -205,8 +203,7 @@ PROTO Paint [ inputOutput SFColor tint 1 0 0 ] {
 Viewpoint { position 0 0 6 }
 Shape { appearance Paint { tint 0 0 1 } geometry Box { size 3 3 3 } }
 ''', 'paint.x3dv')
-    with scene_context(scene, size=(32, 32)) as context:
-        image = drawn_image(context)
+    image = draw_scene(scene, size=(32, 32))
     red, _green, blue = (int(value) for value in image[16, 16, :3])
     assert blue > 150 and red < 80, (red, blue)
 

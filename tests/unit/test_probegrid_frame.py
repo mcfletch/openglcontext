@@ -6,7 +6,7 @@ from OpenGLContext.passes import probegrid
 from OpenGLContext.scenegraph.basenodes import Appearance, NavigationInfo, Shape, Sphere
 from OpenGLContext.scenegraph.lightprobegrid import LightProbeGrid
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import draw_scene, drawn_image, scene_context
 
 SIZE = (64, 64)
 
@@ -27,8 +27,7 @@ def grid(colour, **named):
 
 def drawn(*nodes, **definition):
     children = [Shape(appearance=terracotta(), geometry=Sphere(radius=1.5)), *nodes]
-    with scene_context(children, size=SIZE, **definition) as context:
-        return drawn_image(context).astype('d')
+    return draw_scene(children, size=SIZE, **definition).astype('d')
 
 
 def centre(image):

@@ -5,7 +5,7 @@ import pytest
 
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.testing.glcontext import api_unavailable
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import draw_scene
 
 SKY = (0.3, 0.45, 0.6)
 
@@ -27,9 +27,7 @@ def test_a_mirror_reflects_a_colour_background_at_the_colour_it_is_drawn_in(api)
     reason = api_unavailable(api)
     if reason:
         pytest.skip(reason)
-    with scene_context(a_mirror_ball_in_an_open_zone(), size=(64, 64), api=api, ibl='full') as context:
-        for _ in range(6):
-            image = drawn_image(context).astype(int)
+    image = draw_scene(a_mirror_ball_in_an_open_zone(), size=(64, 64), api=api, ibl='full', frames=6).astype(int)
     sky, ball = image[2, 2], image[32, 32]
     assert np.abs(sky - np.round(np.asarray(SKY) * 255)).max() <= 2, sky
     assert np.abs(ball - sky).max() <= 8, (ball, sky)

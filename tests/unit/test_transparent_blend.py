@@ -4,7 +4,7 @@ opacity in the shaders and in the fixed-function Material alike.
 import pytest
 
 from OpenGLContext.scenegraph import basenodes
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import draw_scene
 
 
 @pytest.mark.parametrize('profile', ['core', 'compatibility'])
@@ -17,10 +17,8 @@ def test_a_quarter_transparent_shape_is_three_quarters_its_colour(profile):
         geometry=basenodes.Box(size=(40, 40, 0.1)),
         appearance=basenodes.Appearance(material=basenodes.Material(
             diffuseColor=(0, 0, 0), emissiveColor=(1, 0, 0), transparency=0.25)))]
-    with scene_context(scene, size=(32, 32), lighting='x3d', toneMapping='none',
-                       environment={'OPENGLCONTEXT_PROFILE': profile}) as context:
-        drawn_image(context)
-        red = int(drawn_image(context)[16, 16, 0])
+    red = int(draw_scene(
+        scene, size=(32, 32), lighting='x3d', toneMapping='none', environment={'OPENGLCONTEXT_PROFILE': profile}, frames=2)[16, 16, 0])
     assert abs(red - 191) <= 4, red
 
 

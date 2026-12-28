@@ -7,7 +7,7 @@ import pytest
 pytest.importorskip('OpenGL.vk')
 
 from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
-from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
+from OpenGLContext.testing.scenes import draw_scene  # noqa: E402 after the skip
 from tests.unit import webgpu_scenes as scenes  # noqa: E402 after the skip
 
 SIZE = (64, 64)
@@ -21,9 +21,7 @@ def drawn_sphere(multiscatter, frames=6):
         pytest.skip(reason)
     extension = b'' if multiscatter is None else b"<VolumeScatterMaterialExtension multiscatterColor='%s'/>" % multiscatter
     scene = scenes.scattering_sphere(extension=extension)
-    with scene_context(scene, size=SIZE, api='vulkan', software=True, ibl='off', toneMapping='none', colorSpace='linear') as context:
-        for _ in range(frames):
-            picture = drawn_image(context)
+    picture = draw_scene(scene, size=SIZE, api='vulkan', software=True, ibl='off', toneMapping='none', colorSpace='linear', frames=frames)
     covered = picture.astype(float).sum(axis=2) > 12.0
     assert covered.sum() > 100
     return picture[covered].astype(float).mean(axis=0) / 255.0

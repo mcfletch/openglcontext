@@ -57,7 +57,7 @@ CHECKER = b'<PixelTexture repeatS="false" repeatT="false" image="2 1 3 0xFF0000 
 
 def test_an_unlit_material_draws_the_appearance_texture(gl_context):
     from OpenGLContext.loaders.loader import Loader  # noqa: PLC0415 kept with its use
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
+    from OpenGLContext.testing.scenes import draw_scene  # noqa: PLC0415 GL
     scene = Loader.loads(b'''<X3D version="4.0"><Scene>
       <Background skyColor="0 0 0"/><Viewpoint position="0.5 0.5 2"/>
       <Shape><Appearance><UnlitMaterial emissiveColor="1 1 1"/>''' + CHECKER + b'''</Appearance>
@@ -66,8 +66,7 @@ def test_an_unlit_material_draws_the_appearance_texture(gl_context):
           <TextureCoordinate point="0 0 1 0 1 1 0 1"/>
         </IndexedTriangleSet></Shape>
     </Scene></X3D>''', 'scene.x3d')
-    with scene_context(scene, size=(64, 64)) as context:
-        image = drawn_image(context).astype(int)
+    image = draw_scene(scene, size=(64, 64)).astype(int)
     left, right = image[32, 22], image[32, 42]
     assert left[0] > left[1] + 100
     assert right[1] > right[0] + 100

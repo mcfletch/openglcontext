@@ -6,7 +6,7 @@ import pytest
 
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.testing.glcontext import profile_unavailable
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import draw_scene, drawn_image, scene_context
 
 
 @pytest.fixture(autouse=True)
@@ -49,3 +49,17 @@ def test_the_pass_goes_with_the_context():
         drawn_image(context)
         assert renderpass.FLAT is not None
     assert renderpass.FLAT is None
+
+
+@pytest.mark.parametrize('settle', [False, True])
+def test_draw_scene_draws_the_frames_asked_for_and_returns_the_last(settle):
+    seen = []
+    image = draw_scene(_red_box(), size=(64, 48), frames=3, settle=settle, each=seen.append)
+    assert image.shape == (48, 64, 3) and image.dtype == np.uint8
+    assert image[24, 32, 0] > 100
+    assert len(seen) == 3 and seen[0] is seen[1] is seen[2]
+
+
+def test_draw_scene_refuses_to_draw_no_frame():
+    with pytest.raises(ValueError, match='frames'):
+        draw_scene(_red_box(), frames=0)

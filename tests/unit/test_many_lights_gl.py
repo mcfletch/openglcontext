@@ -172,13 +172,10 @@ def test_a_still_frame_of_listed_lights_makes_and_fills_nothing(gl_context, chec
 def test_where_lights_cannot_be_listed_it_is_said_once_and_the_scene_is_drawn(
         gl_context, monkeypatch, caplog):
     from OpenGLContext.passes.pbrpass import PBRShaderProgram  # noqa: PLC0415 GL
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
+    from OpenGLContext.testing.scenes import draw_scene  # noqa: PLC0415 GL
     monkeypatch.setattr(PBRShaderProgram, 'clusters_supported', lambda self: False)
     children = surroundings() + [floor(matte())] + [lamp(x, z) for x, z in LAMPS]
-    with scene_context(children, size=(SIZE, SIZE), ibl='off', renderer='pbr') as context:
-        drawn_image(context)
-        drawn_image(context)
-        image = np.asarray(drawn_image(context), dtype=float)
+    image = np.asarray(draw_scene(children, size=(SIZE, SIZE), ibl='off', renderer='pbr', frames=3), dtype=float)
     said = [record for record in caplog.records
             if record.name == 'OpenGLContext.passes.lightclusterpass']
     assert len(said) == 1, said

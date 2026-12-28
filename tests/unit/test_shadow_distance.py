@@ -5,7 +5,7 @@ import pytest
 from OpenGLContext.contextdefinition import ContextDefinition
 from OpenGLContext.passes import shadowmath
 from OpenGLContext.scenegraph import basenodes
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import draw_scene
 
 
 def test_the_fade_covers_the_last_fifth_of_the_distance():
@@ -37,11 +37,8 @@ def _long_floor(**definition):
     slabs = [_slab((0, 1, -z), (2, 0.2, 2)) for z in (10, 30, 50, 70, 90)]
     sun = basenodes.DirectionalLight(direction=(1, -1, 0), intensity=1.0, shadows=True)
     eye = basenodes.Viewpoint(position=(-4, 6, 0), orientation=(1, 0, 0, -0.35))
-    with scene_context([eye, basenodes.NavigationInfo(headlight=False), sun, floor, *slabs],
-                       size=(96, 96), shadowCascades=3, **definition) as context:
-        for _ in range(3):
-            context.OnDraw(force=1)
-        return drawn_image(context).astype(float).mean(axis=2)
+    return draw_scene(
+        [eye, basenodes.NavigationInfo(headlight=False), sun, floor, *slabs], size=(96, 96), shadowCascades=3, frames=4, **definition).astype(float).mean(axis=2)
 
 
 @pytest.fixture

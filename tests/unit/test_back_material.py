@@ -54,7 +54,7 @@ def test_the_two_sided_material_is_the_engines():
 
 def wall(appearance, eye):
     from OpenGLContext.loaders.loader import Loader  # noqa: PLC0415 kept with its use
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
+    from OpenGLContext.testing.scenes import draw_scene  # noqa: PLC0415 GL
     scene = Loader.loads(b'''<X3D version="4.0"><Scene>
       <Background skyColor="0 0 0"/><Viewpoint ''' + eye + b'''/>
       <DirectionalLight direction="0 0 -1" intensity="0"/>
@@ -63,8 +63,7 @@ def wall(appearance, eye):
           <Coordinate point="-1 -1 0 1 -1 0 1 1 0 -1 1 0"/>
         </IndexedTriangleSet></Shape>
     </Scene></X3D>''', 'scene.x3d')
-    with scene_context(scene, size=(32, 32)) as context:
-        return drawn_image(context)[16, 16].astype(int)
+    return draw_scene(scene, size=(32, 32))[16, 16].astype(int)
 
 
 @pytest.mark.parametrize('appearance', [

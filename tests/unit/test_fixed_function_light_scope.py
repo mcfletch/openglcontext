@@ -10,7 +10,7 @@ import pytest
 from OpenGLContext.loaders.loader import Loader
 from OpenGLContext.passes import lightscope
 from OpenGLContext.scenegraph import basenodes
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import draw_scene, drawn_image, scene_context
 
 COMPATIBILITY = {'OPENGLCONTEXT_PROFILE': 'compatibility', 'OPENGLCONTEXT_IBL': 'off'}
 
@@ -89,9 +89,7 @@ SCENE = b'''<X3D version="4.0"><Scene>
 
 def brightness(radius, intensity=1.0):
     scene = Loader.loads(SCENE % (str(radius).encode(), str(intensity).encode()), 'scene.x3d')
-    with scene_context(scene, size=(48, 48), environment=COMPATIBILITY) as context:
-        drawn_image(context)
-        image = drawn_image(context)
+    image = draw_scene(scene, size=(48, 48), environment=COMPATIBILITY, frames=2)
     return float(np.asarray(image[16:32, 16:32], dtype=float).mean())
 
 

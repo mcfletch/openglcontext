@@ -5,7 +5,7 @@ import pytest
 from OpenGLContext.scenegraph.water import CHOPPY
 from OpenGLContext.scenegraph.water.surface import water_surface
 from OpenGLContext.testing.glcontext import api_unavailable
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import draw_scene
 from tests.unit import webgpu_water_scenes as water
 
 
@@ -14,9 +14,7 @@ def picture(api, on_gpu):
     style = CHOPPY.varied(steepness=0.0)
     mesh = water_surface(-6, 6, -6, 6, level=0.0, resolution=33, style=style, when=0.8, on_gpu=on_gpu)
     scene = [water.seen_from(position=(0, 6, 1), angle=-1.35), water.sun(), water.bed(depth=-0.9), water.body(mesh)]
-    with scene_context(scene, size=(64, 64), api=api, ibl='full', shadowCascades=2, shadows=True, planarReflections=False) as context:
-        for _ in range(3):
-            image = drawn_image(context)
+    image = draw_scene(scene, size=(64, 64), api=api, ibl='full', shadowCascades=2, shadows=True, planarReflections=False, frames=3)
     return image.astype(int)
 
 

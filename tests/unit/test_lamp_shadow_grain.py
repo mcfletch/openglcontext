@@ -5,7 +5,7 @@ from tests.unit import webgpu_mirror_scenes as mirrors
 
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
-from OpenGLContext.testing.scenes import drawn_image
+from OpenGLContext.testing.scenes import draw_scene
 
 SIZE = (128, 128)
 
@@ -38,10 +38,8 @@ def mirrored_room():
 @pytest.mark.parametrize('api', ['webgpu', 'vulkan'])
 def test_a_lamps_shadow_is_grained_as_desktop_gl_grains_it(api, scene, scene_context):
     def picture(name):
-        with scene_context(scene(), size=SIZE, api=name, lights={'emissive': True},
-                           environment={'OPENGLCONTEXT_RENDERER': 'pbr', 'OPENGLCONTEXT_IBL': 'off'}) as context:
-            for _ in range(3):
-                drawn = drawn_image(context)
+        drawn = draw_scene(
+            scene(), size=SIZE, api=name, lights={'emissive': True}, environment={'OPENGLCONTEXT_RENDERER': 'pbr', 'OPENGLCONTEXT_IBL': 'off'}, frames=3)
         return np.asarray(drawn, dtype=int)[..., :3]
 
     expected, drawn = picture('gl'), picture(api)

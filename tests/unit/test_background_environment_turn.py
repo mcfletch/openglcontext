@@ -16,7 +16,7 @@ import pytest
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.hdrbackground import HDRBackground
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import draw_scene
 
 WIDTH = 128
 SIZE = 96
@@ -40,11 +40,7 @@ def seen(env, angle):
             baseColor=(1, 1, 1), metallic=1.0, roughness=0.05)))
     turned = basenodes.Transform(rotation=(0, 1, 0, angle),
                                  children=[HDRBackground(image=env)])
-    with scene_context([turned, mirror], size=(SIZE, SIZE),
-                       environment={'OPENGLCONTEXT_IBL': 'full'}) as context:
-        for _ in range(3):
-            context.OnDraw(force=1)
-        image = drawn_image(context).astype(int)
+    image = draw_scene([turned, mirror], size=(SIZE, SIZE), environment={'OPENGLCONTEXT_IBL': 'full'}, frames=4).astype(int)
     return image[SIZE // 2, 6], image[SIZE // 2, SIZE // 2]
 
 

@@ -6,7 +6,7 @@ pytest.importorskip('OpenGL.vk')
 
 from OpenGLContext.scenegraph.basenodes import SimpleBackground, Shape, Box  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
-from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
+from OpenGLContext.testing.scenes import draw_scene  # noqa: E402 after the skip
 
 
 def corner(colour):
@@ -14,9 +14,7 @@ def corner(colour):
     if reason:
         pytest.skip(reason)
     scene = [SimpleBackground(color=colour), Shape(geometry=Box(size=(0.2, 0.2, 0.2)))]
-    with scene_context(scene, size=(64, 64), api='vulkan', software=True, ibl='off', quality={'temporalAA': 'off'}, bloom=False) as context:
-        for _ in range(3):
-            picture = drawn_image(context)
+    picture = draw_scene(scene, size=(64, 64), api='vulkan', software=True, ibl='off', quality={'temporalAA': 'off'}, bloom=False, frames=3)
     return picture[2, 2].astype(int)
 
 

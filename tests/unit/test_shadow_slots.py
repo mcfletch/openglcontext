@@ -4,7 +4,7 @@ import pytest
 
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.testing.glcontext import api_unavailable
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import draw_scene
 from tests.unit import webgpu_scenes as scenes
 
 #: Where each light stands along x, over a ball of its own size, so that no two lights have one shadow.
@@ -27,9 +27,7 @@ def _picture(api, lights, **definition):
              for x, radius in PLACES]
     floor = basenodes.Transform(translation=(0, -0.1, 0), children=[scenes.lit(basenodes.Box(size=(14, 0.2, 6)))])
     above = basenodes.Viewpoint(position=(0, 14, 0), orientation=(1, 0, 0, -np.pi / 2), fieldOfView=0.6)
-    with scene_context([above, *lights, floor, *balls], size=(192, 96), api=api, ibl='off', **definition) as context:
-        drawn_image(context)
-        return drawn_image(context).astype(int)
+    return draw_scene([above, *lights, floor, *balls], size=(192, 96), api=api, ibl='off', frames=2, **definition).astype(int)
 
 
 @pytest.mark.parametrize('kind', [_point, _spot])

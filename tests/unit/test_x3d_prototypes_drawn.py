@@ -9,7 +9,7 @@ import pytest
 from OpenGLContext.loaders.x3d import X3DHandler
 from OpenGLContext.scenegraph import grouping
 from OpenGLContext.testing.glcontext import profile_unavailable
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import draw_scene
 
 BODY = ('<Transform><Shape><Appearance><Material emissiveColor="1 0 0"/></Appearance>'
         '<Box size="3 3 3"/></Shape></Transform>')
@@ -33,9 +33,7 @@ def test_an_instance_is_drawn_wherever_it_is(content):
     refused = profile_unavailable('core')
     if refused:
         pytest.skip(refused)
-    with scene_context(_scene(content)) as context:
-        context.OnDraw(force=1)
-        image = drawn_image(context)
+    image = draw_scene(_scene(content), frames=2)
     assert tuple(image[48, 48]) == pytest.approx((255, 204, 204), abs=60)
 
 

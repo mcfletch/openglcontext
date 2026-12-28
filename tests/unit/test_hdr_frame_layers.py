@@ -10,7 +10,7 @@ import pytest
 
 from OpenGLContext.passes import tonemapping
 from OpenGLContext.scenegraph import basenodes
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import draw_scene, drawn_image, scene_context
 
 SPACES = ('srgb', 'linear_when_physical_material', 'linear')
 
@@ -38,9 +38,7 @@ def test_a_display_made_by_a_frame_without_hdr_says_so():
 
 def background_frames(**options):
     children = [basenodes.SimpleBackground(color=(0.58, 0.70, 0.84))]
-    with scene_context(children, size=(32, 32), **options) as context:
-        for _ in range(3):
-            image = drawn_image(context)
+    image = draw_scene(children, size=(32, 32), frames=3, **options)
     return image.astype(int)
 
 

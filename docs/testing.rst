@@ -1259,6 +1259,15 @@ are 0) and returns the last, for a scene the pass makes over several frames
 (:ref:`vulkan-ray-gi`), on top of the frames the build takes, so a test of one names a ``limit`` that allows for both. The Vulkan and WebGPU pass builds in slices of wall-clock time, so the number of frames before a scene is whole depends on the machine's load; the ``built_at_once`` fixture of ``tests/unit`` lifts the slices, for a test whose picture settles over frames after the scene is whole. The ``scene_context`` fixture skips the test
 where no core-profile context can be made.
 
+``draw_scene(children, frames=1, each=None, settle=False, **definition)`` is the
+context opened, drawn and released in one call, returning the last frame::
+
+   picture = draw_scene([shape], size=(96, 96), frames=3, api='vulkan')
+
+``definition`` is ``scene_context``'s arguments. ``settle=True`` reads the last
+frame with ``settled_image``. ``each`` is called with the context after each
+frame, to check what the context holds while it is open.
+
 .. _testing-software-rasteriser:
 
 A scene drawn on a CPU rasteriser

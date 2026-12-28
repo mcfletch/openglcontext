@@ -4,7 +4,7 @@ import pytest
 
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.testing.glcontext import api_unavailable
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import draw_scene, drawn_image, scene_context
 from tests.unit import webgpu_layer_scenes as scenes
 
 SIZE = (64, 64)
@@ -18,8 +18,7 @@ def webgpu_is_available():
 
 
 def picture(children):
-    with scene_context(children, size=SIZE, api='webgpu', ibl='off') as context:
-        return drawn_image(context).astype(int)
+    return draw_scene(children, size=SIZE, api='webgpu', ibl='off').astype(int)
 
 
 def one_point(**named):

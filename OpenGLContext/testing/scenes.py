@@ -14,6 +14,11 @@ one::
         image = drawn_image(context)            # the next one, as pixels
         image = settled_image(context)          # frames until the pass has the whole scene
 
+A test that reads one picture calls :func:`draw_scene`, which opens the
+context, draws and releases it::
+
+    image = draw_scene([shape], size=(96, 96), frames=3)
+
 The context is the interactive context of the backend the run settled on
 (:func:`OpenGLContext.testingcontext.getInteractive`), or ``base`` where a
 project has its own. Its window is hidden, it does not wait for the display's
@@ -27,12 +32,12 @@ from __future__ import annotations
 import contextlib
 import gc
 import os
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from typing import Any, Optional
 
 import numpy as np
 
-__all__ = ['SCENE_ENVIRONMENT', 'drawn_image', 'scene_context', 'settled_image']
+__all__ = ['SCENE_ENVIRONMENT', 'draw_scene', 'drawn_image', 'scene_context', 'settled_image']
 
 #: What a scene drawn for a test is configured with unless the test says
 #: otherwise: a hidden window, no wait for the refresh, no frame-rate counter
@@ -197,3 +202,28 @@ def settled_image(context: Any, limit: int = 600) -> np.ndarray:
         if not ((int(wanted()) if callable(wanted) else 0) + (int(preparing()) if callable(preparing) else 0)):
             return image
     raise AssertionError('the context still wanted frames after %d' % limit)
+
+
+def draw_scene(children: Any, *, frames: int = 1, each: Optional[Callable[[Any], object]] = None,
+               settle: bool = False, **definition: Any) -> np.ndarray:
+    """A scene of ``children`` drawn in a context of its own, and the last frame as a top-down ``(H, W, 3)`` uint8 array.
+
+    ``definition`` is :func:`scene_context`'s arguments (``size``, ``environment``, ``base``, ``software`` and the
+    :class:`~OpenGLContext.contextdefinition.ContextDefinition` fields).  ``frames`` frames are drawn, the last one read.
+    With ``settle`` the last of them is followed by as many as the pass needs to have the whole scene
+    (:func:`settled_image`).  ``each`` is called with the context after each of the ``frames``, while it is current.
+    The context is released before the picture is returned, so a test that asks the context or the render pass anything
+    uses :func:`scene_context`.  Raises ``ValueError`` where ``frames`` is less than one.
+    """
+    if frames < 1:
+        raise ValueError('frames is %d: a picture needs at least one frame drawn' % (frames,))
+    read = settled_image if settle else drawn_image
+    with scene_context(children, **definition) as context:
+        for _earlier in range(frames - 1):
+            context.OnDraw(force=1)
+            if each is not None:
+                each(context)
+        image = read(context)
+        if each is not None:
+            each(context)
+    return image

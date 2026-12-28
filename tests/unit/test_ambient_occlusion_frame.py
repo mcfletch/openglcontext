@@ -3,7 +3,7 @@ import numpy as np
 
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import draw_scene, drawn_image, scene_context
 
 SIZE = 96
 
@@ -23,8 +23,7 @@ def room():
 
 
 def frame(**definition):
-    with scene_context(room(), size=(SIZE, SIZE), **definition) as context:
-        return drawn_image(context).astype(int)
+    return draw_scene(room(), size=(SIZE, SIZE), **definition).astype(int)
 
 
 def test_the_crease_between_floor_and_wall_is_darker_with_occlusion_and_the_rest_is_not():

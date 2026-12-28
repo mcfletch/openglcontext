@@ -93,11 +93,9 @@ ORIGIN = '<GeoOrigin containerField="geoOrigin" geoCoords="45 10 0"/>'
 
 
 def drawn(origin):
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
+    from OpenGLContext.testing.scenes import draw_scene  # noqa: PLC0415 GL
     scene = read(VIEW % origin + SQUARE % origin)
-    with scene_context(scene, size=(64, 64)) as context:
-        drawn_image(context)
-        return drawn_image(context).astype(int)[:, :, 0] > 128
+    return draw_scene(scene, size=(64, 64), frames=2).astype(int)[:, :, 0] > 128
 
 
 def test_a_square_far_from_the_scenes_origin_is_drawn_where_it_is(gl_context):

@@ -14,7 +14,7 @@ from PIL import Image
 from OpenGLContext.loaders.gltf import load_gltf
 from OpenGLContext.loaders.gltf.writer import _pack_glb
 from OpenGLContext.scenegraph import basenodes
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import draw_scene
 
 QUAD = np.array([[-1, -1, 0], [1, -1, 0], [1, 1, 0], [-1, 1, 0]], np.float32)
 NORMAL = np.array([[0, 0, 1]] * 4, np.float32)
@@ -67,9 +67,7 @@ def _document(factor, offset=None, texcoord=0):
 def _drawn(*document):
     scene = load_gltf(_document(*document))
     children = [basenodes.Viewpoint(position=(0, 0, 2.5)), scene.group]
-    with scene_context(children, size=(64, 64)) as context:
-        drawn_image(context)
-        return drawn_image(context).astype(float)[16:48, 16:48, :3]
+    return draw_scene(children, size=(64, 64), frames=2).astype(float)[16:48, 16:48, :3]
 
 
 @pytest.mark.parametrize('texcoord', [0, 1])

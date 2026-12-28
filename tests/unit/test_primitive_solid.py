@@ -4,7 +4,7 @@ import pytest
 from OpenGLContext.scenegraph.basenodes import (
     Appearance, Box, Cone, Cylinder, Group, Material, Shape, Sphere, Viewpoint,
 )
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import draw_scene
 
 
 def inside(geometry, environment=None):
@@ -12,10 +12,7 @@ def inside(geometry, environment=None):
     shape = Shape(geometry=geometry,
                   appearance=Appearance(material=Material(diffuseColor=(0, 0, 0),
                                                           emissiveColor=(0, 1, 0))))
-    with scene_context([Viewpoint(position=(0, 0, 0)), Group(children=[shape])],
-                       environment=environment or {}) as context:
-        drawn_image(context)
-        return int(drawn_image(context)[48, 48, 1])
+    return int(draw_scene([Viewpoint(position=(0, 0, 0)), Group(children=[shape])], environment=environment or {}, frames=2)[48, 48, 1])
 
 
 PRIMITIVES = [

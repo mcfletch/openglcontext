@@ -22,10 +22,8 @@ def document(appearance, background=b''):
 
 def centre(text, at=(16, 16), **definition):
     from OpenGLContext.loaders.loader import Loader  # noqa: PLC0415 kept with its use
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
-    with scene_context(Loader.loads(text, 'a.x3d'), size=(32, 32), **definition) as context:
-        drawn_image(context)
-        return tuple(drawn_image(context)[at].astype(int))
+    from OpenGLContext.testing.scenes import draw_scene  # noqa: PLC0415 GL
+    return tuple(draw_scene(Loader.loads(text, 'a.x3d'), size=(32, 32), frames=2, **definition)[at].astype(int))
 
 
 PHYSICAL = b"<PhysicalMaterial baseColor='0 0 0' metallic='1' roughness='1' emissiveColor='0.5 0.5 0.5'/>"
@@ -120,13 +118,11 @@ def test_a_point(gl_context, definition, expected):
 
 def built_in_code(**definition):
     from OpenGLContext.scenegraph import basenodes as b  # noqa: PLC0415 kept with its use
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
+    from OpenGLContext.testing.scenes import draw_scene  # noqa: PLC0415 GL
     shape = b.Shape(appearance=b.Appearance(material=b.Material(diffuseColor=(0.8, 0.8, 0.8))),
                     geometry=b.Box(size=(20, 20, 0.1)))
-    with scene_context([b.Viewpoint(position=(0, 0, 3)), b.Transform(translation=(0, 0, -2),
-                        children=[shape])], size=(32, 32), **definition) as context:
-        drawn_image(context)
-        return tuple(drawn_image(context)[16, 16].astype(int))
+    return tuple(draw_scene([b.Viewpoint(position=(0, 0, 3)), b.Transform(translation=(0, 0, -2),
+                        children=[shape])], size=(32, 32), frames=2, **definition)[16, 16].astype(int))
 
 
 def test_a_scene_built_in_code_is_drawn_with_the_engines_curve(gl_context):

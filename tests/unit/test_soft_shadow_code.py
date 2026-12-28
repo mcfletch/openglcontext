@@ -4,7 +4,7 @@ import pytest
 
 from OpenGLContext.contextdefinition import ContextDefinition
 from OpenGLContext.passes import pbrpass, shadowmixin
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import draw_scene
 
 from tests.unit.test_lazy_shadows import _scene
 
@@ -45,10 +45,7 @@ def _frame(monkeypatch, edit=lambda text: text, **settings):
         text = real(filename, *args, **kwargs)
         return edit(text) if filename == 'pbr.frag' else text
     monkeypatch.setattr(pbrpass, 'load_fragment_source', edited)
-    with scene_context(_scene('all'), size=(160, 120), shaderFeatures='all', **settings) as context:
-        for _ in range(3):
-            context.OnDraw(force=1)
-        return drawn_image(context).astype(int)
+    return draw_scene(_scene('all'), size=(160, 120), shaderFeatures='all', frames=4, **settings).astype(int)
 
 
 class TestTheFrameIsTheSameWithoutTheCode:

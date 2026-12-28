@@ -17,7 +17,7 @@ from OpenGLContext.scenegraph import basenodes, nurbs
 from OpenGLContext.scenegraph.pbrmesh import PBRMesh
 from OpenGLContext.testing.glcontext import profile_unavailable
 from OpenGLContext.testing.mirrored import check_mirrored_render, mirrored_render
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import draw_scene
 
 TRIANGLE = [(-1, -1, 0), (1, -1, 0), (0.5, 1, 0)]
 KNOT = [0, 0, 0, 0, 1, 1, 1, 1]
@@ -180,10 +180,7 @@ def _text_columns(mirror):
                         appearance=basenodes.Appearance(material=basenodes.Material()))])
     if mirror:
         placed = basenodes.Transform(scale=(-1.0, 1.0, 1.0), children=[placed])
-    with scene_context([basenodes.Viewpoint(position=(0, 0, 0)), placed],
-                       size=(96, 96)) as context:
-        context.OnDraw(force=1)
-        image = drawn_image(context)
+    image = draw_scene([basenodes.Viewpoint(position=(0, 0, 0)), placed], size=(96, 96), frames=2)
     return np.flatnonzero(image.max(axis=(0, 2)) > 60)
 
 

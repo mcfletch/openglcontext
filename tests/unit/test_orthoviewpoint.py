@@ -104,14 +104,13 @@ def test_a_viewpoints_clip_distances_are_used_where_positive():
 def test_a_document_drawn_through_an_ortho_viewpoint(gl_context):
     """A unit box in a two-unit window is half the frame wide at any distance"""
     from OpenGLContext.loaders.loader import Loader  # noqa: PLC0415 kept with its use
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
+    from OpenGLContext.testing.scenes import draw_scene  # noqa: PLC0415 GL
     scene = Loader.loads(b'''<X3D version="4.0"><Scene>
       <Background skyColor="0 0 0"/>
       <OrthoViewpoint position="0 0 50" fieldOfView="-1 -1 1 1"/>
       <Shape><Appearance><UnlitMaterial emissiveColor="1 1 1"/></Appearance>
         <Box size="1 1 1"/></Shape>
     </Scene></X3D>''', 'scene.x3d')
-    with scene_context(scene, size=(96, 96)) as context:
-        image = drawn_image(context)
+    image = draw_scene(scene, size=(96, 96))
     row = image[48].max(axis=1) > 128
     assert row.sum() == pytest.approx(48, abs=3)

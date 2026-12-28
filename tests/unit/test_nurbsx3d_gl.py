@@ -4,7 +4,7 @@ import math
 import pytest
 
 from OpenGLContext.loaders.loader import Loader
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import draw_scene
 
 SIZE = (64, 64)
 PROFILES = ['core', 'compatibility']
@@ -28,9 +28,7 @@ def document(body, appearance='<Material diffuseColor="0 0 0" emissiveColor="1 0
 
 
 def drawn(scene, profile='core'):
-    with scene_context(scene, size=SIZE, environment={'OPENGLCONTEXT_PROFILE': profile}) as context:
-        drawn_image(context)
-        return drawn_image(context).astype(int)
+    return draw_scene(scene, size=SIZE, environment={'OPENGLCONTEXT_PROFILE': profile}, frames=2).astype(int)
 
 
 def red(image):

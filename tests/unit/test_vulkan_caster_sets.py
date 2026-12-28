@@ -133,7 +133,7 @@ from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the 
 from OpenGLContext.passes.webgpupass import WebGPUPass  # noqa: E402 after the skip
 from OpenGLContext.scenegraph import basenodes  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
-from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
+from OpenGLContext.testing.scenes import draw_scene, drawn_image, scene_context  # noqa: E402 after the skip
 from tests.unit import webgpu_scenes as scenes  # noqa: E402 after the skip
 from tests.unit.requirednative import native_core, use_core
 
@@ -287,9 +287,8 @@ def test_a_shape_of_placements_that_stands_still_is_in_the_columns_made_once(ava
 
 def test_the_shadows_of_placements_are_the_same_kept_and_made_each_frame(available, monkeypatch):
     def drawn():
-        with scene_context([*casters(), props()], size=SIZE, api='vulkan', software=True, ibl='off', shadows=True, shadowCascades=2) as context:
-            for _ in range(4):
-                image = drawn_image(context)
+        image = draw_scene(
+            [*casters(), props()], size=SIZE, api='vulkan', software=True, ibl='off', shadows=True, shadowCascades=2, frames=4)
         return image.astype(int)
 
     kept = drawn()

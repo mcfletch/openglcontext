@@ -6,7 +6,7 @@ from OpenGLContext import contextdefinition, renderoptions
 from OpenGLContext.passes import probegridbake, scenegrid
 from OpenGLContext.scenegraph.basenodes import Appearance, Box, NavigationInfo, Shape, Transform, Viewpoint
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
-from OpenGLContext.testing.scenes import drawn_image, scene_context, settled_image
+from OpenGLContext.testing.scenes import draw_scene, drawn_image, scene_context, settled_image
 
 
 @pytest.fixture(autouse=True)
@@ -112,9 +112,7 @@ def _settled(on, more=()):
     layout = scenegrid.grid_layout((-2.2, -0.2, -2.2), (2.2, 4.2, 2.2), spacing=scenegrid.SPACING)
     assert layout is not None
     frames = 2 * int(np.prod(layout.resolution)) // scenegrid.PER_FRAME + 8
-    with scene_context(_panel_room(more), size=(96, 96), ibl='off', bloom=False, gi={'sceneProbeGrid': on}) as context:
-        for _ in range(frames):
-            picture = drawn_image(context)
+    picture = draw_scene(_panel_room(more), size=(96, 96), ibl='off', bloom=False, gi={'sceneProbeGrid': on}, frames=frames)
     return np.asarray(picture, dtype=float)[..., :3]
 
 

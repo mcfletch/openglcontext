@@ -42,15 +42,13 @@ def test_a_single_point():
 
 def drawn(geometry):
     from OpenGLContext.loaders.loader import Loader  # noqa: PLC0415 kept with its use
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
+    from OpenGLContext.testing.scenes import draw_scene  # noqa: PLC0415 GL
     scene = Loader.loads(
         b'<X3D version="3.3"><Scene><Viewpoint position="0 0 0"/><Shape><Appearance>'
         b"<PixelTexture image='4 1 3 0xFF0000 0xFF0000 0x00FF00 0x00FF00'/></Appearance>"
         + geometry
         + b'</Shape></Scene></X3D>', 'scene.x3d')
-    with scene_context(scene, size=(32, 32)) as context:
-        drawn_image(context)
-        return drawn_image(context).astype(int)
+    return draw_scene(scene, size=(32, 32), frames=2).astype(int)
 
 
 QUAD = b"<Coordinate point='-1 -1 -3 1 -1 -3 1 1 -3 -1 1 -3'/>"

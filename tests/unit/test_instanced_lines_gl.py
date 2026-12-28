@@ -84,16 +84,14 @@ def test_instanced_line_sets_are_unlit_in_their_own_colour(gl_context, colours, 
     from OpenGLContext.scenegraph.basenodes import (  # noqa: PLC0415 the scenegraph imports GL
         Appearance, Color, Coordinate, Group, IndexedLineSet, Material, Shape, Transform, Viewpoint,
     )
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
+    from OpenGLContext.testing.scenes import draw_scene  # noqa: PLC0415 GL
 
     geometry = IndexedLineSet(coord=Coordinate(point=[(-1, 0, 0), (1, 0, 0)]), coordIndex=[0, 1, -1],
                               color=Color(color=colours) if colours else None)
     appearance = Appearance(material=Material(diffuseColor=(0, 0, 1), emissiveColor=(1, 0, 0)))
     lines = [Transform(translation=(0, 0.3 * i - 0.6, 0), children=[Shape(geometry=geometry, appearance=appearance)])
              for i in range(5)]
-    with scene_context([Viewpoint(position=(0, 0, 3)), Group(children=lines)], size=(64, 64),
-                       instancing=True) as context:
-        column = drawn_image(context).astype(int)[:, 32, :3]
+    column = draw_scene([Viewpoint(position=(0, 0, 3)), Group(children=lines)], size=(64, 64), instancing=True).astype(int)[:, 32, :3]
     drawn = column[column.sum(axis=1) > 20]
     assert len(drawn) == 5, drawn
     assert (abs(drawn - expected) <= 6).all(), drawn

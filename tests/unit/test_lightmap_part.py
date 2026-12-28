@@ -2,14 +2,12 @@
 import numpy as np
 
 from OpenGLContext.passes import pbrpass
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import draw_scene
 from tests.unit.lightmap_scenes import DARK, brick_wall, directional_lightmap, irradiance_lightmap
 
 
 def _wall(lightmap, **settings):
-    with scene_context(brick_wall(lightmap), size=(96, 96), environment=DARK, **settings) as context:
-        context.OnDraw(force=1)
-        return drawn_image(context).astype(int)
+    return draw_scene(brick_wall(lightmap), size=(96, 96), environment=DARK, frames=2, **settings).astype(int)
 
 
 class TestTheLightmapIsAPart:

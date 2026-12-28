@@ -59,12 +59,10 @@ SCENE = b'''<X3D version="4.0"><Scene>
 
 def brightness(radius, intensity=1.0, **definition):
     from OpenGLContext.loaders.loader import Loader  # noqa: PLC0415 kept with its use
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
+    from OpenGLContext.testing.scenes import draw_scene  # noqa: PLC0415 GL
     scene = Loader.loads(SCENE % (str(radius).encode(), str(intensity).encode()),
                          'scene.x3d')
-    with scene_context(scene, size=(48, 48), **definition) as context:
-        drawn_image(context)
-        image = drawn_image(context)
+    image = draw_scene(scene, size=(48, 48), frames=2, **definition)
     return float(np.asarray(image[16:32, 16:32], dtype=float).mean())
 
 

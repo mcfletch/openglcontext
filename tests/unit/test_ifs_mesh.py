@@ -12,7 +12,7 @@ from vrml.x3d import nodes as x3d
 from OpenGLContext.loaders.loader import Loader
 from OpenGLContext.scenegraph import basenodes, meshgeometry
 from OpenGLContext.testing.memo import check_memo_inputs
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import draw_scene
 
 POINTS = [(-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0)]
 
@@ -109,8 +109,6 @@ def test_a_face_set_draws_as_the_triangle_set_of_its_faces(gl_context):
             '<X3D version="4.0"><Scene><Viewpoint position="0 0 3"/><NavigationInfo '
             'headlight="false"/><Shape><Appearance><UnlitMaterial/></Appearance>%s</Shape>'
             '</Scene></X3D>' % geometry).encode(), 'scene.x3d')
-        with scene_context(scene, size=(48, 48)) as context:
-            drawn_image(context)
-            return drawn_image(context).astype(int)
+        return draw_scene(scene, size=(48, 48), frames=2).astype(int)
 
     assert np.abs(draw(face) - draw(triangles)).max() <= 2

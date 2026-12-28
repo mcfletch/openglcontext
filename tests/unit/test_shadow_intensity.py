@@ -8,7 +8,7 @@ import pytest
 
 from OpenGLContext.passes.shadowmixin import shadow_intensity
 from OpenGLContext.scenegraph import basenodes
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import draw_scene
 
 
 @pytest.mark.parametrize('given, expected', [(1.0, 1.0), (0.25, 0.25), (0.0, 0.0),
@@ -37,11 +37,7 @@ def _floor_beside_and_in_the_shadow(intensity):
     sun = basenodes.DirectionalLight(direction=(1, -1, 0), intensity=1.0, shadows=True,
                                      shadowIntensity=intensity)
     eye = basenodes.Viewpoint(position=(0, 8, 0), orientation=(1, 0, 0, -1.5707963))
-    with scene_context([eye, basenodes.NavigationInfo(headlight=False), sun, floor, caster],
-                       size=(64, 64)) as context:
-        for _ in range(3):
-            context.OnDraw(force=1)
-        image = drawn_image(context).astype(float)
+    image = draw_scene([eye, basenodes.NavigationInfo(headlight=False), sun, floor, caster], size=(64, 64), frames=4).astype(float)
     h, w = image.shape[:2]
     # About 2.5 m left of the caster, and 2 m right of it where the shadow is.
     return (image[h // 2 - 2:h // 2 + 2, 9:12].mean(),
