@@ -203,7 +203,7 @@ class TestADeviceThatLacksWhatTheScenesAskFor:
 
     def draw(self, name, caplog):
         from tests.unit import test_webgpu_parity as parity
-        from tests.unit import webgpu_scenes as scenes
+        from tests.helpers import scenes
 
         caplog.set_level('WARNING')
         picture, errors = parity.render('webgpu', parity.CASES[name](), size=scenes.SIZES.get(name, scenes.SIZE),
@@ -246,7 +246,8 @@ class TestADeviceThatLacksWhatTheScenesAskFor:
         assert np.abs(plain - picture).max() > 40
 
     def test_a_click_on_a_device_that_cannot_make_the_pick_targets_finds_nothing(self, limited, caplog):
-        from tests.unit import webgpu_picks, webgpu_scenes as scenes
+        from tests.helpers import scenes
+        from tests.unit import webgpu_picks
 
         limited(unrenderable=(TextureFormat.R32_FLOAT,))
         caplog.set_level('WARNING')

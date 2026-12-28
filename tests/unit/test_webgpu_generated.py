@@ -9,7 +9,7 @@ from OpenGLContext.passes import devicedraw, webgpugenerated, webgpupass, webgpu
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.testing.scenes import draw_scene, drawn_image, scene_context
-from tests.unit import webgpu_scenes as scenes
+from tests.helpers import scenes
 
 pytestmark = pytest.mark.needs_api('webgpu')
 

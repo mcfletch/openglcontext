@@ -5,7 +5,7 @@ import pytest
 
 from OpenGLContext.events.mouseevents import MouseButtonEvent
 from OpenGLContext.testing.scenes import draw_scene, drawn_image, scene_context
-from tests.unit import webgpu_scenes as scenes
+from tests.helpers import scenes
 
 SIZE = (96, 96)
 DEPTH_TOLERANCE = 1e-5

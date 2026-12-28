@@ -273,7 +273,7 @@ def test_a_group_answers_the_textures_it_shows(api):
     from OpenGLContext.testing.glcontext import api_unavailable
     from OpenGLContext.testing.scenes import drawn_image, scene_context
     from OpenGLContext.render import framelist
-    from tests.unit import webgpu_scenes
+    from tests.helpers import scenes as webgpu_scenes
 
     reason = api_unavailable(api)
     if reason:

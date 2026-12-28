@@ -9,7 +9,7 @@ import pytest
 from OpenGLContext.events.mouseevents import MouseButtonEvent
 from OpenGLContext.loaders.loader import Loader
 from OpenGLContext.scenegraph import basenodes
-from tests.unit import webgpu_scenes as scenes
+from tests.helpers import scenes
 from OpenGLContext.passes.webgputemporal import WebGPUResolve
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context

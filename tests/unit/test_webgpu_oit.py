@@ -7,7 +7,7 @@ from OpenGLContext.passes import webgpuoit as oit
 from OpenGLContext.render.device import TextureFormat, TextureUsage
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import draw_scene, drawn_image, scene_context
-from tests.unit import webgpu_scenes as scenes
+from tests.helpers import scenes
 
 
 class TestRuns:

@@ -113,7 +113,7 @@ class TestOnADevice:
     def frame(self, fused, monkeypatch):
         from OpenGLContext.testing.glcontext import vulkan_unavailable
         from OpenGLContext.testing.scenes import draw_scene
-        from tests.unit import webgpu_scenes as scenes
+        from tests.helpers import scenes
 
         reason = vulkan_unavailable(prefer='software')
         if reason:

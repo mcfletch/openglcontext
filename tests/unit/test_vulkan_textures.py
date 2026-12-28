@@ -9,7 +9,7 @@ from OpenGLContext.render.device import TextureFormat, TextureUsage  # noqa: E40
 from OpenGLContext.scenegraph import basenodes  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
 from tests.unit import webgpu_layer_scenes as layers  # noqa: E402 after the skip
-from tests.unit import webgpu_scenes as scenes  # noqa: E402 after the skip
+from tests.helpers import scenes  # noqa: E402 after the skip
 
 pytestmark = pytest.mark.needs_api('vulkan', prefer='software', validation=True)
 

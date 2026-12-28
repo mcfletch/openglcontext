@@ -27,7 +27,7 @@ import pytest
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.unit import webgpu_mirror_scenes as mirror_scenes
 from tests.unit import webgpu_lod_scenes as lod_scenes
-from tests.unit import webgpu_scenes as scenes
+from tests.helpers import scenes
 from tests.unit import webgpu_water_scenes as water_scenes
 from tests.unit import webgpu_zone_scenes as zone_scenes
 

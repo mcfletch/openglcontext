@@ -8,7 +8,7 @@ from OpenGLContext.passes import webgputemporal  # noqa: E402 after the skip
 from OpenGLContext.passes.webgputemporal import WebGPUResolve  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
-from tests.unit import webgpu_scenes as scenes  # noqa: E402 after the skip
+from tests.helpers import scenes  # noqa: E402 after the skip
 
 SIZE = (336, 320)
 FRAMES = 6

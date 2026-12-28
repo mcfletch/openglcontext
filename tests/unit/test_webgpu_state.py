@@ -11,7 +11,7 @@ from OpenGLContext.scenegraph.billboard import UNTURNED, Billboard
 from OpenGLContext.scenegraph.fog import FOG_LINEAR, LocalFog
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.scenes import drawn_image, scene_context
-from tests.unit import webgpu_scenes as scenes
+from tests.helpers import scenes
 from OpenGLContext.render.device import ShaderStage
 
 

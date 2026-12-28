@@ -23,7 +23,7 @@ pytest.importorskip('OpenGL.vk')
 from OpenGLContext.backends.vulkan.shaders import translator_found  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import api_unavailable  # noqa: E402 after the skip
 from tests.unit import test_webgpu_parity as parity  # noqa: E402 after the skip
-from tests.unit import webgpu_scenes as scenes  # noqa: E402 after the skip
+from tests.helpers import scenes  # noqa: E402 after the skip
 
 #: Glass in front of a striped wall, which it refracts and blurs: each pixel of the sphere is a trilinear read of the backdrop's mip
 #: chain at a fractional level.  The weights of that read are quantised to the device's sub-texel and mipmap precision, which Vulkan

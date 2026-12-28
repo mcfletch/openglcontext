@@ -5,7 +5,7 @@ import pytest
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import draw_scene
-from tests.unit import webgpu_scenes as scenes
+from tests.helpers import scenes
 
 #: Where each light stands along x, over a ball of its own size, so that no two lights have one shadow.
 PLACES = ((-4.5, 0.3), (-1.5, 0.45), (1.5, 0.6), (4.5, 0.75))

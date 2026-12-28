@@ -14,7 +14,7 @@ from OpenGLContext.scenegraph.pbrmesh import PBRMesh  # noqa: E402 after the ski
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
 from tests.unit import webgpu_mirror_scenes as mirrors  # noqa: E402 after the skip
-from tests.unit import webgpu_scenes as scenes  # noqa: E402 after the skip
+from tests.helpers import scenes  # noqa: E402 after the skip
 
 pytestmark = pytest.mark.needs_api('vulkan', prefer='software', validation=True)
 

@@ -5,7 +5,7 @@ import pytest
 from OpenGLContext.passes.webgpupassstate import PassReads, PassState
 from OpenGLContext.testing.glcontext import api_unavailable, vulkan_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
-from tests.unit import webgpu_scenes as scenes
+from tests.helpers import scenes
 
 
 def test_equal_states_are_one_key():
@@ -75,7 +75,7 @@ def test_the_textures_of_what_a_pass_reads_are_each_named_once():
 
 def test_a_glass_pass_reads_the_backdrop_and_the_opaque_pass_before_it_does_not(monkeypatch):
     from OpenGLContext.passes import devicepipelines
-    from tests.unit.webgpu_scenes import sun
+    from tests.helpers.scenes import sun
     from OpenGLContext.scenegraph.basenodes import Appearance, Box, Shape, Transform
     from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 

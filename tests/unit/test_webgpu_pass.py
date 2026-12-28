@@ -7,7 +7,7 @@ import pytest
 
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.testing.scenes import draw_scene, drawn_image, scene_context, settled_image
-from tests.unit import webgpu_scenes as scenes
+from tests.helpers import scenes
 
 pytestmark = pytest.mark.needs_api('webgpu')
 

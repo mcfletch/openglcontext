@@ -212,7 +212,7 @@ class TestAWebGPUContextAsksItsOwnPass:
         from unittest import mock
 
         from OpenGLContext.passes import renderpass
-        from tests.unit import webgpu_scenes as scenes
+        from tests.helpers import scenes
 
         reason = api_unavailable('webgpu')
         if reason:

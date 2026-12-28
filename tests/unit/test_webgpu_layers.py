@@ -9,7 +9,7 @@ import pytest
 from OpenGLContext.passes import webgpulayers, webgpuweather
 from OpenGLContext.scenegraph import texgen, texturelayers
 from OpenGLContext.testing.scenes import drawn_image, scene_context
-from tests.unit import webgpu_scenes as scenes
+from tests.helpers import scenes
 
 
 def layer(kind=texturelayers.KIND_2D, coordinate=texturelayers.COORD_SET, **named):

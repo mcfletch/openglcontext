@@ -5,7 +5,7 @@ import pytest
 
 from OpenGLContext.passes import shadowmath, webgpuscene, webgpushadow
 from OpenGLContext.scenegraph import basenodes
-from tests.unit import webgpu_scenes as scenes
+from tests.helpers import scenes
 
 
 class Mode:

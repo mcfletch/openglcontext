@@ -5,7 +5,7 @@ import pytest
 
 from OpenGLContext.passes.webgpupassstate import PassReads
 from OpenGLContext.testing.scenes import drawn_image, scene_context
-from tests.unit import webgpu_scenes as scenes
+from tests.helpers import scenes
 from tests.unit import webgpu_volume_scenes as volume_scenes
 
 pytestmark = pytest.mark.needs_api('webgpu')

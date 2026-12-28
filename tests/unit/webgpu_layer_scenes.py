@@ -639,7 +639,7 @@ SPLATS = {
 # -- the local state of lines, points and text ------------------------------------------------------------
 
 def local_state_document(body):
-    from tests.unit import webgpu_scenes
+    from tests.helpers import scenes as webgpu_scenes
 
     return webgpu_scenes.generated_document(body, camera=b"<Viewpoint position='0 0 8' fieldOfView='0.9'/>")
 

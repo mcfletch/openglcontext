@@ -10,7 +10,7 @@ import pytest
 from OpenGLContext.passes import webgpupass
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.unit import webgpu_mirror_scenes as mirror_scenes
-from tests.unit import webgpu_scenes as scenes
+from tests.helpers import scenes
 
 pytestmark = pytest.mark.needs_api('webgpu')
 

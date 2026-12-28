@@ -6,7 +6,8 @@ import numpy as np
 
 from OpenGLContext.passes import webgpuskin
 from OpenGLContext.testing.scenes import drawn_image, scene_context
-from tests.unit import webgpu_scenes as scenes
+from OpenGLContext.scenegraph import basenodes
+from tests.helpers import scenes
 
 
 class Buffer:
@@ -228,7 +229,7 @@ class TestTheVertices:
         assert webgpuskin.is_skinned(bar)
         bar.skin_on_gpu = False
         assert not webgpuskin.is_skinned(bar)
-        assert not webgpuskin.is_skinned(scenes.lit(scenes.basenodes.Box()).geometry)
+        assert not webgpuskin.is_skinned(scenes.lit(basenodes.Box()).geometry)
 
     def test_a_scope_row_names_the_first_joint_plus_one_and_zero_for_none(self):
         tail = bytes(range(80))
@@ -320,7 +321,7 @@ class TestOnTheDevice:
 
     def test_the_poses_of_every_figure_are_written_once_a_frame(self):
         children = scenes.skinned_bars_of_their_own(6)
-        bars = [node.children[0].geometry for node in children if isinstance(node, scenes.basenodes.Transform)]
+        bars = [node.children[0].geometry for node in children if isinstance(node, basenodes.Transform)]
         with scene_context(children, size=SIZE, api='webgpu', ibl='off') as context:
             for _ in range(2):
                 drawn_image(context)
@@ -357,8 +358,8 @@ class TestOnTheDevice:
     def test_a_light_that_lights_one_figure_lights_that_figure_of_the_crowd(self):
         def crowd():
             children = scenes.skinned_bars_of_their_own(6)
-            figures = [node for node in children if isinstance(node, scenes.basenodes.Transform)]
-            figures[2].children.append(scenes.basenodes.PointLight(location=(0, 1, 2), color=(1, 0, 0), intensity=3.0, **{'global': False}))
+            figures = [node for node in children if isinstance(node, basenodes.Transform)]
+            figures[2].children.append(basenodes.PointLight(location=(0, 1, 2), color=(1, 0, 0), intensity=3.0, **{'global': False}))
             return [child for child in children if child not in figures[2:3]] + [figures[2]]
 
         _, together = frames(crowd())
@@ -371,7 +372,7 @@ class TestOnTheDevice:
         from OpenGLContext.passes.renderpass import webgpu_pass
 
         children = scenes.the_shadows_of_skinned_bars_of_their_own(6)
-        bars = [bar for node in children if isinstance(node, scenes.basenodes.Transform) for bar in node.children
+        bars = [bar for node in children if isinstance(node, basenodes.Transform) for bar in node.children
                 if getattr(getattr(bar, 'geometry', None), 'skin_joints', None) is not None]
         with scene_context(children, size=SIZE, api='webgpu', ibl='off', shadowCascades=2) as context:
             drawn_image(context)

@@ -133,7 +133,7 @@ from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the 
 from OpenGLContext.passes.webgpupass import WebGPUPass  # noqa: E402 after the skip
 from OpenGLContext.scenegraph import basenodes  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import draw_scene, drawn_image, scene_context  # noqa: E402 after the skip
-from tests.unit import webgpu_scenes as scenes  # noqa: E402 after the skip
+from tests.helpers import scenes  # noqa: E402 after the skip
 from tests.unit.requirednative import native_core, use_core
 
 SIZE = (96, 96)

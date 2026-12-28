@@ -14,7 +14,7 @@ from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.unit import webgpu_mirror_scenes as mirrors
-from tests.unit import webgpu_scenes as scenes
+from tests.helpers import scenes
 from tests.unit.test_gbuffer import sphere
 
 pytestmark = pytest.mark.needs_api('webgpu')

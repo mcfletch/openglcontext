@@ -11,7 +11,7 @@ from OpenGLContext.scenegraph.imagedata import ImageDataTexture
 from OpenGLContext.scenegraph.pbrmesh import PBRMesh
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.scenes import drawn_image, scene_context, settled_image
-from tests.unit import webgpu_scenes as scenes
+from tests.helpers import scenes
 
 
 def picture(colour=(200, 40, 40)):

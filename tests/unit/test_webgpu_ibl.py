@@ -334,7 +334,7 @@ class TestWithNoProbe:
         assert isinstance(cube, Texture)
 
 
-from tests.unit import webgpu_scenes as scenes  # noqa: E402 beside the tests that use it
+from tests.helpers import scenes  # noqa: E402 beside the tests that use it
 
 
 class TestAdaptingToTheFrameRate:

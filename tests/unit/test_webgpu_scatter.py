@@ -9,7 +9,7 @@ from OpenGLContext.passes import webgpuscatter
 from OpenGLContext.render import slang
 from OpenGLContext.scenegraph import texturemapping
 from OpenGLContext.testing.scenes import drawn_image, scene_context
-from tests.unit import webgpu_scenes as scenes
+from tests.helpers import scenes
 from OpenGLContext.render.device import TextureFormat
 
 

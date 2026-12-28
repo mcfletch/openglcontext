@@ -14,7 +14,7 @@ from OpenGLContext.scenegraph import basenodes  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.basenodes import DirectionalLight, NavigationInfo, Viewpoint  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import draw_scene, drawn_image, scene_context  # noqa: E402 after the skip
-from tests.unit import webgpu_scenes as scenes  # noqa: E402 after the skip
+from tests.helpers import scenes  # noqa: E402 after the skip
 
 SIZE = (64, 64)
 #: The columns of the middle rows under the shadow of the card's opaque half, and of its clear half.

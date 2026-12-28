@@ -11,7 +11,7 @@ import pytest
 from OpenGLContext.passes import renderpass, transmission
 from OpenGLContext.testing.glcontext import api_unavailable, gl_available
 from OpenGLContext.testing.scenes import draw_scene, drawn_image, scene_context
-from tests.unit import webgpu_scenes as scenes
+from tests.helpers import scenes
 
 
 def _centre(api, bloom, glass):

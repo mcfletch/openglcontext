@@ -103,7 +103,7 @@ def test_the_casters_of_stored_figures_are_one_set_of_columns_kept_while_the_fig
 
 def test_a_pose_the_cpu_holds_is_drawn_by_the_store_when_it_changes(monkeypatch):
     """The skinned bars are posed by matrices set on their meshes, which the store's figures place in the palette when their version moves."""
-    from tests.unit import webgpu_scenes as scenes
+    from tests.helpers import scenes
 
     def pictures(stored):
         renderoptions.set_env('OPENGLCONTEXT_STORED_FIGURES', '1' if stored else '0')
@@ -130,7 +130,7 @@ def test_a_pose_the_cpu_holds_is_drawn_by_the_store_when_it_changes(monkeypatch)
 def test_a_figure_that_arrives_between_the_frames_that_hold_shapes_is_drawn_alone_until_one_holds_it():
     from OpenGLContext.passes import devicedraw
     from OpenGLContext.scenegraph import basenodes
-    from tests.unit import webgpu_scenes as scenes
+    from tests.helpers import scenes
 
     children = scenes.two_skinned_bars_in_two_poses()
     later = basenodes.Transform(translation=(0.0, 0.0, -1.0), children=[scenes.skinned_bar([np.eye(4), scenes.bend(0.3)])])
@@ -151,7 +151,7 @@ def test_a_figure_that_arrives_between_the_frames_that_hold_shapes_is_drawn_alon
 
 
 def test_a_figure_not_posed_yet_is_drawn_at_rest_alone_and_held_once_it_is_posed():
-    from tests.unit import webgpu_scenes as scenes
+    from tests.helpers import scenes
 
     children = scenes.a_skinned_bar_before_it_is_posed()
     bar = children[-1].geometry

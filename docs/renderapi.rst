@@ -2753,7 +2753,7 @@ scaled by the alpha of the specular-glossiness map, there is no metal, and the s
 reflectance at normal incidence in place of the index of refraction's.  Its diffuse, emissive, occlusion and normal maps are the
 core channels.
 
-The scenes of ``tests/unit/webgpu_scenes.py`` (``MULTITEXTURE_SCENES``, ``PROJECTOR_SCENES``,
+The scenes of ``tests/helpers/scenes/`` (``MULTITEXTURE_SCENES``, ``PROJECTOR_SCENES``,
 ``SPECULAR_GLOSSINESS_SCENES``) match desktop GL to 1 of 255 in every channel.
 
 .. _webgpu-backgrounds:

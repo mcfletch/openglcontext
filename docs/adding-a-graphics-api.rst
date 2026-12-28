@@ -677,7 +677,7 @@ a backend with one behaviour changed to show the case fails.
 Before a release the project also runs:
 
 - A parity scene drawn on the new API and on ``gl`` with a stated tolerance for
-  each scene. ``tests/unit/webgpu_scenes.py`` and ``tests/unit/test_webgpu_parity.py``
+  each scene. ``tests/helpers/scenes/`` and ``tests/unit/test_webgpu_parity.py``
   are the model.
 - ``tests/unit/test_backend_boundary.py`` for an API inside the engine.
 - ``python tools/gl_surface.py``, which reports the API calls left outside the

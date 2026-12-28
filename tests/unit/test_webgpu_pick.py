@@ -10,7 +10,7 @@ import pytest
 
 from OpenGLContext.events.mouseevents import MouseButtonEvent
 from OpenGLContext.testing.scenes import scene_context
-from tests.unit import webgpu_scenes as scenes
+from tests.helpers import scenes
 
 pytestmark = pytest.mark.needs_api('gl', 'webgpu')
 
