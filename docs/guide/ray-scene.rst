@@ -705,7 +705,7 @@ A world that arrives in pieces cannot build its whole ray scene in one frame. Th
 
 * ``webgpurays.BUILD_SECONDS`` = 3 ms. A ``set`` makes the bottom level structures of the geometry that has none for at least one geometry and then for as long as 3 ms have not passed since it made the first.
   The placements left out are ``scene.pending``, and a ray misses them until a later frame builds them.
-  While the pass is loading (``WebGPUPass._loading``, the frames before it has drawn what it was first given), and until every structure has been made once (``FrameRays.drained``), the
+  While the pass is loading (``FrameState.loading``, the frames before it has drawn what it was first given), and until every structure has been made once (``FrameRays.drained``), the
   slice is ``LOADING_BUILD_SECONDS`` = 50 ms. Geometry that arrives after that, as a world streams in, is built in 3 ms slices. The context reports pending structures with the shapes still
   preparing (``shapesPreparing``), so a settled capture draws on until they are built.
 * ``NEW_VERTICES`` = 120,000. A frame writes the hit vertices of at least one new mesh and of as many more as keep the sum under that. ``waiting`` counts the meshes it left for the frames after it.

@@ -216,7 +216,7 @@ class DeviceMirrors:
         if (asked is None or asked[0] != view or len(asked[1]) != len(worlds)
                 or any(was is not now for was, now in zip(asked[1], worlds, strict=True))):
             self._sight_asked = (view, list(worlds))
-            self._host.request_redraw()
+            self._host.frame_state.request_redraw()
 
     def _measure(self, context: Any, device: Device, planner: Any) -> None:
         """Move the planner's time scale by what the mirror views of an earlier frame cost, where the definition sets a ``reflectionMilliseconds``.
@@ -271,7 +271,6 @@ class DeviceMirrors:
                      window: tuple[int, int]) -> list['Planned']:
         from OpenGLContext.multiview.strategy import ViewFrame  # noqa: PLC0415 the GL pass's module
         from OpenGLContext.multiview.views import View  # noqa: PLC0415 kept with its use
-        from OpenGLContext.passes import reflection  # noqa: PLC0415 kept with its use
         from OpenGLContext.passes.reflectionplanner import ReflectionPlanner  # noqa: PLC0415 kept with its use
 
         context, device, zones = of.context, of.device, of.zones
@@ -291,7 +290,7 @@ class DeviceMirrors:
         self.read_sight()
         planner.hidden = self._hidden
         size, budget = self._budget(context, of.traced, window)
-        records = [webgpumirrors.mirror_record(shape, path, path.transformMatrix(), self._host.bounds_of(shape), np.identity(4)) for shape, path in mirrors]
+        records = [webgpumirrors.mirror_record(shape, path, path.transformMatrix(), self._host.statics.bounds_of(shape), np.identity(4)) for shape, path in mirrors]
         if self._base_view is None:
             self._base_view = View()
         frames = []
@@ -315,7 +314,7 @@ class DeviceMirrors:
                             shown=lambda frame: [record for record in frame.toRender if any(record[4] is path for path in mirror_paths)])
         if not plan.lookups:
             if plan.unfinished:
-                self._host.request_redraw()
+                self._host.frame_state.request_redraw()
             return []
         atlas = self.atlas
         if atlas is None or atlas.size != size:
@@ -354,7 +353,7 @@ class DeviceMirrors:
         if plans:
             plans[-1].mipmap_atlas = plan.rough
         if plan.unfinished or self._incomplete:
-            self._host.request_redraw()
+            self._host.frame_state.request_redraw()
         return plans
 
     @staticmethod
@@ -386,7 +385,6 @@ class DeviceMirrors:
         The mirror's own surface is left out, and so is a mirror in the view whose reflection for it is drawn this frame for the first
         time (the view is drawn again the next frame, when that reflection is there to read).
         """
-        from OpenGLContext.passes import reflection  # noqa: PLC0415 kept with its use
 
         mirror = draw.mirror
         camera = webgpugenerated.FixedCamera(mirror.modelView, mirror.projection)

@@ -5,6 +5,7 @@ import gc
 import numpy as np
 import pytest
 
+from OpenGLContext.passes.devicestatics import DeviceStatics  # noqa: E402 after the skip
 from OpenGLContext.passes import webgpuskin
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
@@ -282,8 +283,8 @@ class TestOnTheDevice:
         from OpenGLContext.passes import webgpupass
 
         made = []
-        real = webgpupass.WebGPUPass.build_static
-        monkeypatch.setattr(webgpupass.WebGPUPass, 'build_static', lambda self, device, shape: made.append(shape) or real(self, device, shape))
+        real = DeviceStatics.build_static
+        monkeypatch.setattr(DeviceStatics, 'build_static', lambda self, device, shape: made.append(shape) or real(self, device, shape))
         children = scenes.a_skinned_bar_bent_at_the_middle()
         bar = children[-1]
         with scene_context(children, size=SIZE, api='webgpu', ibl='off') as context:
@@ -334,7 +335,7 @@ class TestOnTheDevice:
         with scene_context(children, size=SIZE, api='webgpu', ibl='off') as context:
             for _ in range(2):
                 drawn_image(context)
-            palette = context._webgpuPass.skin_palette()
+            palette = context._webgpuPass.skin.skin_palette()
             written = []
             real = palette.buffer.write
             palette.buffer.write = lambda data, offset=0: written.append((offset, len(data))) or real(data, offset)

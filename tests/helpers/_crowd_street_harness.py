@@ -62,9 +62,9 @@ STAGES = {
            'OpenGLContext.passes._flat:FlatPass.setupViewLighting', 'OpenGLContext.passes._flat:FlatPass.shaderRenderOpaque',
            'OpenGLContext.passes._flat:FlatPass.shaderRenderTransparent'),
     'vulkan': ('OpenGLContext.passes.webgpupass:WebGPUPass.draw_frame', 'OpenGLContext.passes.webgpupass:WebGPUPass.prepare',
-               'OpenGLContext.passes.webgpupass:WebGPUPass.shape_draws', 'OpenGLContext.passes.webgpupass:WebGPUPass.node_draws',
-               'OpenGLContext.passes.webgpupass:WebGPUPass.plan_shadows', 'OpenGLContext.passes.webgpupass:WebGPUPass.encode_lit_gbuffer',
-               'OpenGLContext.passes.webgpupass:WebGPUPass.encode_screen_space'),
+               'OpenGLContext.passes.deviceshapes:DeviceShapes.shape_draws', 'OpenGLContext.passes.devicenodes:DeviceNodes.node_draws',
+               'OpenGLContext.passes.deviceshadows:DeviceShadows.plan_shadows', 'OpenGLContext.passes.webgpupass:WebGPUPass.encode_lit_gbuffer',
+               'OpenGLContext.passes.devicescreen:DeviceScreen.encode_screen_space'),
 }
 
 

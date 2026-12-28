@@ -51,7 +51,7 @@ def test_posed_figures_are_held_by_the_store_and_drawn_in_its_runs():
     assert len(posed) >= 2 and all(entry.static.skin is not None for entry in posed)
     runs = [each for each in planned.draws if each.run_key is not None and each.skin is not None]
     assert runs and sum(len(each.parts) for each in runs) == len(posed)
-    assert not passed._crowd_rows.groups
+    assert not passed.crowds.rows.groups
     cast = [each for each in planned.map_casters if each.skin is not None]
     assert len(cast) == len(posed) and all(each.stored_caster for each in cast), 'each figure casts in its pose'
 
@@ -87,16 +87,16 @@ def test_the_motion_of_stored_figures_is_drawn_as_that_of_figures_drawn_one_by_o
 
 def test_the_casters_of_stored_figures_are_one_set_of_columns_kept_while_the_figures_are_and_placed_each_frame():
     _pictures, planned, passed = _drawn(True)
-    split = passed.cast_figures(planned.stored_casters)
+    split = passed.shadows.cast_figures(planned.stored_casters)
     figures = split.figures
-    columns = passed.figure_casters(split)
+    columns = passed.shadows.figure_casters(split)
     assert len(columns) == len(figures) and len(columns.templates) == len({each.mesh for each in figures})
     assert np.allclose(columns.worlds[0], figures[0].world)
     before = columns.boxes.copy()
     entry = next(each for each in passed._store.posed_entries() if each.slot == figures[0].slot)
     moved = np.array(entry.world) + np.array([[0, 0, 0, 0]] * 3 + [[5.0, 0.0, 0.0, 0.0]])
     passed._store.move([entry], [moved])
-    assert passed.figure_casters(split) is columns
+    assert passed.shadows.figure_casters(split) is columns
     assert np.allclose(columns.boxes[0] - before[0], (5.0, 0.0, 0.0))
     assert np.array_equal(columns.boxes[1:], before[1:])
 
@@ -138,7 +138,7 @@ def test_a_figure_that_arrives_between_the_frames_that_hold_shapes_is_drawn_alon
         for _ in range(4):
             drawn_image(context)
         passed = webgpu_pass(context)
-        while (passed._frames + 1) % devicedraw.HOLD_EVERY == 0:
+        while (passed.frame_state.frames + 1) % devicedraw.HOLD_EVERY == 0:
             drawn_image(context)
         before = drawn_image(context).astype(int)
         context.getSceneGraph().children.append(later)

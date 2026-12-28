@@ -1,13 +1,18 @@
 """A WebGPU pass given a new device starts as a new pass does: nothing made on the first one, and nothing planned for the frames drawn on it, is left."""
 
 import collections
+import inspect
 import enum
 import weakref
 
 import numpy as np
 import pytest
 
+from OpenGLContext.passes.deviceenvironment import AdaptedIbl  # noqa: E402 after the skip
 from OpenGLContext.passes import webgpupass
+from OpenGLContext.passes.devicestate import FrameState
+from OpenGLContext.passes.webgpuquality import QualityPacer
+from OpenGLContext.passes.renderstats import RenderStats
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.unit import webgpu_mirror_scenes as mirror_scenes
@@ -27,8 +32,10 @@ def differences(held, fresh, path, depth=0):
     """
     if held is fresh or depth > DEPTH:
         return []
-    if depth and isinstance(held, webgpupass.WebGPUPass):
-        return []  # a reference back to the pass, whose attributes are compared from the top
+    if inspect.ismethod(held):
+        return []  # a request of the pass that a part holds
+    if depth and isinstance(held, (webgpupass.WebGPUPass, FrameState, RenderStats, AdaptedIbl, QualityPacer)):
+        return []  # what the parts share: the pass, whose attributes are compared from the top, and the state it keeps between devices
     if type(held) is not type(fresh):
         return ['%s is a %s, a new pass has a %s' % (path, type(held).__name__, type(fresh).__name__)]
     if isinstance(held, np.ndarray):
@@ -82,11 +89,12 @@ class TestForgettingTheDevice:
             held = context._webgpuPass
             fresh = webgpupass.WebGPUPass(context)
             held._forget(context.windowsystem.device)
-            skipped = set(webgpupass.WebGPUPass.PERSISTENT) | {'_device'}
+            skipped = set(webgpupass.WebGPUPass.PERSISTENT)
             found = [each for name_ in vars(fresh) if name_ not in skipped
                      for each in differences(getattr(held, name_), getattr(fresh, name_), name_)]
             assert not found, '\n'.join(found)
-            assert held._device is context.windowsystem.device
+            assert held.frame_state.device is context.windowsystem.device
+            assert (held.frame_state.loading, held.frame_state.traced, held.frame_state.picking) == (True, False, False)
 
     def test_a_pass_that_forgot_draws_the_frame_it_drew(self):
         with scene_context(scenes.sun_and_spot_shadows(), size=SIZE, api='webgpu') as context:
@@ -121,8 +129,8 @@ class TestANewAttributeCannotBeMissed:
 class TestPicksInFlightWhenTheDeviceChanges:
     """Their texels went with the device, so each event is answered with no surface, and the staging memory is given back without a wait."""
 
-    def test_forgetting_answers_them(self):
-        from OpenGLContext.passes import webgpupick
+    def test_forgetting_answers_them(self, monkeypatch):
+        from OpenGLContext.passes import devicepicks, webgpupick
 
         answered, released = [], []
 
@@ -130,14 +138,11 @@ class TestPicksInFlightWhenTheDeviceChanges:
             def release(self):
                 released.append(True)
 
-        class Pass(webgpupass.WebGPUPass):
-            def deliver_batch(self, batch):
-                answered.append(batch.read.result())
-
-        made = Pass(object())
-        batch = webgpupass._PickBatch([object(), object()], Read(), [(1, 1), (2, 2)], [], np.eye(4), np.eye(4), (0, 0, 8, 8))
-        made._pick_batches = [batch]
+        monkeypatch.setattr(devicepicks.DevicePicks, 'deliver_batch', lambda self, batch: answered.append(batch.read.result()))
+        made = webgpupass.WebGPUPass(object())
+        batch = devicepicks._PickBatch([object(), object()], Read(), [(1, 1), (2, 2)], [], np.eye(4), np.eye(4), (0, 0, 8, 8))
+        made.picks.batches = [batch]
         made._forget(object())
         assert released == [True]
         assert answered == [[(webgpupick.NOTHING, webgpupick.FAR)] * 2]
-        assert made._pick_batches == []
+        assert made.picks.batches == []

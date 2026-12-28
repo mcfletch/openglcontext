@@ -108,7 +108,7 @@ def drawn(children, count=3, **definition):
         for _ in range(count):
             image = drawn_image(context)
         pass_ = webgpu_pass(context)
-        atlas = None if pass_._mirrors.atlas is None else pass_._device.read_texture(pass_._mirrors.atlas.color)
+        atlas = None if pass_._mirrors.atlas is None else pass_.frame_state.device.read_texture(pass_._mirrors.atlas.color)
         return pass_, image.astype(int), atlas, len(pass_._mirrors.lookups)
 
 
@@ -288,7 +288,7 @@ class TestAMirrorWithAProbe:
         assert found == 1 and atlas is not None
 
     def test_the_pass_says_once_that_the_probe_is_not_read(self, caplog):
-        with caplog.at_level('WARNING', logger='OpenGLContext.passes.webgpupass'):
+        with caplog.at_level('WARNING', logger='OpenGLContext.passes'):
             drawn(self.probed(), count=4)
         said = [record for record in caplog.records if 'probe' in record.getMessage()]
         assert len(said) == 1
@@ -305,7 +305,7 @@ class TestTheMillisecondBudget:
             for _ in range(12):
                 drawn_image(context)
             pass_ = webgpu_pass(context)
-            if pass_._device.create_timer() is None:
+            if pass_.frame_state.device.create_timer() is None:
                 pytest.skip('this adapter has no timestamp queries')
             if pass_._mirrors.timer is not None:
                 pass_._mirrors.timer.wait()

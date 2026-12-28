@@ -1,6 +1,7 @@
 """A frame makes the statics of the shapes it has not drawn before for as long as the budget allows, and no shape costs it more than the one it was in."""
 import pytest
 
+from OpenGLContext.passes.devicestatics import DeviceStatics  # noqa: E402 after the skip
 from OpenGLContext.passes import devicedraw, webgpurays
 import math
 import sys
@@ -116,7 +117,7 @@ def test_shapes_that_arrive_after_the_first_frames_and_take_ten_milliseconds_eac
     if reason:
         pytest.skip(reason)
     built = []
-    real = WebGPUPass.build_static
+    real = DeviceStatics.build_static
 
     def slow(self, device, shape):
         time.sleep(0.01)
@@ -131,9 +132,9 @@ def test_shapes_that_arrive_after_the_first_frames_and_take_ten_milliseconds_eac
     with scene_context([scenes.sun(), *mirrors, *shapes(0.0)], size=(32, 32), api='vulkan', software=True, ibl='off') as context:
         for _ in range(60):
             drawn_image(context)
-            if not webgpu_pass(context)._loading:
+            if not webgpu_pass(context).frame_state.loading:
                 break
-        monkeypatch.setattr(WebGPUPass, 'build_static', slow)
+        monkeypatch.setattr(DeviceStatics, 'build_static', slow)
         context.getSceneGraph().children.extend(shapes(1.0))
         per_frame = []
         for _ in range(12):
@@ -215,6 +216,6 @@ def test_a_frame_of_several_views_is_loading_until_none_of_them_left_a_shape(mon
     with scene_context([stack], api='webgpu', software=True) as context:
         drawn_image(context)
         passing = webgpu_pass(context)
-        assert passing._loading
-        assert passing._unbuilt >= sum(counts) - 4
-        assert context.shapesPreparing() == passing._unbuilt
+        assert passing.frame_state.loading
+        assert passing.shapes.unbuilt >= sum(counts) - 4
+        assert context.shapesPreparing() == passing.shapes.unbuilt

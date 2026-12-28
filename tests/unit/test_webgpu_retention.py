@@ -141,7 +141,7 @@ class TestAScenePutInPlaceOfAnother:
         nodes, _shapes = field_of_spheres()
         with scene_context(nodes, size=(32, 32), api='webgpu', ibl='off') as context:
             drawn_image(context)
-            rows = context._webgpuPass._crowd_rows
+            rows = context._webgpuPass.crowds.rows
             before = rows.frame
             drawn_image(context)
             drawn_image(context)
@@ -153,7 +153,7 @@ class TestAGroundShading:
         nodes = layer_scenes.a_tile_of_a_streamed_ground()
         with scene_context(nodes, size=(48, 48), api='webgpu', ibl='off') as context:
             drawn_image(context)
-            shared = context._webgpuPass._node_shared
+            shared = context._webgpuPass.layer_nodes._shared
             assert len(shared._held) == 1
             watch = weakref.ref(next(iter(shared._held)))
             context.getSceneGraph().children = [basenodes.Viewpoint(position=(0, 0, 5))]

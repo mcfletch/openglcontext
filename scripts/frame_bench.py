@@ -207,11 +207,11 @@ LEAD_STAGE = 'frame start > prepareViews'
 VULKAN_STAGES = (
     'OpenGLContext.passes.webgpupass:WebGPUPass.draw_frame', 'OpenGLContext.passes.webgpupass:WebGPUPass.prepare',
     'OpenGLContext.passes.webgpupass:WebGPUPass.prepare_part', 'OpenGLContext.passes.webgpupass:WebGPUPass.level_walk',
-    'OpenGLContext.passes.webgpupass:WebGPUPass.plan_shadows', 'OpenGLContext.passes.webgpupass:WebGPUPass.shape_draws',
-    'OpenGLContext.passes.webgpupass:WebGPUPass.node_draws', 'OpenGLContext.passes.webgpupass:WebGPUPass.collapse',
+    'OpenGLContext.passes.deviceshadows:DeviceShadows.plan_shadows', 'OpenGLContext.passes.deviceshapes:DeviceShapes.shape_draws',
+    'OpenGLContext.passes.devicenodes:DeviceNodes.node_draws', 'OpenGLContext.passes.deviceshapes:DeviceShapes.collapse',
     'OpenGLContext.passes.webgpupass:WebGPUPass.upload_rays', 'OpenGLContext.passes.webgpupass:WebGPUPass.encode_prepass',
-    'OpenGLContext.passes.webgpupass:WebGPUPass.encode_lit_gbuffer', 'OpenGLContext.passes.webgpupass:WebGPUPass.encode_screen_space',
-    'OpenGLContext.passes.webgpupass:WebGPUPass.encode_fog', 'OpenGLContext.passes.webgpupass:WebGPUPass.encode_bloom',
+    'OpenGLContext.passes.webgpupass:WebGPUPass.encode_lit_gbuffer', 'OpenGLContext.passes.devicescreen:DeviceScreen.encode_screen_space',
+    'OpenGLContext.passes.devicescreen:DeviceScreen.encode_fog', 'OpenGLContext.passes.devicebloom:DeviceBloom.encode_bloom',
 )
 #: The most draws of a frame that ``--draws`` stamps.
 DRAW_STAMPS = 4096
@@ -219,7 +219,11 @@ DRAW_STAMPS = 4096
 #: The GL query targets that count what a draw ran and kept: fragment shader invocations (``GL_ARB_pipeline_statistics_query``, core in 4.6) and samples that passed the depth test.
 FRAGMENT_INVOCATIONS, SAMPLES_PASSED = 0x82F4, 0x8914
 #: The Vulkan pass's encoders that record whole passes, which ``--passes`` stamps.
-VULKAN_ENCODERS = ('encode_prepass', 'encode_lit_gbuffer', 'encode_gbuffer', 'encode_motion', 'encode_fog', 'encode_water', 'encode_bloom')
+VULKAN_ENCODERS = (
+    'webgpupass:WebGPUPass.encode_prepass', 'webgpupass:WebGPUPass.encode_lit_gbuffer', 'devicescreen:DeviceScreen.encode_gbuffer',
+    'devicemotion:DeviceMotion.encode_motion', 'devicescreen:DeviceScreen.encode_fog', 'devicescreen:DeviceScreen.encode_water',
+    'devicebloom:DeviceBloom.encode_bloom',
+)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -1110,6 +1114,7 @@ def _gpu_hooks(api: str, stamped: bool, gpu: list[float], passes: dict[str, list
 
 
 def _vulkan_hooks(stamped: bool, gpu: list[float], passes: dict[str, list[float]]) -> _Hooks:
+    import importlib
     import inspect
 
     from OpenGLContext.passes import webgpupass, webgpuquality
@@ -1152,18 +1157,22 @@ def _vulkan_hooks(stamped: bool, gpu: list[float], passes: dict[str, list[float]
     if stamped:
         for cls in (screen.ScreenPass, screen.ComputeScreenPass):
             _label_screen_pass(cls, stamp_around)
-        for name in VULKAN_ENCODERS:
-            function = getattr(webgpupass.WebGPUPass, name, None)
+        for spec in VULKAN_ENCODERS:
+            module, qualified = spec.split(':')
+            owner, name = qualified.split('.')
+            cls = getattr(importlib.import_module('OpenGLContext.passes.' + module), owner)
+            function = getattr(cls, name, None)
             if function is None:
                 continue
             signature = inspect.signature(function)
             if 'frame' not in signature.parameters:
                 continue
 
-            def encoder(self: Any, *args: Any, __name: str = name, __function: Any = function, __signature: Any = signature, **named: Any) -> Any:
+            def encoder(self: Any, *args: Any, __label: str = '%s.%s' % (module, name), __function: Any = function,
+                        __signature: Any = signature, **named: Any) -> Any:
                 frame = __signature.bind(self, *args, **named).arguments['frame']
-                return stamp_around('webgpupass.' + __name, frame, lambda: __function(self, *args, **named))
-            setattr(webgpupass.WebGPUPass, name, encoder)
+                return stamp_around(__label, frame, lambda: __function(self, *args, **named))
+            setattr(cls, name, encoder)
 
     def before(context: Any, timing: bool) -> None:
         armed[0] = timing

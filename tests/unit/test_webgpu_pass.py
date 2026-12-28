@@ -5,6 +5,7 @@ import logging
 import numpy as np
 import pytest
 
+from OpenGLContext.passes.devicestatics import DeviceStatics  # noqa: E402 after the skip
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context, settled_image
@@ -39,18 +40,18 @@ class TestMeshes:
         box = basenodes.Box(size=(2, 2, 2))
         with scene_context([scenes.sun(), scenes.lit(box)], size=(32, 32), api='webgpu') as context:
             drawn_image(context)
-            held = context._webgpuPass._meshes[box]
+            held = context._webgpuPass.statics.meshes[box]
             drawn_image(context)
-            assert context._webgpuPass._meshes[box] is held
+            assert context._webgpuPass.statics.meshes[box] is held
 
     def test_a_changed_geometry_is_uploaded_again_and_drawn_at_its_new_size(self):
         box = basenodes.Box(size=(1, 1, 1))
         with scene_context([scenes.sun(), scenes.lit(box)], size=(48, 48), api='webgpu') as context:
             small = drawn_image(context)
-            held = context._webgpuPass._meshes[box]
+            held = context._webgpuPass.statics.meshes[box]
             box.size = (3, 3, 3)
             large = drawn_image(context)
-            assert context._webgpuPass._meshes[box] is not held
+            assert context._webgpuPass.statics.meshes[box] is not held
         assert int(large.any(axis=2).sum()) > 2 * int(small.any(axis=2).sum())
 
     def test_a_changed_texture_is_uploaded_again(self):
@@ -91,9 +92,9 @@ class TestWhatItCannotDraw:
             with scene_context(scenes.probe_of_the_studio_and_a_sun(), size=(48, 48), api='webgpu',
                                ibl='full') as context:
                 first = settled_image(context)
-                held = context._webgpuPass._probe
+                held = context._webgpuPass.environment.probe
                 second = drawn_image(context)
-                assert context._webgpuPass._probe is held and held is not None
+                assert context._webgpuPass.environment.probe is held and held is not None
         assert (first == second).all()
         assert not [r for r in caplog.records if 'prefiltered' in r.getMessage()]
         with scene_context(scenes.probe_of_the_studio_and_a_sun(), size=(48, 48), api='webgpu', ibl='off') as context:
@@ -126,38 +127,38 @@ class TestWhatItCannotDraw:
         try:
             with scene_context(scenes.probe_of_the_studio(), size=(48, 48), api='webgpu', ibl='full') as context:
                 studio = drawn_image(context)
-                held = context._webgpuPass._probe
+                held = context._webgpuPass.environment.probe
                 assert held.studio
                 ibl.set_equirect_env(scenes.panorama(16, 32))
                 for _ in range(40):
                     lit = drawn_image(context)
-                    if context._webgpuPass._probe is not held:
+                    if context._webgpuPass.environment.probe is not held:
                         break
-                assert context._webgpuPass._probe is not held
-                assert not context._webgpuPass._probe.studio
+                assert context._webgpuPass.environment.probe is not held
+                assert not context._webgpuPass.environment.probe.studio
         finally:
             ibl.set_equirect_env(None)
         assert np.abs(studio.astype(int) - lit.astype(int)).max() > 20
 
     def test_the_previous_probe_lights_the_frames_a_new_one_is_drawn_over(self):
-        from OpenGLContext.passes import ibl, webgpupass
+        from OpenGLContext.passes import deviceenvironment, ibl
 
         try:
             with scene_context(scenes.probe_of_the_studio(), size=(48, 48), api='webgpu', ibl='full') as context:
                 drawn_image(context)
-                held = context._webgpuPass._probe
+                held = context._webgpuPass.environment.probe
                 ibl.set_equirect_env(scenes.panorama(16, 32))
                 drawn_image(context)
-                building = context._webgpuPass._probe_build
-                assert building is not None and context._webgpuPass._probe is held
-                assert building.passes > webgpupass.PROBE_STEP_PASSES
+                building = context._webgpuPass.environment.probe_build
+                assert building is not None and context._webgpuPass.environment.probe is held
+                assert building.passes > deviceenvironment.PROBE_STEP_PASSES
                 frames = 1
-                while context._webgpuPass._probe_build is not None:
+                while context._webgpuPass.environment.probe_build is not None:
                     drawn_image(context)
                     frames += 1
                     assert frames <= building.passes
-                assert frames == -(-building.passes // webgpupass.PROBE_STEP_PASSES)
-                assert context._webgpuPass._probe is not held
+                assert frames == -(-building.passes // deviceenvironment.PROBE_STEP_PASSES)
+                assert context._webgpuPass.environment.probe is not held
         finally:
             ibl.set_equirect_env(None)
 
@@ -167,22 +168,22 @@ class TestWhatItCannotDraw:
             drawn_image(context)
             light.intensity = 2.0
             drawn_image(context)
-            assert context._webgpuPass._probe.source.data is light
-            assert context._webgpuPass._probe_build is None
+            assert context._webgpuPass.environment.probe.source.data is light
+            assert context._webgpuPass.environment.probe_build is None
 
     def test_the_first_probe_is_finished_in_the_frame_that_asks_for_it(self):
         with scene_context(scenes.probe_of_the_studio(), size=(48, 48), api='webgpu', ibl='full') as context:
             drawn_image(context)
-            assert 'probe' in context._webgpuPass.report().stages and context._webgpuPass._probe_build is None
+            assert 'probe' in context._webgpuPass.report().stages and context._webgpuPass.environment.probe_build is None
 
     def test_an_image_light_that_is_edited_builds_the_probe_again(self):
         light = scenes.image_light()
         with scene_context(scenes.probe_spheres(light), size=(48, 48), api='webgpu', ibl='full') as context:
             before = drawn_image(context)
-            held = context._webgpuPass._probe
+            held = context._webgpuPass.environment.probe
             light.intensity = 2.0
             after = drawn_image(context)
-            assert context._webgpuPass._probe is not held
+            assert context._webgpuPass.environment.probe is not held
         assert np.abs(before.astype(int) - after.astype(int)).max() > 20
 
     def test_a_probe_that_cannot_be_built_is_logged_once_and_the_analytic_sky_stands_in(self, monkeypatch, caplog):
@@ -209,7 +210,7 @@ class TestGlass:
         monkeypatch.delenv('OPENGLCONTEXT_WEBGPU_ADAPTER', raising=False)
         with scene_context(self.glass_scene(), size=(48, 48), api='webgpu', ibl='off', webgpuAdapter='software') as context:
             drawn_image(context)
-            assert context._webgpuPass.transmission_mode() == 'blend'
+            assert context._webgpuPass.statics.transmission_mode() == 'blend'
             assert 'backdrop' not in context._webgpuPass.report().stages
 
     def test_a_hardware_adapter_refracts_glass_by_default(self):
@@ -217,7 +218,7 @@ class TestGlass:
             device = context.windowsystem.device
             device.software, device.description = False, 'AMD Radeon 8060S (IntegratedGPU, Vulkan)'
             drawn_image(context)
-            assert context._webgpuPass.transmission_mode() == 'full'
+            assert context._webgpuPass.statics.transmission_mode() == 'full'
             assert 'backdrop' in context._webgpuPass.report().stages
 
     def test_the_backdrop_is_kept_while_the_target_is_the_same_size(self):
@@ -265,7 +266,7 @@ class TestGlass:
 def test_a_shape_that_fails_is_logged_and_the_rest_of_the_frame_is_drawn(monkeypatch, caplog):
     from OpenGLContext.passes import webgpupass
 
-    real = webgpupass.WebGPUPass.build_static
+    real = DeviceStatics.build_static
     broken = basenodes.Box(size=(9, 9, 9))
 
     def sometimes(self, device, shape):
@@ -273,7 +274,7 @@ def test_a_shape_that_fails_is_logged_and_the_rest_of_the_frame_is_drawn(monkeyp
             raise RuntimeError('this shape cannot be prepared')
         return real(self, device, shape)
 
-    monkeypatch.setattr(webgpupass.WebGPUPass, 'build_static', sometimes)
+    monkeypatch.setattr(DeviceStatics, 'build_static', sometimes)
     with caplog.at_level(logging.ERROR, logger='OpenGLContext'):
         image = drawn([scenes.sun(), scenes.lit(broken), scenes.lit(basenodes.Sphere(radius=1.8))])
     assert image.any()
@@ -307,13 +308,13 @@ class TestWhatIsKeptBetweenFrames:
         from OpenGLContext.passes import webgpupass
 
         made = []
-        real = webgpupass.WebGPUPass.build_static
+        real = DeviceStatics.build_static
 
         def counting(self, device, shape):
             made.append(shape)
             return real(self, device, shape)
 
-        monkeypatch.setattr(webgpupass.WebGPUPass, 'build_static', counting)
+        monkeypatch.setattr(DeviceStatics, 'build_static', counting)
         return made
 
     def sphere(self):
@@ -408,11 +409,11 @@ class TestMaterialMaps:
         shape = scenes.mapped(baseTexture=scenes.weave(), normalTexture=scenes.bumps())
         with scene_context([scenes.sun(), shape], size=(32, 32), api='webgpu', ibl='off') as context:
             drawn_image(context)
-            held = {node: entry[2] for node, entry in context._webgpuPass._textures.items()}
+            held = {node: entry[2] for node, entry in context._webgpuPass.textures.uploads.items()}
             assert len(held) == 2
             for _ in range(3):
                 drawn_image(context)
-            assert {node: entry[2] for node, entry in context._webgpuPass._textures.items()} == held
+            assert {node: entry[2] for node, entry in context._webgpuPass.textures.uploads.items()} == held
 
     def test_shapes_that_read_the_same_textures_share_their_bind_resources(self):
         base, normal = scenes.weave(), scenes.bumps()
@@ -431,7 +432,7 @@ class TestMaterialMaps:
         bumped = scenes.mapped(basenodes.Box(size=(2, 2, 2)), normalTexture=scenes.bumps())
         with scene_context([scenes.sun(), flat, bumped], size=(32, 32), api='webgpu', ibl='off') as context:
             drawn_image(context)
-            meshes = context._webgpuPass._meshes
+            meshes = context._webgpuPass.statics.meshes
             assert meshes[flat.geometry]._extras is None
             assert meshes[bumped.geometry]._extras is not None
 
@@ -523,7 +524,7 @@ class TestInstancing:
         shapes = [placed.children[0] for placed in field[1:]]
         with scene_context(field, size=(32, 32), api='webgpu', ibl='off') as context:
             settled_image(context)
-            meshes = {id(context._webgpuPass._meshes[shape.geometry]) for shape in shapes}
+            meshes = {id(context._webgpuPass.statics.meshes[shape.geometry]) for shape in shapes}
         assert len(meshes) == 1
 
     def test_a_geometry_changed_after_sharing_a_mesh_has_a_mesh_of_its_own(self):
@@ -533,7 +534,7 @@ class TestInstancing:
             settled_image(context)
             shapes[0].geometry.radius = 1.2
             settled_image(context)
-            held = context._webgpuPass._meshes
+            held = context._webgpuPass.statics.meshes
             assert held[shapes[0].geometry] is not held[shapes[1].geometry]
             assert held[shapes[1].geometry] is held[shapes[2].geometry]
             assert context._webgpuPass.stats.instanceGroups == 1
@@ -749,9 +750,9 @@ class TestBloom:
     def test_the_bloom_targets_are_kept_between_frames(self):
         with scene_context(scenes.glowing(), size=(48, 48), api='webgpu', ibl='off', bloom=True) as context:
             drawn_image(context)
-            first = context._webgpuPass._bloom
+            first = context._webgpuPass.bloom.chain
             drawn_image(context)
-            assert context._webgpuPass._bloom is first
+            assert context._webgpuPass.bloom.chain is first
 
 
 class TestShadowCasters:

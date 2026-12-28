@@ -7,6 +7,7 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
+from OpenGLContext.passes.devicemotion import DeviceMotion  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan import encoders as vulkan_encoders  # noqa: E402 after the skip
 from OpenGLContext.passes.devicepipelines import GROUP_FRAMES, DevicePipelines  # noqa: E402 after the skip
 from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
@@ -108,7 +109,7 @@ def test_plans_of_draws_no_frame_has_made_lately_are_let_go_and_made_again_by_th
         pool = webgpu_pass(context)
         made = [key for key in pool.recorder.groups.plans if key[0] == 'mesh']
         assert made
-        pool._frames += GROUP_FRAMES + 1
+        pool.frame_state.frames += GROUP_FRAMES + 1
         pool.recorder.let_go(pool.frame_number)
         assert not [key for key in pool.recorder.groups.plans if key[0] == 'mesh']
         after = drawn_image(context).astype(int)
@@ -152,7 +153,7 @@ def test_the_draws_of_a_crowd_name_their_static_and_do_not_hold_it():
         pool = webgpu_pass(context)
         for fresh in (False, True):
             if fresh:
-                pool._crowd_rows.forget()
+                pool.crowds.rows.forget()
             planned = pool.prepare(context)
             groups = [each for each in planned.draws if each.instanced and each.run_key is None]
             assert groups and all(each.token is not None for each in groups)
@@ -191,13 +192,13 @@ def moved_picture():
 def test_the_draws_of_shapes_that_moved_are_recorded_with_the_plans_of_their_statics(monkeypatch):
     """A moving shape's draw of the motion pass names its static's token, so that it is recorded together with the others and not by a call of its own."""
     seen = []
-    original = WebGPUPass.plan_motion
+    original = DeviceMotion.plan_motion
 
     def spy(self, planned, draws, model_view, projection):
         original(self, planned, draws, model_view, projection)
         seen.extend(planned.motion_draws)
 
-    monkeypatch.setattr(WebGPUPass, 'plan_motion', spy)
+    monkeypatch.setattr(DeviceMotion, 'plan_motion', spy)
     together = moved_picture()
     singles = [draw for draw in seen if not draw.instanced and draw.run_key is None and draw.wire is None]
     assert singles and all(draw.token is not None for draw in singles)
@@ -216,12 +217,12 @@ def test_the_plans_of_a_still_scene_are_the_same_objects_after_the_bind_groups_a
         pool = webgpu_pass(context)
         table = pool.recorder.groups
         held = dict(table.plans)
-        sets = [pool._steady_casters[3].resolved] if pool._steady_casters is not None else []
+        sets = [pool.shadows._steady_casters[3].resolved] if pool.shadows._steady_casters is not None else []
         for _ in range(GROUP_FRAMES + 2):
             drawn_image(context)
         assert pool.recorder.groups is table
         assert all(table.plans.get(key) is plan for key, plan in held.items())
-        assert [pool._steady_casters[3].resolved] == sets if sets else True
+        assert [pool.shadows._steady_casters[3].resolved] == sets if sets else True
 
 
 def test_the_rows_of_a_device_with_no_native_loop_are_the_draws_of_meshes_in_order():

@@ -31,7 +31,7 @@ def drawn(monkeypatch, count=3, **definition):
     kept = WebGPUPass.encode_prepass
 
     def encode(self, *given):
-        prepasses.append(self._traced)
+        prepasses.append(self.frame_state.traced)
         return kept(self, *given)
 
     monkeypatch.setattr(WebGPUPass, 'encode_prepass', encode)

@@ -114,8 +114,11 @@ BACKEND_IMPORTERS: dict[str, str] = {
         'generated', 'glass', 'grid', 'ibl', 'mirrors', 'oit', 'overlay', 'particles', 'pass', 'probecapture',
         'reflections', 'rain', 'screenpass', 'splats', 'temporal', 'terrain', 'text', 'vegetation', 'volume', 'water')
 } | {
+    'passes/devicebloom.py': WEBGPU_PASSES,
     'passes/devicemirrors.py': WEBGPU_PASSES,
+    'passes/devicemotion.py': WEBGPU_PASSES,
     'passes/devicepipelines.py': WEBGPU_PASSES,
+    'passes/devicescreen.py': WEBGPU_PASSES,
 } | {
     'windowsystem/vulkan%s.py' % name: 'a Vulkan window system: it makes the VulkanDevice and its surface'
     for name in ('', 'pygame', 'tk', 'window', 'wx')

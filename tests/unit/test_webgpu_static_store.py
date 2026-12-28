@@ -6,6 +6,7 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
+from OpenGLContext.passes.devicestored import DeviceStored  # noqa: E402 after the skip
 from OpenGLContext.passes import devicedraw  # noqa: E402 after the skip
 from OpenGLContext import renderoptions  # noqa: E402 after the skip
 from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
@@ -64,7 +65,7 @@ def compare(monkeypatch, change=None, **definition):
     pictures = []
     for held in (True, False):
         if not held:
-            monkeypatch.setattr(WebGPUPass, 'stores', lambda *given: False)
+            monkeypatch.setattr(DeviceStored, 'stores', lambda *given: False)
         children = field()
         with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', **definition) as context:
             drawn(context)
@@ -156,7 +157,7 @@ def textured(monkeypatch, table, **definition):
         drawn(context)
         picture = drawn(context)
         pool = webgpu_pass(context)
-        held = None if pool._map_table is None else (pool._map_table.places_used, pool._map_table.rows_used)
+        held = None if pool.statics.map_table is None else (pool.statics.map_table.places_used, pool.statics.map_table.rows_used)
         return picture, len(pool.last_view.stored_runs), held
 
 
@@ -181,7 +182,7 @@ def test_a_shape_removed_gives_back_the_place_of_its_texture(monkeypatch):
     children = textured_field()
     with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off') as context:
         drawn(context)
-        table = webgpu_pass(context)._map_table
+        table = webgpu_pass(context).statics.map_table
         assert table.places_used == len(TEXTURES)
         context.getSceneGraph().children = children[:4]
         del children[4:]
@@ -331,7 +332,7 @@ def test_a_tabled_shape_drawn_one_at_a_time_has_no_row_in_its_state_slot(monkeyp
     with scene_context(textured_field(), size=SIZE, api='vulkan', software=True, ibl='off', **definition) as context:
         held = drawn(context)
         assert len(webgpu_pass(context).last_view.stored_runs) == 1
-        monkeypatch.setattr(WebGPUPass, 'stores', lambda *given: False)
+        monkeypatch.setattr(DeviceStored, 'stores', lambda *given: False)
         context.getSceneGraph().children = context.getSceneGraph().children[:]
         single = drawn(context, 3)
         assert len(webgpu_pass(context).last_view.stored_runs) == 0
@@ -365,7 +366,7 @@ def test_the_frames_that_follow_an_arrival_ask_the_store_only_for_the_shapes_sti
         assert asks(context, store, 3) == 0
         after = drawn(context)
         # a walk made from nothing finds what the kept one holds
-        pool._settled = []
+        pool.storing.settled = []
         assert np.array_equal(drawn(context), after)
         assert len(pool.last_view.stored) == 80
 
@@ -404,7 +405,7 @@ def test_a_shape_placed_at_several_paths_is_drawn_at_every_one(monkeypatch):
         return alone
 
     with_store = pictures_of()
-    monkeypatch.setattr(WebGPUPass, 'stores', lambda *given: False)
+    monkeypatch.setattr(DeviceStored, 'stores', lambda *given: False)
     without = pictures_of()
     assert np.abs(with_store - without).max() <= 1
     half = SIZE[0] // 2

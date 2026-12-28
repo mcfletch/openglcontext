@@ -7,6 +7,7 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
+from OpenGLContext.passes.devicestored import DeviceStored  # noqa: E402 after the skip
 from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
 from OpenGLContext.passes.webgpupass import WebGPUPass  # noqa: E402 after the skip
 from OpenGLContext.passes.webgpustore import StaticStore  # noqa: E402 after the skip
@@ -50,7 +51,7 @@ def step(places, frame, count=3):
 def pictures(monkeypatch, frames=4, held=True, **definition):
     """The pictures of ``frames`` frames in which three of the shapes move, drawn from the store or one at a time."""
     if not held:
-        monkeypatch.setattr(WebGPUPass, 'stores', lambda *given: False)
+        monkeypatch.setattr(DeviceStored, 'stores', lambda *given: False)
     children, places = field()
     found = []
     with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', **definition) as context:
@@ -81,7 +82,7 @@ def test_shapes_that_move_every_frame_are_drawn_as_the_shapes_drawn_one_at_a_tim
 def test_the_motion_of_shapes_the_store_holds_is_the_motion_the_shapes_drawn_one_at_a_time_have(monkeypatch):
     def motion(held):
         if not held:
-            monkeypatch.setattr(WebGPUPass, 'stores', lambda *given: False)
+            monkeypatch.setattr(DeviceStored, 'stores', lambda *given: False)
         children, places = field()
         with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', quality={'temporalAA': 'taa'}) as context:
             for _ in range(3):
@@ -89,7 +90,7 @@ def test_the_motion_of_shapes_the_store_holds_is_the_motion_the_shapes_drawn_one
             for frame in range(3):
                 step(places, frame)
                 drawn_image(context)
-            texture = webgpu_pass(context)._motion
+            texture = webgpu_pass(context).motion.texture
             assert texture is not None
             return context.windowsystem.device.read_texture(texture.texture).astype('d')
 

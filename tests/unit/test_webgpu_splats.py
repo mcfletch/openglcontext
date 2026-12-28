@@ -18,7 +18,7 @@ def webgpu_is_available():
 
 
 def drawer_of(context, node):
-    return context.drawingPass()._drawers[node]
+    return context.drawingPass().layer_nodes.drawers[node]
 
 
 def indices(device, order, count):

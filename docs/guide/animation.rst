@@ -306,7 +306,7 @@ entries ``vertex_motion_skinned`` and ``vertex_motion_skinned_instanced`` pose e
 given out or back, or its buffer was made again, since that copy, the copy holds other figures' joints, so ``prepare`` copies the present palette and the figures show the motion of their transform alone for that frame.
 
 Which draws are drawn is decided by a *pose stamp*. ``ShapeHistory.step`` compares each shape's world transform and its stamp with those of the frame before. For a mesh that the CPU poses the stamp is
-its ``skin_version``, which changes only when the pose does. For a mesh a compute pass poses the CPU cannot tell, so ``pose_stamp`` of ``WebGPUPass`` answers the frame's number and the figure is drawn into the motion
+its ``skin_version``, which changes only when the pose does. For a mesh a compute pass poses the CPU cannot tell, so ``DeviceSkin.pose_stamp`` answers the frame's number and the figure is drawn into the motion
 texture in every frame. A crowd paused at one pose is therefore drawn with a shift of zero, which the example below shows.
 
 .. figure:: ../images/frame/motion.jpg
@@ -332,11 +332,11 @@ The records of a figure change only when the figure moves, a pose changes or the
 asks to arrive at what it had the frame before. ``CrowdRows`` of ``passes/webgpucrowd.py`` keeps the answers as arrays, one ``CrowdGroup`` for each set of shapes that draw alike. A group holds the world matrices of
 its paths, the material half of each record, each figure's first joint, its palette range and the box its shadow is culled by.
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpupass.py
+.. literalinclude:: ../../OpenGLContext/passes/devicecrowds.py
    :language: python
-   :pyobject: WebGPUPass.crowds_from_columns
+   :pyobject: DeviceCrowds.crowds_from_columns
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpupass.py, WebGPUPass.crowds_from_columns
+   :caption: OpenGLContext/passes/devicecrowds.py, DeviceCrowds.crowds_from_columns
 
 ``rows.select`` finds a table made from these shapes, node for node, and under the same *stamp*: the device, the palette's ranges and generation, the winding, ``OPENGLCONTEXT_INSTANCE_MIN`` and whether a light has a scope,
 together with the generation of every shape's state. Where any of them differs, the frame makes the groups again from the shapes (``crowd_batches``) and records them as a new table (``record_crowds``). Where the table matches, ``place`` reads
@@ -369,7 +369,7 @@ the ray scene, refitted as they move, as open.
 
 **What a figure's motion is.** ``CrowdGroup.movers`` gives the motion pass each figure's token, world and pose stamp, so a crowd is drawn into the motion texture as one instanced draw.
 
-Source files: ``OpenGLContext/passes/webgpucrowd.py``, ``OpenGLContext/passes/webgpupass.py`` (``crowd_batches``, ``crowd_batch``, ``crowds_from_columns``, ``record_crowds``, ``crowd_group_draw``),
+Source files: ``OpenGLContext/passes/webgpucrowd.py``, ``OpenGLContext/passes/devicecrowds.py`` (``crowd_batches``, ``crowd_batch``, ``crowds_from_columns``, ``record_crowds``, ``crowd_group_draw``),
 ``OpenGLContext/character/crowd.py``. Tests: ``tests/unit/test_webgpu_crowd_rows.py``, ``tests/unit/test_vulkan_settled_with_crowds.py``, ``tests/unit/test_character_crowd.py``. The user documentation is :ref:`characters-crowds`
 and the paragraph on crowd columns in the Skinned meshes section of :doc:`../renderapi`.
 
@@ -453,11 +453,11 @@ the cross-fade needs no sorting. The pixel is counted from the lower left of the
 Where the cull runs in the frame
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpupass.py
+.. literalinclude:: ../../OpenGLContext/passes/devicenodes.py
    :language: python
-   :pyobject: WebGPUPass.compute_nodes
+   :pyobject: DeviceNodes.compute_nodes
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpupass.py, WebGPUPass.compute_nodes
+   :caption: OpenGLContext/passes/devicenodes.py, DeviceNodes.compute_nodes
 
 Every node draw that has compute work contributes a function. They all run in one compute pass that precedes every render pass of the frame, the draws of the shadow maps included. ``record_node`` calls each one: a node whose function raises is logged once and left out of the scene. A node that is drawn in several
 places in a frame (each part of the frame, each shadow map) has a visible buffer and a command of its own for each (``_Rows.slot``), since one draw's rows are not another's. The slots are used again by the next frame. The

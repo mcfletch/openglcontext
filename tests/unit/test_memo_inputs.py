@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
+from OpenGLContext.passes.devicestored import DeviceStored  # noqa: E402 after the skip
 from OpenGLContext.passes import reflection
 
 from OpenGLContext.passes.pbrpass import PBRPass, instance_collapse_is_enabled
@@ -330,11 +331,10 @@ def test_the_translucency_answer_follows_the_surfaces_of_the_frame():
     from types import MethodType, SimpleNamespace  # noqa: PLC0415 kept with its use
 
     from OpenGLContext.passes.devicerayscene import RayScene  # noqa: PLC0415 kept with its use
-    from OpenGLContext.passes.webgpupass import WebGPUPass  # noqa: PLC0415 kept with its use
 
     store = SimpleNamespace(generation=1)
     passing = SimpleNamespace(_store=store)
-    passing.stored_token = MethodType(WebGPUPass.stored_token, passing)
+    passing.stored_token = MethodType(DeviceStored.stored_token, passing)
     scene = RayScene()
     scene._through.update({b'clear': True, b'solid': False})
 

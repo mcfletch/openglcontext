@@ -252,7 +252,7 @@ class TestTheOffscreenWindowSystemAfterALoss:
             webgpu_pass = context._webgpuPass
             lose(context.windowsystem.device)
             context.OnDraw(force=1)
-            assert webgpu_pass._device is context.windowsystem.device
+            assert webgpu_pass.frame_state.device is context.windowsystem.device
 
     def test_a_frame_that_fails_as_the_device_is_lost_is_skipped_and_the_next_is_drawn(self):
         with scene_context(scene(), size=(32, 32), api='webgpu', ibl='off') as context:

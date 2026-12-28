@@ -4,6 +4,7 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
+from OpenGLContext.passes.devicestored import DeviceStored  # noqa: E402 after the skip
 from OpenGLContext.passes import webgpustate  # noqa: E402 after the skip
 from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
 from OpenGLContext.passes.webgpupass import WebGPUPass  # noqa: E402 after the skip
@@ -51,8 +52,8 @@ def frames(context, count=3):
 
 def singly(monkeypatch):
     """Draw each shape under a grid by itself, with the state of its own that a draw has."""
-    original = WebGPUPass.stores
-    monkeypatch.setattr(WebGPUPass, 'stores', lambda self, device, view: original(self, device, view) and (view.sources is None or view.sources[2] is None))
+    original = DeviceStored.stores
+    monkeypatch.setattr(DeviceStored, 'stores', lambda self, device, view: original(self, device, view) and (view.sources is None or view.sources[2] is None))
 
 
 #: What is done to the scene between its frames: a shape moved, the grid's fields edited, the grid gone and come.

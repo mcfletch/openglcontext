@@ -62,7 +62,7 @@ three uniform buffers that its runs take turns writing, binds the textures it is
 
 A pass made from a ``ScreenPass`` is run once a frame, because the block is written when it is run. A pass that runs several times in a frame
 (the shadow filter's four steps) holds one ``ScreenPass`` for each; the bloom writes a block for each of its draws into one buffer and binds each at
-its own offset (``encode_bloom`` and ``post_block`` in ``webgpupass.py``).
+its own offset (``encode_bloom`` and ``post_block`` in ``devicebloom.py``).
 
 The passes that trace rays are ``ComputeScreenPass``es, on the Vulkan device. The entry is a compute shader that runs a thread for each texel of
 the textures it writes, in groups of 8 by 8, and writes them itself (``shaders/slang/_screen_compute.slang``). The textures are made with
@@ -100,12 +100,12 @@ A pass of the frame has the same parts, held by ``WebGPUPass`` and recorded in `
 2. A place in the frame. A correction of the lit colour is called from ``encode_screen_space``, which makes the holder when its option is first on,
    passes it the colour the pass before wrote, and gives it back when the option is off:
 
-   .. literalinclude:: ../../OpenGLContext/passes/webgpupass.py
+   .. literalinclude:: ../../OpenGLContext/passes/devicescreen.py
       :language: python
-      :pyobject: WebGPUPass.encode_screen_space
+      :pyobject: DeviceScreen.encode_screen_space
       :lines: 1-24
       :lineno-match:
-      :caption: OpenGLContext/passes/webgpupass.py, WebGPUPass.encode_screen_space
+      :caption: OpenGLContext/passes/devicescreen.py, DeviceScreen.encode_screen_space
 
    A pass that reads the G-buffer takes the six textures of ``GBufferTextures``; one that reads the depth takes the scene target's depth; one that reads
    the frame before takes the ``WebGPUFrameHistory``. A pass elsewhere in the frame is called from ``draw_frame`` itself.

@@ -473,10 +473,10 @@ def test_the_store_casters_a_traced_frame_maps_are_kept_with_the_list_they_were_
     made = WebGPUPass(object())
     casters = [SimpleNamespace(rays=True, proxied=False, posed_rays=False), SimpleNamespace(rays=False, proxied=False, posed_rays=False),
                SimpleNamespace(rays=False, proxied=True, posed_rays=False), SimpleNamespace(rays=False, proxied=False, posed_rays=True)]
-    first = made.stored_map_casters(casters, True)
+    first = made.shadows.stored_map_casters(casters, True)
     assert first == [casters[1]]
-    assert made.stored_map_casters(casters, True) is first
-    assert made.stored_map_casters(casters, False) == [casters[1], casters[3]], 'figures in the maps where the ray scene does not hold them'
+    assert made.shadows.stored_map_casters(casters, True) is first
+    assert made.shadows.stored_map_casters(casters, False) == [casters[1], casters[3]], 'figures in the maps where the ray scene does not hold them'
     again = list(casters)
     again[0] = SimpleNamespace(rays=False, proxied=False, posed_rays=False)
-    assert made.stored_map_casters(again, True) == [again[0], again[1]]
+    assert made.shadows.stored_map_casters(again, True) == [again[0], again[1]]

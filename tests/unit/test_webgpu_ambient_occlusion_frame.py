@@ -57,7 +57,7 @@ def test_occlusion_with_temporal_anti_aliasing_converges_to_the_same_darkening()
 def upscaled(**definition):
     with scene_context(room(), size=(SIZE, SIZE), api='webgpu', **merged({'quality': {'temporalAA': 'taau', 'renderScale': 0.5}}, definition)) as context:
         sequence = [drawn_image(context).astype(int) for _ in range(12)]
-        return sequence[-1], webgpu_pass(context).gbuffer_textures
+        return sequence[-1], webgpu_pass(context).screen.gbuffer_textures
 
 
 def test_occlusion_under_temporal_upscaling_draws_at_the_windows_size_and_darkens_the_crease():
@@ -76,7 +76,7 @@ def test_the_option_stopping_gives_the_targets_back_and_the_frame_is_the_plain_o
         context.contextDefinition.occlusion.method = 'off'
         again = drawn_image(context).astype(int)
         assert 'ambient_occlusion' not in webgpu_pass(context).report().stages
-        assert webgpu_pass(context).gbuffer_textures is None
+        assert webgpu_pass(context).screen.gbuffer_textures is None
     assert np.abs(again - frame()).max() <= 2
 
 

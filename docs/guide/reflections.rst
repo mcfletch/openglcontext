@@ -66,7 +66,7 @@ screen-space pass printed on its line.
      - ``occlusion.corrected``
 
 The Python is in ``OpenGLContext/passes/webgpureflections.py``, ``webgpurayreflections.py``, ``webgpuambientocclusion.py``,
-``webgpurayocclusion.py`` and ``webgpurayfilter.py``. The shaders are in ``OpenGLContext/shaders/slang/``. ``WebGPUPass.encode_screen_space``
+``webgpurayocclusion.py`` and ``webgpurayfilter.py``. The shaders are in ``OpenGLContext/shaders/slang/``. ``DeviceScreen.encode_screen_space``
 in ``webgpupass.py`` calls them. The GL passes that do the same jobs are described under :ref:`guide-reflections-alternatives`.
 
 .. _guide-reflections-theory:
@@ -569,19 +569,19 @@ Options and the order of the passes
      - the ray query in place of the search, on a device with ray queries; it turns occlusion on whatever ``occlusion.method`` says
 
 A field set on the context outranks its environment variable. The variables of the two ray options are read once, at the first ask, and the others at each ask. An option the device cannot
-run is drawn as off, and the log says why once (``WebGPUPass.screen_space_options``). The correction passes need the G-buffer, so ``api='vulkan'``
+run is drawn as off, and the log says why once (``DeviceScreen.screen_space_options``). The correction passes need the G-buffer, so ``api='vulkan'``
 draws it where any of the three screen-space options (including the bounce light, ``gi.method='screen'``) is on. Both reflections and occlusion correct
 a window of one view.
 
-``encode_screen_space`` in ``webgpupass.py`` runs the corrections in a fixed order: reflections, then the bounce light (screen-space or traced),
+``encode_screen_space`` in ``devicescreen.py`` runs the corrections in a fixed order: reflections, then the bounce light (screen-space or traced),
 then occlusion. Each takes the previous one's output colour and the light the previous one left.
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpupass.py
+.. literalinclude:: ../../OpenGLContext/passes/devicescreen.py
    :language: python
    :start-at: if reflections:
-   :end-at: self._reflections = None
+   :end-at: self.reflections = None
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpupass.py, encode_screen_space, the reflections
+   :caption: OpenGLContext/passes/devicescreen.py, DeviceScreen.encode_screen_space, the reflections
 
 ``apply`` returns ``corrected`` and ``probe_specular``. The bounce light returns a ``probe_diffuse`` in the same way. Occlusion reads both:
 it scales the specular light the reflections left, and the diffuse light the bounce light left, in place of the G-buffer's own.

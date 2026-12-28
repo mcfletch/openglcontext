@@ -2041,7 +2041,7 @@ Each call that dispatches records a frame of its own and hands it to ``Device.su
 ``OPENGLCONTEXT_GPU_SKELETON=0`` and ``OPENGLCONTEXT_GPU_BLEND=0`` apply as on GL.  The palettes and the blended pose match the numpy ones within 1e-5 for a 57-joint rig, a shallow rig,
 masked layers, two clips at unequal weights, linear and cubic-spline clips and a figure carrying something (``tests/unit/test_webgpu_skeleton.py``).
 
-A crowd is drawn from a table (``WebGPUPass.crowd_batches``).  Shapes that draw alike (``Static.crowd_key``, and the winding of their placement), in a number that
+A crowd is drawn from a table (``DeviceCrowds.crowd_batches``).  Shapes that draw alike (``Static.crowd_key``, and the winding of their placement), in a number that
 instancing collapses, are made into one instanced draw from their matrices and material tails with no draw object for each shape, and into one ``_CasterBatch`` (mesh,
 worlds, first joints and boxes as arrays) for the shadow maps, whose world points also fit the maps (``webgpushadow.plan_shadows(bounded=...)``).  A frame whose draws
 carry state of their own (a LocalFog, ClipPlanes, zones, picking, the wireframe, a capture) draws each shape as a draw of its own.  The boxes of a crowd's figures whose
@@ -2445,7 +2445,7 @@ Text
 
 A ``Text`` node chooses its font as a core-profile GL pass does (``FontProvider.getProviderFont`` with a shader-mode flag), so the formats a context draws are the same on both
 APIs: ``texture`` (the default), ``solid`` and ``bitmap``.  An ``outline`` or ``polygon`` format has no provider that a core-profile pass can run, and the text is drawn in the
-``texture`` font on both.  ``WebGPUPass.text_draws`` draws each:
+``texture`` font on both.  ``DeviceShapes.text_draws`` draws each:
 
 * ``texture``: Pillow draws each line into an atlas of lines (``webgputext.TextPages``), and each line is a quad over its ink, coloured and lit by the shape's material.
 * ``solid``: the font's glyph triangles (``ToolsSolidFont.placed_vertices``: rows of a normal and a position, each glyph placed by the layout's line offset and the advances before it, as
@@ -2593,7 +2593,7 @@ The G-buffer pass
     attachment would take the sample over the guarantee, so the shapes' own motion is drawn by a pass of its own (:ref:`webgpu-motion`). A pixel no opaque lit draw owns,
     because nothing drew it, glass or a draw with a renderer of its own is nearer, or the fragment is unlit or a document's
     Phong material, is zero: surface class 0, which the passes leave as it was. The textures are the size of the scene
-    target, the window's or ``quality.renderScale`` of it, and ``WebGPUPass.gbuffer_textures`` answers them for a frame that wrote them.
+    target, the window's or ``quality.renderScale`` of it, and ``DeviceScreen.gbuffer_textures`` answers them for a frame that wrote them.
 
 Ambient occlusion
     :mod:`OpenGLContext.passes.webgpuambientocclusion` records two draws, ``shaders/slang/gtao.slang`` at half size and

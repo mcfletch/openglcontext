@@ -60,11 +60,11 @@ where :math:`p_{\mathrm{ns}}` is the period. A queue family writes ``timestampVa
 Both values are masked to the valid bits before they are subtracted, and the counter wraps at that width, so the ticks are the difference modulo :math:`2^{\mathrm{bits}}`
 (``timestamp_ticks`` in ``OpenGLContext/backends/vulkan/device.py``, used by the timers and by ``scripts/gpu_pass_profile.py``). The engine writes each stamp at ``BOTTOM_OF_PIPE``, the stage that completes after the earlier commands have finished:
 
-.. literalinclude:: ../../OpenGLContext/backends/vulkan/device.py
+.. literalinclude:: ../../OpenGLContext/backends/vulkan/frame.py
    :language: python
    :pyobject: _VulkanFrame.stamp
    :lineno-match:
-   :caption: OpenGLContext/backends/vulkan/device.py, _VulkanFrame.stamp
+   :caption: OpenGLContext/backends/vulkan/frame.py, _VulkanFrame.stamp
 
 A stamp between two passes ends the first and starts the second. The time of a pass is therefore the time between the stamps around it, and it holds any wait the pass
 makes for a barrier on the pass before. The profile's pass times add up to less than the frame's GPU time by the gaps between passes. A query result is read after the frame has run, so
@@ -79,11 +79,11 @@ A pass that needs the GPU time of a stretch asks the device for a ``GpuTimer`` (
 A frame stamps index 0 before the passes, stamps index 1 after them and resolves the timer with a ``tag`` that says what the frame was drawn with. The next frames ``poll`` the timer, which
 collects the measurement without waiting once the GPU has finished the frame:
 
-.. literalinclude:: ../../OpenGLContext/backends/vulkan/device.py
+.. literalinclude:: ../../OpenGLContext/backends/vulkan/queries.py
    :language: python
    :pyobject: _VulkanTimer._collect
    :lineno-match:
-   :caption: OpenGLContext/backends/vulkan/device.py, _VulkanTimer._collect
+   :caption: OpenGLContext/backends/vulkan/queries.py, _VulkanTimer._collect
 
 A timer holds one measurement at a time. While one is outstanding (``idle`` is false) the next frame is not timed. ``milliseconds`` holds the newest value, ``reading`` counts the values
 read, and ``tag`` is the tag of the frame that produced the newest. Two passes use it:
@@ -671,12 +671,11 @@ How the pass finds them
 
 ``WebGPUPass.debug_targets()`` gathers the textures. Each part of the frame that keeps a texture across passes has a ``debug_textures()`` method that returns its textures by short name, and the pass prefixes them:
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpupass.py
+.. literalinclude:: ../../OpenGLContext/passes/devicescreen.py
    :language: python
-   :start-at: for prefix, held in (('reflections.', self._reflections)
-   :end-at: found.update({'oit.accumulated': self._oit.accumulated, 'oit.weights': self._oit.weights})
+   :pyobject: DeviceScreen.debug_textures
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpupass.py, WebGPUPass.debug_targets
+   :caption: OpenGLContext/passes/devicescreen.py, DeviceScreen.debug_textures
 
 The holder of the shadow mask shows the smallest case:
 
@@ -695,7 +694,7 @@ The method returns nothing before a frame has traced a mask, so the name is abse
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 Every target is readable without a switch except two. ``scene`` is the HDR colour the frame was drawn into and ``scene-depth`` is the depth it was tested against. They are the targets of the temporal resolve, and a texture
-used as a render target is a copy source only if the pass makes it one. ``OPENGLCONTEXT_DEBUG_TARGETS=1`` does that (``WebGPUPass.keeps_targets``), and the two targets then exist for a frame drawn into the temporal
+used as a render target is a copy source only if the pass makes it one. ``OPENGLCONTEXT_DEBUG_TARGETS=1`` does that (``FrameState.keeps_targets``), and the two targets then exist for a frame drawn into the temporal
 scene target, which means ``quality.temporalAA`` is on. The shadow-map array is made a copy source by the same switch, and ``TARGETS`` has no entry for it. The variable is a start-up switch, read once. Set it before the first frame, in the
 environment or through ``renderoptions.set_env``, or through the ``environment`` argument of ``scene_context``, as the examples do.
 
@@ -997,7 +996,8 @@ A pass that keeps a texture across passes makes it readable in four steps (the p
 
 #. Create the texture with ``TextureUsage.COPY_SRC`` among its usage flags.
 #. Give the holder of the texture a ``debug_textures()`` method that returns ``{short name: texture}``, and nothing before the texture holds a frame.
-#. Add the holder to ``WebGPUPass.debug_targets`` with the prefix of its target names (a new tuple in the loop above, or one ``add`` call).
+#. Add the holder to ``DeviceScreen.debug_textures``, or to ``WebGPUPass.debug_targets`` for one outside the screen stage, with the prefix of its
+   target names (a new tuple in the loop above, or one ``add`` call).
 #. Add a line to ``TARGETS`` in the place of the frame order: ``_t(name, holds, size, view, owner)``. ``holds`` names each channel and its units. ``view`` is one of the views above. A texture whose
    channels no view draws needs a new branch in ``draw``, with a legend.
 

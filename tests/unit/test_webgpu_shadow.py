@@ -286,16 +286,16 @@ class TestInThePass:
 
     def test_the_depth_array_has_a_layer_for_each_cascade(self):
         _image, pass_ = self.picture(scenes.sun_shadow(), shadowCascades=3)
-        assert pass_._maps.layers == 3
+        assert pass_.shadows.maps.layers == 3
 
     def test_the_depth_array_is_kept_from_frame_to_frame(self):
         from OpenGLContext.testing.scenes import drawn_image, scene_context
 
         with scene_context(scenes.sun_shadow(), size=(48, 48), api='webgpu', ibl='off') as context:
             drawn_image(context)
-            first = context._webgpuPass._maps
+            first = context._webgpuPass.shadows.maps
             drawn_image(context)
-            assert context._webgpuPass._maps is first
+            assert context._webgpuPass.shadows.maps is first
 
     def test_a_caster_that_moves_moves_its_shadow(self):
         from OpenGLContext.testing.scenes import drawn_image, scene_context
@@ -326,11 +326,11 @@ class TestInThePass:
 
         with scene_context(scenes.point_and_sun_shadows(), size=(48, 48), api='webgpu', ibl='off') as context:
             drawn_image(context)
-            cubes = context._webgpuPass._cubes
+            cubes = context._webgpuPass.shadows.cubes
             assert cubes.cube and cubes.layers == 6
             assert (cubes.width, cubes.height) == (1024, 1024)
             drawn_image(context)
-            assert context._webgpuPass._cubes is cubes
+            assert context._webgpuPass.shadows.cubes is cubes
 
     def test_a_frame_with_no_point_light_makes_no_cube_array(self):
         _image, pass_ = self.picture(scenes.sun_shadow())

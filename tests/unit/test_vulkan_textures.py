@@ -29,7 +29,7 @@ def test_a_texture_is_given_its_levels_by_the_device(monkeypatch):
                             geometry=basenodes.Box(size=(2.5, 2.5, 2.5)))
     with scene_context([scenes.sun(), shape], size=(32, 32), api='vulkan', software=True, ibl='off') as context:
         picture = drawn_image(context)
-        held = context._webgpuPass._textures[texture][2]
+        held = context._webgpuPass.textures.uploads[texture][2]
         assert held.mip_levels == 4
         assert picture[16, 16, :3].max() > 40
         assert not context.windowsystem.device.messages

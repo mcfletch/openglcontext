@@ -73,7 +73,7 @@ def test_meshes_that_bind_the_same_maps_are_one_multi_draw(monkeypatch):
     picture, draws, passed = drawn(field(), monkeypatch)
     runs = [each for each in draws if each.parts is not None]
     assert len(runs) == 1 and len(runs[0].parts) == 9
-    assert len(passed._pool.pages) == 1
+    assert len(passed.statics.pool.pages) == 1
     assert picture[:, :, 0].max() > 40
 
 
@@ -81,7 +81,7 @@ def test_static_meshes_that_a_document_may_share_are_one_multi_draw_where_their_
     picture, draws, passed = drawn(field(unique=False), monkeypatch)
     runs = [each for each in draws if each.parts is not None]
     assert len(runs) == 1 and len(runs[0].parts) == 9
-    assert len(passed._pool.pages) == 1
+    assert len(passed.statics.pool.pages) == 1
     assert picture[:, :, 0].max() > 40
 
 
@@ -89,7 +89,7 @@ def test_static_meshes_of_equal_triangles_are_one_pooled_mesh(monkeypatch):
     children = field(unique=False)
     children[1:] = [basenodes.Shape(geometry=triangle(-3.0, -3.0, unique=False), appearance=children[1].appearance) for _ in range(4)]
     _picture, _draws, passed = drawn(children, monkeypatch)
-    shared = list(passed._contents.values())
+    shared = list(passed.statics._contents.values())
     assert len(shared) == 1 and shared[0].pooled is not None
 
 

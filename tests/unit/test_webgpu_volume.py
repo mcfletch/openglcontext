@@ -9,6 +9,7 @@ from typing import NamedTuple
 import numpy as np
 import pytest
 
+from OpenGLContext.passes.devicenodes import DeviceNodes  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.unit import webgpu_volume_scenes as scenes
@@ -179,7 +180,7 @@ class TestTheDrawer:
         node = next(each for each in children if hasattr(each, 'plan'))
         with scene_context(children, size=scenes.SIZE, api='webgpu', ibl='off') as context:
             drawn_image(context)
-            drawer = context.drawingPass()._drawers[node]
+            drawer = context.drawingPass().layer_nodes.drawers[node]
             first = [(texture, held.texture) for texture, held in drawer._held.items()]
             for _ in range(3):
                 drawn_image(context)
@@ -191,7 +192,7 @@ class TestTheDrawer:
         node = children[1]
         with scene_context(children, size=scenes.SIZE, api='webgpu', ibl='off') as context:
             before = drawn_image(context).astype(int)
-            drawer = context.drawingPass()._drawers[node]
+            drawer = context.drawingPass().layer_nodes.drawers[node]
             held = drawer._held[node.voxels].texture
             node.voxels = scenes.voxels(scenes.ring())
             after = drawn_image(context).astype(int)
@@ -239,7 +240,7 @@ class TestTheDrawer:
         from OpenGLContext.passes.webgpupass import WebGPUPass
 
         def draws(*reads):
-            return [WebGPUPass.node_draw(NodeDraw(lambda _e, _t: None, float(index), blended=True, reads_depth=flag), False)
+            return [DeviceNodes.node_draw(NodeDraw(lambda _e, _t: None, float(index), blended=True, reads_depth=flag), False)
                     for index, flag in enumerate(reads)]
 
         with scene_context([scenes.view()], size=scenes.SIZE, api='webgpu', ibl='off') as context:

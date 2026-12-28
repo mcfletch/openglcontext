@@ -4,6 +4,7 @@ import types
 import numpy as np
 import pytest
 
+from OpenGLContext.passes.devicescreen import DeviceScreen  # noqa: E402 after the skip
 from OpenGLContext import contextdefinition, renderoptions
 from OpenGLContext.move.viewplatform import ViewPlatform
 from OpenGLContext.passes import shadowmath, viewpointbinding
@@ -112,16 +113,16 @@ class Held:
 
 
 class Pass:
-    """What :meth:`WebGPUPass.note_camera_cut` reads of the pass."""
+    """What :meth:`DeviceScreen.note_camera_cut` reads of the stage."""
 
-    note_camera_cut = WebGPUPass.note_camera_cut
-    release_screen_space = WebGPUPass.release_screen_space
+    note_camera_cut = DeviceScreen.note_camera_cut
+    release_screen_space = DeviceScreen.release_screen_space
 
     def __init__(self):
-        self._cuts_seen = None
-        self._gbuffer = object()
-        self._water = None
-        self.held = {name: Held() for name in ('_occlusion', '_reflections', '_glass_reflections', '_screen_apply', '_bounce', '_traced_bounce', '_frame_history')}
+        self.cuts_seen = None
+        self.gbuffer = object()
+        self.water = None
+        self.held = {name: Held() for name in ('occlusion', 'reflections', 'glass_reflections', 'screen_apply', 'bounce', 'traced_bounce', 'frame_history')}
         for name, each in self.held.items():
             setattr(self, name, each)
 
@@ -135,7 +136,7 @@ def test_a_cut_gives_up_what_the_screen_space_passes_kept():
     platform.cut()
     pass_.note_camera_cut(context, platform)
     assert all(each.released == 1 for each in pass_.held.values())
-    assert pass_._gbuffer is not None  # noqa: SLF001 the frame being prepared writes into it
+    assert pass_.gbuffer is not None  # noqa: SLF001 the frame being prepared writes into it
     pass_.note_camera_cut(context, platform)
     assert all(each.released == 1 for each in pass_.held.values())
     assert np.isfinite(platform.position).all()

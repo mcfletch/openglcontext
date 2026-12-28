@@ -188,7 +188,7 @@ class TestWhereTheOptionDoesNotApply:
         scene = Loader.loads(SPHERE, 'sphere.x3d')
         with scene_context(scene, size=(96, 96), api='webgpu', ibl='off', quality={'temporalAA': 'taa'}) as context:
             context.addEventHandler('mousebutton', button=0, state=1, function=lambda event: None)
-            with caplog.at_level(logging.INFO, logger='OpenGLContext.passes.webgpupass'):
+            with caplog.at_level(logging.INFO, logger='OpenGLContext.passes'):
                 drawn_image(context)
                 before = context.framesToConverge()
                 for _ in range(2):
@@ -207,7 +207,7 @@ class TestWhenTheOptionStops:
         with scene_context(scene, size=(96, 96), api='webgpu', ibl='off', quality={'temporalAA': 'taau', 'renderScale': 0.5}) as context:
             for _ in range(3):
                 drawn_image(context)
-            held = context._webgpuPass._temporal
+            held = context._webgpuPass.screen.temporal
             assert held._scene is not None and held._resolve.size == (96, 96)
             context.contextDefinition.quality.temporalAA = 'off'
             image = drawn_image(context).astype('d').mean(axis=2)

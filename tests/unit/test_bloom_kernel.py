@@ -2,7 +2,7 @@
 import numpy as np
 import pytest
 
-from OpenGLContext.passes import bloom, bloomkernel, webgpupass
+from OpenGLContext.passes import bloom, bloomkernel, devicebloom
 
 LENGTH = 129
 
@@ -86,11 +86,11 @@ def test_the_post_block_holds_the_taps_after_settings_direction_and_bounds():
     rows = bloomkernel.taps(5)
     reads = np.zeros((bloomkernel.MAX_ROWS, 4), dtype=np.float32)
     reads[:len(rows), :2] = rows
-    block = webgpupass.post_block((1, 2, 3, 4), (5, 6, 7, 8), (9, 10, 11, 12), reads)
+    block = devicebloom.post_block((1, 2, 3, 4), (5, 6, 7, 8), (9, 10, 11, 12), reads)
     assert block.shape == (3 + bloomkernel.MAX_ROWS, 4)
-    assert block.nbytes == webgpupass.POST_BYTES
+    assert block.nbytes == devicebloom.POST_BYTES
     assert block[3, 1] == pytest.approx(rows[0, 1])
-    assert webgpupass.post_block((0,) * 4, (0,) * 4, (0,) * 4)[3:].sum() == 0.0
+    assert devicebloom.post_block((0,) * 4, (0,) * 4, (0,) * 4)[3:].sum() == 0.0
 
 
 def test_a_wide_glow_target_is_blurred_in_two_passes_that_make_every_application():

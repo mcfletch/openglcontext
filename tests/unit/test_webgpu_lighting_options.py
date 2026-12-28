@@ -14,7 +14,7 @@ from tests.unit import webgpu_scenes as scenes
 SPHERE = b"""<X3D version='4.0'><Scene><Shape><Appearance><Material emissiveColor='1 1 1'/></Appearance>
 <Sphere radius='1.2'/></Shape></Scene></X3D>"""
 
-LOGGER = 'OpenGLContext.passes.webgpupass'
+LOGGER = 'OpenGLContext.passes'
 
 
 @pytest.fixture(autouse=True)
@@ -115,4 +115,4 @@ class TestScreenSpaceOptionsWhereTheyCannotRun:
             context.addPickEvent(event)
             drawn_image(context)
             context.flushPendingPicks()
-            assert webgpu_pass(context).gbuffer_textures is not None
+            assert webgpu_pass(context).screen.gbuffer_textures is not None

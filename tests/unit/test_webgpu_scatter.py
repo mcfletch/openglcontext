@@ -90,14 +90,14 @@ class TestInAFrame:
             pass_ = webgpu_pass(context)
             planned = pass_.prepare(context)
             solid = planned.scatter_draws[0]
-            scattered = pass_.scatter_targets(pass_._device, 48, 48).color
+            scattered = pass_.scatter_targets(pass_.frame_state.device, 48, 48).color
             colour, reads = pass_.pass_state(), pass_.pass_reads(None, None, None)._replace(scatter=scattered)
-            assert pass_.scatter_texture(pass_._device, solid, colour, reads) is scattered
-            assert pass_.scatter_texture(pass_._device, solid, colour, reads._replace(scatter=None)) is pass_._no_scatter
+            assert pass_.scatter_texture(pass_.frame_state.device, solid, colour, reads) is scattered
+            assert pass_.scatter_texture(pass_.frame_state.device, solid, colour, reads._replace(scatter=None)) is pass_._no_scatter
             solid.blended = True
-            assert pass_.scatter_texture(pass_._device, solid, colour, reads) is pass_._no_scatter
+            assert pass_.scatter_texture(pass_.frame_state.device, solid, colour, reads) is pass_._no_scatter
             solid.blended = False
-            assert pass_.scatter_texture(pass_._device, solid, colour._replace(scattering=True), reads) is pass_._no_scatter
+            assert pass_.scatter_texture(pass_.frame_state.device, solid, colour._replace(scattering=True), reads) is pass_._no_scatter
 
     def test_the_scatter_changes_the_picture(self):
         images = []
@@ -121,10 +121,10 @@ class TestInAFrame:
             from OpenGLContext.passes.devicedraw import Static
 
             pass_ = webgpu_pass(context)
-            static = Static(pass_._device, 'mesh')
-            alone, _array = pass_.extension_maps(pass_._device, Material(retroreflection=pixel, multiscatterColor=pixel), static)
-            shared, _array = pass_.extension_maps(
-                pass_._device, Material(retroreflection=pixel, multiscatterColor=pixel, iridescence=pixel, clearcoatNormal=pixel),
+            static = Static(pass_.frame_state.device, 'mesh')
+            alone, _array = pass_.statics.extension_maps(pass_.frame_state.device, Material(retroreflection=pixel, multiscatterColor=pixel), static)
+            shared, _array = pass_.statics.extension_maps(
+                pass_.frame_state.device, Material(retroreflection=pixel, multiscatterColor=pixel, iridescence=pixel, clearcoatNormal=pixel),
                 static)
         assert sorted(alone) == ['multiscatterColor', 'retroreflection']
         assert sorted(shared) == ['clearcoatNormal', 'iridescence']

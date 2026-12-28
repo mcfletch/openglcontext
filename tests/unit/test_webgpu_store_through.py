@@ -4,6 +4,7 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
+from OpenGLContext.passes.devicestored import DeviceStored  # noqa: E402 after the skip
 from OpenGLContext.passes import devicedraw, devicerayscene, webgpupass  # noqa: E402 after the skip
 from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
 from OpenGLContext.passes.webgpupass import WebGPUPass  # noqa: E402 after the skip
@@ -62,7 +63,7 @@ def compare(monkeypatch, make, change=None, **definition):
     pictures, runs = [], []
     for storing in (True, False):
         if not storing:
-            monkeypatch.setattr(WebGPUPass, 'stores', lambda *given: False)
+            monkeypatch.setattr(DeviceStored, 'stores', lambda *given: False)
         children = make()
         with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', **{'orderIndependentTransparency': True, **definition}) as context:
             drawn(context)
@@ -172,7 +173,7 @@ def test_the_store_draws_glass_as_the_shapes_draw_one_at_a_time(monkeypatch, def
     pictures = []
     for storing in (True, False):
         if not storing:
-            monkeypatch.setattr(WebGPUPass, 'stores', lambda *given: False)
+            monkeypatch.setattr(DeviceStored, 'stores', lambda *given: False)
         with scene_context(make(), size=SIZE, api='vulkan', software=True, ibl='off', transmission='full', **definition) as context:
             pictures.append(drawn(context))
             assert sum(held_glass(context)) == (PANES if storing else 0)
@@ -184,7 +185,7 @@ def test_glass_that_blends_is_drawn_by_itself_in_order(monkeypatch):
     pictures = []
     for storing in (True, False):
         if not storing:
-            monkeypatch.setattr(WebGPUPass, 'stores', lambda *given: False)
+            monkeypatch.setattr(DeviceStored, 'stores', lambda *given: False)
         with scene_context(glazed(), size=SIZE, api='vulkan', software=True, ibl='off', transmission='blend') as context:
             pictures.append(drawn(context))
             assert not held_glass(context)
@@ -215,7 +216,7 @@ def test_a_generated_texture_shows_the_stores_glass_as_a_solid(monkeypatch):
     pictures = []
     for storing in (True, False):
         if not storing:
-            monkeypatch.setattr(WebGPUPass, 'stores', lambda *given: False)
+            monkeypatch.setattr(DeviceStored, 'stores', lambda *given: False)
         with scene_context(make(), size=SIZE, api='vulkan', software=True, ibl='off', transmission='full') as context:
             pictures.append(drawn(context, 4))
             assert sum(held_glass(context)) == (PANES if storing else 0)

@@ -121,7 +121,7 @@ class TestTheScaleJoinsTheLadder:
     @staticmethod
     def scale(context):
         held = webgpu_pass(context)
-        return held._temporal.driver.plan.effective_scale if held._temporal else 1.0
+        return held.screen.temporal.driver.plan.effective_scale if held.screen.temporal else 1.0
 
     def test_the_scale_drops_after_the_last_rung_with_no_dynamic_resolution_named(self, readings):
         with lit(quality={'adapt': 'ladder', 'temporalAA': 'taau'}) as context:
@@ -385,9 +385,9 @@ class TestWhatARungChanges:
         with lit(quality={'adapt': 'ladder', 'temporalAA': 'taau', 'renderScale': 0.75}) as context:
             held = webgpu_pass(context)
             held.quality_ladder.target_milliseconds = 5.0
-            readings(10.0, scale=lambda: held._temporal.driver.plan.effective_scale if held._temporal else 0.75)
+            readings(10.0, scale=lambda: held.screen.temporal.driver.plan.effective_scale if held.screen.temporal else 0.75)
             draw(context, 3 * ENOUGH)
-            assert held._temporal.driver.plan.effective_scale < 0.75
+            assert held.screen.temporal.driver.plan.effective_scale < 0.75
 
     def test_a_new_device_keeps_the_frame_time_the_application_named(self, no_readings):
         with lit(quality={'adapt': 'ladder'}) as context:
@@ -402,14 +402,14 @@ class TestWhatARungChanges:
     def test_resolution_gives_way_after_the_last_rung(self, readings):
         with lit(quality={'adapt': 'ladder', 'temporalAA': 'taau', 'renderScale': 0.75}) as context:
             def scale():
-                return webgpu_pass(context)._temporal.driver.plan.effective_scale if webgpu_pass(context)._temporal else 0.75
+                return webgpu_pass(context).screen.temporal.driver.plan.effective_scale if webgpu_pass(context).screen.temporal else 0.75
 
             readings(100.0, scale=scale)
             draw(context, 2)
             assert scale() == pytest.approx(0.75)
             draw(context, 2 * ENOUGH)
             assert context.renderStats.qualityRung == 'shared'
-            assert webgpu_pass(context)._temporal.driver.governed
+            assert webgpu_pass(context).screen.temporal.driver.governed
             assert scale() < 0.75
 
 

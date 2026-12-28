@@ -458,7 +458,7 @@ class TestTheCrowdLeavesTheDevice:
                 crowd.update(1 / 60.0, mode=context)
                 drawn_image(context)
             first = crowd._skeleton  # noqa: SLF001 Crowd offers no public view of its compute skeleton
-            webgpu_pass(context)._skin = None  # noqa: SLF001 what the pass does when its context is given a new device
+            webgpu_pass(context).skin.palette = None  # noqa: SLF001 what the pass does when its context is given a new device
             crowd.update(1 / 60.0, mode=context)
             drawn_image(context)
             assert crowd._skeleton is not None and crowd._skeleton is not first  # noqa: SLF001 Crowd offers no public view of its compute skeleton

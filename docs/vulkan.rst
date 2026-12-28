@@ -1816,7 +1816,7 @@ NumPy takes 130.
 
 With order-independent transparency on (:ref:`webgpu-oit`) the store holds blended static meshes as well, in runs of their own that the
 weighted pass draws. A draw that blends in order (text, particles, a volume, a shape with a ``BlendMode``) splits a run into the shapes behind it and the
-shapes before it, by the depth of each shape's origin (``WebGPUPass.stored_through``). With the option off, a blended shape is drawn by itself, farthest
+shapes before it, by the depth of each shape's origin (``DeviceStored.stored_through``). With the option off, a blended shape is drawn by itself, farthest
 first. Glass that refracts the picture behind it (``transmission`` in its ``full`` mode) is in runs of its own too: it writes its depth and
 blends with nothing, so the nearest shows in whatever order it is drawn. A generated texture or a probe draws glass as a solid, each shape by itself. In the ``blend`` mode glass is drawn by itself, farthest first. Switching the option lets the blended shapes of the store go, or has them asked for again; until the store takes them each is drawn by itself.
 
@@ -1851,7 +1851,7 @@ one call whose cost in Python does not depend on how many there are.  A template
 and the pass's bind groups are the ones it was made from, and registered with the native loop as a number
 (``register_plan``, ``release_plans``) that the call names.
 
-The casters that are one draw of a mesh at a place are columns of their own (``WebGPUPass.steady_casters``), made once for as long as the same meshes are at the same places
+The casters that are one draw of a mesh at a place are columns of their own (``DeviceShadows.steady_casters``), made once for as long as the same meshes are at the same places
 (each caster's world is the one array its path's matrix is while the transform has not moved) and read by every map beside the columns of the frame's other casters (the posed
 figures, the casters of placements and the clipped and waved, and the casters that moved in the last 30 frames, ``STILL_FRAMES``).  A frame in which a figure or a car moved asks nothing of the casters that stand still.  A posed figure that is a crowd
 of one is a single caster of a map, recorded with the other single casters, and a crowd of two or more is an instanced batch.  The scene walk
@@ -1919,14 +1919,14 @@ reflections show changed), every placement is made again with them, in one batch
 spends a median of 0.9 ms in ``WebGPUPass.upload_rays`` on a frame at which shapes arrive or leave, against 11 ms where every fixed placement
 is gathered and placed again; what is left of it is mostly the bottom level structures of the meshes that arrived.
 
-A skinned figure is held by the static store on a device that makes multi-draws (``WebGPUPass.storable``, ``webgpustore.Entry.posed``).  Its mesh is
+A skinned figure is held by the static store on a device that makes multi-draws (``DeviceStored.storable``, ``webgpustore.Entry.posed``).  Its mesh is
 on a page of skinned meshes, whose third vertex buffer holds each vertex's joints and weights (``webgpumeshpool.Page.skin``), and its record names the
 first joint of its range of the joint palette in the last float of its material half.  The figures of one page and one set of maps (the table's, where it
 holds their textures) are one run, drawn by one indirect multi-draw in each pass that draws them, the native loop binding the three vertex buffers
 (``record_run_rows`` in ``native/render_core/src/record.rs``).  A held figure is drawn in the runs of the shapes that move while it is held, so the motion pass draws its run with
 the palette of the frame before; it is not one of the shapes that moved lately, which come to rest after ``REST_FRAMES``.  Its bounding sphere is
 ``webgpustore.POSED_REACH`` (2) times its mesh's, which holds a pose that reaches past the rest pose.  A frame asks a held figure nothing unless its pose is one the CPU holds and it changed, or the palette's ranges did
-(``WebGPUPass.pose_stored``); a pose a compute pass writes is in the palette already.  It casts into the shadow maps in its pose, from its record's
+(``DeviceSkin.pose_stored``); a pose a compute pass writes is in the palette already.  It casts into the shadow maps in its pose, from its record's
 first joint and the box of its pose, or, in a traced frame, stands in the ray scene in its pose (:ref:`vulkan-ray-figures`).  A figure not yet posed, and one that arrives on a frame that holds no new shapes
 (``HOLD_EVERY``), is drawn alone until it is held.  ``OPENGLCONTEXT_STORED_FIGURES=0`` draws figures from the crowds' columns instead.
 
@@ -1935,11 +1935,11 @@ An ``InstancedShape`` that stands still is held by the static store as one entry
 path and its placements have been the same for ``webgpupass.PLACED_STILL`` (30) frames, and stays held while the path moves: a move is one product over
 the placements.  Placements that change, whether the field is set or the array is edited in place, let the entry go, and the set is one instanced draw made each frame until it has stood still again.  A set
 that is skinned, blended or glass, that a ``LightGrid`` lights, or that has a placement turned inside out is always that one draw
-(``WebGPUPass.still_placements``).  On the Radeon 8060S at 1920x1080, a glisteel circuit with 49 such sets of 1,600 placements in all takes 12.0 to 12.5 ms a frame
+(``DeviceStored.still_placements``).  On the Radeon 8060S at 1920x1080, a glisteel circuit with 49 such sets of 1,600 placements in all takes 12.0 to 12.5 ms a frame
 where it took 13.8.
 
 Where the store does not hold them (a device without multi-draws, or a frame with picking, scoped lights or zones), a shape posed by a skeleton is
-drawn from the crowds' columns however few shapes draw as it does (``WebGPUPass.crowd_minimum``): a figure whose mesh and
+drawn from the crowds' columns however few shapes draw as it does (``DeviceCrowds.crowd_minimum``): a figure whose mesh and
 textures are its own is a group of one, whose records, pose and shadow caster are rows of columns and not a draw, a caster record and a motion draw made
 each frame.  Any other shape is a crowd from ``OPENGLCONTEXT_INSTANCE_MIN`` (4) shapes that draw alike.  The records of every group that needs them are
 worked out together (``webgpucrowd.blocks_of``): the model-views, normal matrices and windings of all the groups' figures are one stack.

@@ -43,7 +43,7 @@ Colour box
 Crowds and columns
    A column is an array with one row for each shape or figure, so a frame reads a thousand matrices in one NumPy operation and holds no Python object for each.
    The static store keeps its shapes as columns. A crowd is the figures that draw alike (one mesh, one material, one winding), kept as the columns of one
-   instanced draw: ``CrowdRows`` and ``CrowdGroup`` in ``passes/webgpucrowd.py``, used by ``WebGPUPass.crowds_from_columns``. See :doc:`animation`
+   instanced draw: ``CrowdRows`` and ``CrowdGroup`` in ``passes/webgpucrowd.py``, used by ``DeviceCrowds.crowds_from_columns``. See :doc:`animation`
    (:ref:`guide-animation-crowds`) and :doc:`geometry`.
 
 .. _guide-glossary-debug-targets:

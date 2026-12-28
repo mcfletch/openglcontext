@@ -370,7 +370,7 @@ def neighbours_in_sight(shift):
     ])
     with opened([Viewpoint(position=(0.0, 1.5, 2.0), fieldOfView=1.4), NavigationInfo(headlight=False), room]) as context:
         settled(context)
-        return np.asarray(context.windowsystem.device.read_texture(webgpu_pass(context)._traced_bounce._links)) > 0.5
+        return np.asarray(context.windowsystem.device.read_texture(webgpu_pass(context).screen.traced_bounce._links)) > 0.5
 
 
 def test_no_probe_of_the_cache_is_in_the_plane_of_a_wall_at_a_half_metre():
@@ -382,7 +382,7 @@ def test_no_probe_of_the_cache_is_in_the_plane_of_a_wall_at_a_half_metre():
 
 def atlas_changes(context, nudge):
     """How often each probe of the cache changed over eight frames in which ``nudge`` moves, and which are in use: ``(16, 32, 32)`` arrays."""
-    device, light = context.windowsystem.device, webgpu_pass(context)._traced_bounce
+    device, light = context.windowsystem.device, webgpu_pass(context).screen.traced_bounce
     changed = np.zeros((16, 32, 32), int)
     held = None
     for frame in range(9):
@@ -518,7 +518,7 @@ def test_a_settled_cache_is_updated_by_one_group_of_probes_in_a_frame():
     from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: PLC0415 only this test reads the atlas
     with opened(corner()) as context:
         settled(context)
-        gi = webgpu_pass(context)._traced_bounce
+        gi = webgpu_pass(context).screen.traced_bounce
         device = context.windowsystem.device
 
         def atlas():

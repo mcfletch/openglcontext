@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from OpenGLContext.passes import devicepipelines, webgpupass
+from OpenGLContext.passes import devicepicks, devicepipelines
 from OpenGLContext.render.device import BindingKind, ShaderStages, TextureFormat, TextureUsage
 from OpenGLContext.testing.glcontext import webgpu_unavailable
 
@@ -56,10 +56,10 @@ class TestASubmitThatFails:
 
 class TestTheDefaultOfAPickBatch:
     def test_the_parts_of_a_batch_are_not_one_list_shared_by_every_batch(self):
-        default = webgpupass._PickBatch._field_defaults['parts']
+        default = devicepicks._PickBatch._field_defaults['parts']
         assert isinstance(default, tuple)
-        first = webgpupass._PickBatch([], None, [], [], np.eye(4), np.eye(4), (0, 0, 1, 1))
-        second = webgpupass._PickBatch([], None, [], [], np.eye(4), np.eye(4), (0, 0, 1, 1))
+        first = devicepicks._PickBatch([], None, [], [], np.eye(4), np.eye(4), (0, 0, 1, 1))
+        second = devicepicks._PickBatch([], None, [], [], np.eye(4), np.eye(4), (0, 0, 1, 1))
         assert first.parts == second.parts == ()
 
 
