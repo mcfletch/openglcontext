@@ -2259,6 +2259,7 @@ A sample says what it shows in the ``head`` of its document:
 ``sample:api``
    the graphics APIs that draw the node, separated by spaces, where not every one does:
    ``Weather``'s is ``vulkan webgpu``. ``oglc-x3d-regression --samples`` leaves the sample out on the others.
+   The node's page then shows Vulkan's render.
 ``sample:interactive``
    ``true`` where the sample is for a reader to operate, such as a click or a
    drag.

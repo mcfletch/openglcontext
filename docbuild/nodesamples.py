@@ -39,6 +39,7 @@ from typing import Any
 
 from OpenGLContext import atomicfiles
 from OpenGLContext.bin.x3d_regression import SAMPLE_FRAMES
+from OpenGLContext.testing.renderregression import API_BASELINES
 
 __all__ = [
     'SAMPLES',
@@ -196,25 +197,31 @@ def write(samples: Iterable[Sample]) -> list[Sample]:
 def publish_images(baselines: str, destination: str = IMAGES) -> set[str]:
     """Copy each sample's baseline render to ``<destination>/<Node>.png``; the nodes copied.
 
+    ``baselines`` holds desktop GL's renders; a node with none there, which
+    desktop GL does not draw, is shown by Vulkan's from its ``vulkan`` folder.
     A file under 1 KiB is not a render: a checkout without its LFS objects holds a
     text pointer where the picture is.
     """
-    found: set[str] = set()
-    if not os.path.isdir(baselines):
-        return found
-    os.makedirs(destination, exist_ok=True)
-    for name in sorted(os.listdir(baselines)):
-        if not (name.startswith('Samples.') and name.endswith('.png')):
-            continue
-        source = os.path.join(baselines, name)
-        if os.path.getsize(source) < 1024 and not _is_png(source):
-            continue
-        node = name[len('Samples.') : -len('.png')]
+    sources = {**_renders(os.path.join(baselines, API_BASELINES['vulkan'])), **_renders(baselines)}
+    if sources:
+        os.makedirs(destination, exist_ok=True)
+    for node, source in sorted(sources.items()):
         target = os.path.join(destination, node + '.png')
         if not os.path.exists(target) or _bytes(target) != _bytes(source):
             atomicfiles.copy_file(source, target)
-        found.add(node)
-    return found
+    return set(sources)
+
+
+def _renders(directory: str) -> dict[str, str]:
+    """The path of each node's render in ``directory``, by node; empty where there is no such directory."""
+    if not os.path.isdir(directory):
+        return {}
+    paths = {
+        name[len('Samples.') : -len('.png')]: os.path.join(directory, name)
+        for name in os.listdir(directory)
+        if name.startswith('Samples.') and name.endswith('.png')
+    }
+    return {node: path for node, path in paths.items() if os.path.getsize(path) >= 1024 or _is_png(path)}
 
 
 def _bytes(path: str) -> bytes:

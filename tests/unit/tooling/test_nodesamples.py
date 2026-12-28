@@ -249,6 +249,17 @@ class TestOnTheNodesPage:
         assert (tmp_path / 'images' / 'Box.png').read_bytes() == (baselines / 'Samples.Box.png').read_bytes()
         assert sorted(p.name for p in (tmp_path / 'images').iterdir()) == ['Box.png']
 
+    def test_a_sample_desktop_gl_does_not_draw_shows_vulkans_render(self, tmp_path):
+        baselines = tmp_path / 'baselines'
+        (baselines / 'vulkan').mkdir(parents=True)
+        Image.new('RGB', (4, 4), (200, 0, 0)).save(baselines / 'Samples.Box.png')
+        for node in ('Box', 'Weather'):
+            Image.new('RGB', (4, 4), (0, 0, 200)).save(baselines / 'vulkan' / ('Samples.%s.png' % node))
+        images = tmp_path / 'images'
+        assert nodesamples.publish_images(str(baselines), str(images)) == {'Box', 'Weather'}
+        assert (images / 'Box.png').read_bytes() == (baselines / 'Samples.Box.png').read_bytes()
+        assert (images / 'Weather.png').read_bytes() == (baselines / 'vulkan' / 'Samples.Weather.png').read_bytes()
+
     def test_a_pointer_file_is_not_a_render(self, tmp_path):
         """A checkout without its LFS objects holds a text pointer where the PNG is."""
         baselines = tmp_path / 'baselines'
