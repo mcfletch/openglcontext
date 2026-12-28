@@ -101,8 +101,9 @@ class TestSubprocessRunner:
         assert '/path/to/test.py' in cmd
         assert 'coverage' not in cmd
 
-    def test_build_command_with_coverage(self):
+    def test_build_command_with_coverage(self, monkeypatch):
         """build_command includes coverage arguments."""
+        monkeypatch.delenv('COVERAGE_PROCESS_START', raising=False)
 
         cmd = build_command('/path/to/test.py', with_coverage=True)
         assert 'coverage' in cmd

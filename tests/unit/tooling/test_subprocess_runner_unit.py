@@ -66,8 +66,9 @@ def test_result_str_reports_status(kwargs, expected):
 # --------------------------------------------------------------------------
 
 
-def test_build_command_coverage_uses_parallel_mode_and_source():
+def test_build_command_coverage_uses_parallel_mode_and_source(monkeypatch):
     """With coverage the command runs coverage in parallel mode over the source."""
+    monkeypatch.delenv('COVERAGE_PROCESS_START', raising=False)
     cmd = build_command('foo.py', with_coverage=True, coverage_source='Pkg')
     assert cmd[:5] == [sys.executable, '-m', 'coverage', 'run', '--parallel-mode']
     assert '--source=Pkg' in cmd

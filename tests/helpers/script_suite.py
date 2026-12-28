@@ -236,8 +236,10 @@ IS_WINDOWS = _is_windows()
 
 
 def _build_coverage_command(script_path: Path, args: Optional[list[str]] = None) -> list[str]:
-    """Build command to run script with coverage collection."""
-    if HAS_COVERAGE:
+    """Build command to run script with coverage collection.
+
+    A process that measures itself (``COVERAGE_PROCESS_START``, ``scripts/coverage_pass.py``) is not wrapped in a second measurement."""
+    if HAS_COVERAGE and 'COVERAGE_PROCESS_START' not in os.environ:
         cmd = [
             sys.executable, '-m', 'coverage', 'run',
             '--parallel-mode',

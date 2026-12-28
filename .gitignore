@@ -53,6 +53,8 @@ tests/result_images/
 benchmark_results/
 .coverage
 *.coverage.*
+# scripts/coverage_pass.py
+/coverage-reports/
 *.sock
 
 /build/

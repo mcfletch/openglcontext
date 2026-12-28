@@ -7,6 +7,7 @@ tests verify the flushes and the hard exit.
 """
 
 import gc
+import os
 import subprocess
 import sys
 import textwrap
@@ -103,6 +104,7 @@ def test_flush_and_exit_writes_coverage_file(tmp_path):
         capture_output=True,
         text=True,
         cwd=str(tmp_path),
+        env={name: value for name, value in os.environ.items() if name not in ('COVERAGE_PROCESS_START', 'COVERAGE_RCFILE')},
     )
     assert result.returncode == 0
     data_files = list(tmp_path.glob('.coverage.*'))

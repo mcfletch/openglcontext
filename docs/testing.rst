@@ -499,6 +499,28 @@ finish and again as the run ends, so a run stopped part way keeps what it
 measured. ``--tier-costs PATH`` chooses from another
 table. The tiers and their budgets are :data:`OpenGLContext.testing.tiers.TIERS`.
 
+Coverage
+~~~~~~~~
+
+``scripts/coverage_pass.py`` runs pytest with the engine's statement coverage measured in pytest's process and in every Python
+process that starts from it: the ``pytest-xdist`` workers, the demo scripts, the children of the crash and capture tests. What
+follows ``--`` goes to pytest:
+
+.. code-block:: bash
+
+   python scripts/coverage_pass.py --label canary -- tests/unit -m "not serial" --tier canary
+   python scripts/coverage_pass.py --label unit -- tests/unit -m "not serial" -n 10 --dist loadgroup
+   python scripts/coverage_pass.py --label scripts -- tests/test_all_scripts.py
+   python scripts/coverage_pass.py --label all --combine coverage-reports/*-unit coverage-reports/*-scripts
+
+A run is kept in ``coverage-reports/<date>-<time>-<label>/``, which is not in version control: ``summary.txt`` (the share of each
+package, the modules no function of which ran, and the modules with the most statements not run), ``html/index.html``,
+``coverage.json``, ``coverage.xml`` and pytest's output in ``pytest.log``. The combined data is ``coverage.dat``, which
+``--combine`` reads to report several runs as one.
+
+A process that is killed writes no data, and coverage of the shaders and of the native core is not measured. The pictures a run on
+software rendering skips (*Continuous integration*, below) leave the lines only they reach out of its figures.
+
 Continuous integration
 ~~~~~~~~~~~~~~~~~~~~~~
 

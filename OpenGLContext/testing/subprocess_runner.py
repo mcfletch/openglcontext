@@ -113,7 +113,9 @@ def build_command(
     Args:
         script_path: Path to the test script
         args: Additional command-line arguments
-        with_coverage: Whether to wrap with coverage collection
+        with_coverage: Whether to wrap with coverage collection. A run that has
+            every Python process measure itself (``COVERAGE_PROCESS_START``)
+            needs no wrapper, and two measurements in one process conflict
         coverage_source: Source directory for coverage
 
     Returns:
@@ -121,7 +123,7 @@ def build_command(
     """
     script_path = str(script_path)
 
-    if with_coverage:
+    if with_coverage and 'COVERAGE_PROCESS_START' not in os.environ:
         cmd = [
             sys.executable, '-m', 'coverage', 'run',
             '--parallel-mode',
