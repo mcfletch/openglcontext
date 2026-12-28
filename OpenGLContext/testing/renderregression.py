@@ -39,7 +39,7 @@ from OpenGLContext import atomicfiles, renderoptions
 from OpenGLContext.testing import verdicts
 
 __all__ = [
-    'BACKENDS', 'API_BASELINES', 'DEVICE_APIS', 'RAYS_BASELINES', 'RAY_OPTIONS', 'RAY_FRAMES', 'DEFAULT_TOLERANCE', 'DIFF_THRESHOLD', 'source_root', 'gl_renderer',
+    'BACKENDS', 'API_BASELINES', 'BORROWED_BASELINES', 'DEVICE_APIS', 'RAYS_BASELINES', 'RAY_OPTIONS', 'RAY_FRAMES', 'DEFAULT_TOLERANCE', 'DIFF_THRESHOLD', 'source_root', 'gl_renderer',
     'provenance', 'capture_environment', 'parse_size', 'add_arguments',
     'module_command', 'run_drawing', 'compare', 'is_regression', 'Allowance', 'ReportCounts', 'render_failure', 'api_failure', 'write_failure',
     'promote', 'build_report',
@@ -106,10 +106,12 @@ with hidden_window('provenance', size=(8, 8), profile='core'):
 BACKENDS = ('glfw', 'offscreen', 'egl', 'wgl')
 
 
-#: The graphics APIs whose renders have baselines of their own, and the folder beside desktop GL's that
-#: holds them. Vulkan draws with passes and shaders of its own, so its picture of a view is its own and is
-#: blessed and compared as such. The others are compared with desktop GL's.
-API_BASELINES: dict[str, str] = {'vulkan': 'vulkan'}
+#: The graphics APIs compared with baselines other than desktop GL's, and the folder beside those that holds them.
+#: Vulkan and WebGPU draw through one device pass, so WebGPU is compared with Vulkan's.
+API_BASELINES: dict[str, str] = {'vulkan': 'vulkan', 'webgpu': 'vulkan'}
+
+#: The APIs whose renders are never blessed, and the API whose baselines each is compared with.
+BORROWED_BASELINES: dict[str, str] = {'gles': 'gl', 'webgpu': 'vulkan'}
 
 #: The APIs drawn through a device, each with a window system of its own name that needs no window.
 DEVICE_APIS = ('vulkan', 'webgpu')
@@ -436,6 +438,7 @@ def build_report(out_dir: str, baseline_root: str, report_path: str, tolerance: 
                  say: Optional[Callable[[str], None]] = None,
                  beside: Optional[tuple[str, str]] = None,
                  bless_command: Optional[Callable[[dict[str, Any], str], str]] = None,
+                 beside_stands_in: bool = False,
                  ) -> ReportCounts:
     """Write the HTML report of the renders in `out_dir`; what its rows found
 
@@ -457,7 +460,9 @@ def build_report(out_dir: str, baseline_root: str, report_path: str, tolerance: 
     `beside` is ``(label, directory)``: baselines of another kind, each shown in a
     column of its own beside the row's render, compared with it and reported on
     the row's line, and never counted. `bless_command(record, slug)` is the command
-    that makes a row's missing baseline, named on its line.
+    that makes a row's missing baseline, named on its line. With `beside_stands_in` a
+    row with no baseline in `baseline_root` is held to the one in `beside`, where that has it,
+    and its line names whose it is.
     """
     from OpenGLContext.testing.report_generator import TestReportGenerator  # noqa: PLC0415 only when reporting
     gen = TestReportGenerator(title=title)
@@ -495,6 +500,11 @@ def build_report(out_dir: str, baseline_root: str, report_path: str, tolerance: 
             meta = {}
         new_path = os.path.join(out_dir, slug + '.png')
         baseline_path = os.path.join(baseline_root, slug + '.png')
+        shown_beside, source = beside, ''
+        if beside_stands_in and beside is not None and not os.path.exists(baseline_path):
+            stand_in = os.path.join(beside[1], slug + '.png')
+            if os.path.exists(stand_in):
+                baseline_path, shown_beside, source = stand_in, None, " against %s's baseline" % beside[0]
         diff_path = os.path.join(out_dir, slug + '_diff.png')
         try:
             upstream_path = upstream(meta, slug)
@@ -513,13 +523,13 @@ def build_report(out_dir: str, baseline_root: str, report_path: str, tolerance: 
             # A waived view is given no baseline: the waiver, not a bless, is its standing.
             status, waived = 'skip', waived + 1
             stderr = 'WAIVED: %s\nno baseline' % own.waiver
-            companion = _companion(beside, out_dir, slug, new_path, diff_threshold, stage)
+            companion = _companion(shown_beside, out_dir, slug, new_path, diff_threshold, stage)
             announce('WAIVED', slug, '; '.join(['no baseline'] + ([companion['line']] if companion else [])))
         elif not os.path.exists(baseline_path):
             command = bless_command(meta, slug) if bless_command is not None else ''
             status, unbaselined = 'skip', unbaselined + 1
             stderr = 'no baseline -- review the render, then: %s' % command if command else 'no baseline -- bless after reviewing'
-            companion = _companion(beside, out_dir, slug, new_path, diff_threshold, stage)
+            companion = _companion(shown_beside, out_dir, slug, new_path, diff_threshold, stage)
             words = ['review, then: %s' % command] if command else []
             if companion is not None:
                 words.append(companion['line'])
@@ -527,8 +537,8 @@ def build_report(out_dir: str, baseline_root: str, report_path: str, tolerance: 
         else:
             result, stats = compare(baseline_path, new_path, diff_path, diff_threshold)
             detail = ('shape differs: %s' % result if not result.shapes_match else
-                      '%.2f%% differ (allowed %.1f%%)' % (stats['percent_different'], allowed))
-            companion = _companion(beside, out_dir, slug, new_path, diff_threshold, stage)
+                      '%.2f%% differ (allowed %.1f%%)' % (stats['percent_different'], allowed)) + source
+            companion = _companion(shown_beside, out_dir, slug, new_path, diff_threshold, stage)
             if companion is not None:
                 detail += '; ' + companion['line']
             if own.waiver is not None:

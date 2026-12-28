@@ -58,9 +58,15 @@ class TestStanding:
         assert standing.waiver('ScatteringSkull', 'gl') == standing.waiver('ScatteringSkull')
         assert standing.waiver('ScatteringSkull', 'vulkan') is None
 
-    def test_a_desktop_gl_waiver_waives_the_apis_held_to_the_same_baselines(self):
-        for api in ('gles', 'webgpu'):
-            assert standing.waiver('ScatteringSkull', api) == standing.waiver('ScatteringSkull')
+    def test_a_desktop_gl_waiver_waives_opengl_es_which_is_held_to_the_same_baselines(self):
+        assert standing.waiver('ScatteringSkull', 'gles') == standing.waiver('ScatteringSkull')
+
+    def test_webgpu_is_held_as_vulkan_is(self, waived_on_vulkan, monkeypatch):
+        monkeypatch.setitem(standing.VULKAN_TOLERANCES, 'Parthenon__cam06', (4.5, 'between two devices'))
+        assert standing.waiver('ScatteringSkull', 'webgpu') is None
+        assert standing.waiver('MeshPrimitiveModes', 'webgpu') == standing.waiver('MeshPrimitiveModes', 'vulkan')
+        assert standing.tolerance_for('Parthenon', 'webgpu', 'Parthenon__cam06') == 4.5
+        assert standing.tolerance_for('CommercialRefrigerator', 'webgpu') == RR.DEFAULT_TOLERANCE
 
     @pytest.fixture
     def waived_on_vulkan(self, monkeypatch):
@@ -114,6 +120,32 @@ class TestStanding:
                 assert (name in roster or name in views) and percent > RR.DEFAULT_TOLERANCE and reason
         assert set(standing.WAIVERS) <= roster and set(standing.GL_WAIVERS) <= roster
         assert set(standing.VULKAN_WAIVERS) <= roster and all(standing.VULKAN_WAIVERS.values())
+
+
+class TestABorrowedSetOfBaselinesWithGaps:
+    """WebGPU is compared with Vulkan's baselines, and with desktop GL's where Vulkan has none"""
+
+    def _judge(self, tmp_path, stands_in):
+        out_dir, gl, vulkan = (str(tmp_path / name) for name in ('out', 'gl', 'vulkan'))
+        for scene in ('Both', 'OnlyGL', 'Neither'):
+            _stage(out_dir, scene, (250, 250, 250))
+        _bless(gl, 'Both', (0, 0, 0))
+        _bless(vulkan, 'Both', (250, 250, 250))
+        _bless(gl, 'OnlyGL', (0, 0, 0))
+        lines: list[str] = []
+        counts = RR.build_report(out_dir, vulkan, str(tmp_path / 'r.html'), RR.DEFAULT_TOLERANCE, RR.DIFF_THRESHOLD, title='t',
+                                 say=lines.append, beside=('desktop GL', gl), beside_stands_in=stands_in)
+        return counts, {line.split()[1]: line for line in lines}
+
+    def test_the_stand_in_judges_only_what_has_no_baseline_of_its_own(self, tmp_path):
+        counts, lines = self._judge(tmp_path, True)
+        assert (counts.matched, counts.regressions, counts.unbaselined) == (1, 1, 1)
+        assert 'MATCH' in lines['Both'] and 'UNBASELINED' in lines['Neither']
+        assert 'REGRESSED' in lines['OnlyGL'] and "against desktop GL's baseline" in lines['OnlyGL']
+
+    def test_without_a_stand_in_such_a_view_is_unbaselined(self, tmp_path):
+        counts, _lines = self._judge(tmp_path, False)
+        assert (counts.matched, counts.regressions, counts.unbaselined) == (1, 0, 2)
 
 
 class TestTheCommandHoldsViewsToTheirStanding:

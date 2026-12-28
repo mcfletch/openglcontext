@@ -187,9 +187,10 @@ class TestTheCommand:
 
 
 class TestX3DOnEachAPI:
-    def test_the_apis_without_baselines_of_their_own_use_desktop_gls(self):
-        assert [x3d_regression.baseline_root_for('/b', api) for api in x3d_regression.APIS] == [
-            '/b', '/b', '/b', os.path.join('/b', 'vulkan')]
+    def test_opengl_es_uses_desktop_gls_baselines_and_webgpu_vulkans(self):
+        roots = {api: x3d_regression.baseline_root_for('/b', api) for api in x3d_regression.APIS}
+        vulkan = os.path.join('/b', 'vulkan')
+        assert roots == {'gl': '/b', 'gles': '/b', 'webgpu': vulkan, 'vulkan': vulkan}
 
     def test_the_ray_traced_view_is_vulkan_with_rays_and_baselines_of_its_own(self):
         assert x3d_regression.baseline_root_for('/b', x3d_regression.RAYS) == os.path.join('/b', 'vulkan_rays')
@@ -197,9 +198,3 @@ class TestX3DOnEachAPI:
         assert env['OPENGLCONTEXT_API'] == env['OPENGLCONTEXT_BACKEND'] == 'vulkan'
         assert env['OPENGLCONTEXT_GI'] == 'rays'
         assert (env['OPENGLCONTEXT_AUTO_EXIT_FRAMES'], env['OPENGLCONTEXT_AUTO_EXIT_SETTLE']) == ('5', '600')
-
-    @pytest.mark.parametrize('api', ['gles', 'webgpu'])
-    def test_desktop_gls_baselines_are_not_written_from_another_api(self, api, tmp_path, capsys):
-        with pytest.raises(SystemExit):
-            x3d_regression.main(['--samples', '--api', api, '--out-dir', str(tmp_path), '--bless'])
-        assert '--api gl' in capsys.readouterr().err

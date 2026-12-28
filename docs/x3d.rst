@@ -2131,8 +2131,9 @@ count, and 0 draws without.
    oglc-x3d-regression --api vulkan     # drawn on Vulkan, against Vulkan's baselines
    oglc-x3d-regression --rays           # ray traced on Vulkan, against baselines of its own
 
-- Documents are drawn on desktop OpenGL unless ``--api`` names ``gles``, ``webgpu`` or ``vulkan``. OpenGL ES and
-  WebGPU are compared with desktop OpenGL's baselines. Vulkan has baselines of its own, in the
+- Documents are drawn on desktop OpenGL unless ``--api`` names ``gles``, ``webgpu`` or ``vulkan``. OpenGL ES
+  is compared with desktop OpenGL's baselines, and WebGPU with Vulkan's, or with desktop OpenGL's for a document
+  Vulkan has none of. Vulkan has baselines of its own, in the
   ``vulkan`` folder of the baseline directory, which ``--bless --api vulkan`` writes, and the ray-traced view (``--rays``) in ``vulkan_rays``; the report shows desktop
   OpenGL's baseline beside each of its renders with how much the two differ. ``OPENGLCONTEXT_API`` does not change
   what the command draws on. A render whose process reports drawing on another API has failed.

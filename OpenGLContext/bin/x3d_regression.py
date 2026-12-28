@@ -151,8 +151,8 @@ def drawn_api(api: str) -> str:
 
 
 def baseline_root_for(root: str, api: str) -> str:
-    """The baselines a run drawn on `api` is compared with: `root`, desktop GL's, or the folder in it of
-    an API with baselines of its own"""
+    """The baselines a run drawn on `api` is compared with: `root`, desktop GL's, for desktop GL and
+    OpenGL ES, and a folder in it for the ray-traced view and for Vulkan, which WebGPU shares"""
     folder = renderregression.RAYS_BASELINES if api == RAYS else renderregression.API_BASELINES.get(api)
     return os.path.join(root, folder) if folder else root
 
@@ -467,18 +467,20 @@ def build_report(out_dir: str, baseline_root: str, report_path: str, tolerance: 
                  diff_threshold: int, drawn: Optional[Sequence[str]] = None,
                  title: str = 'X3D Example Regression -- our reference vs new',
                  say: Optional[Callable[[str], None]] = None,
-                 beside: Optional[tuple[str, str]] = None
+                 beside: Optional[tuple[str, str]] = None, beside_stands_in: bool = False
                  ) -> renderregression.ReportCounts:
     """The HTML report of the renders in `out_dir`, with each document's reference
     as the upstream column; the rows that fail, among `drawn` where given. `beside` is
     ``(label, directory)`` of other baselines shown and compared beside each render and never
-    counted: desktop GL's, in a Vulkan run"""
+    counted: desktop GL's, in a Vulkan or WebGPU run. With `beside_stands_in` a render with no baseline of
+    its own is held to that one"""
     return renderregression.build_report(
         out_dir, baseline_root, report_path, tolerance, diff_threshold,
         title=title,
         upstream=lambda meta, _slug: meta.get('upstream'),
         describe=_describe, drawn=drawn,
-        upstream_label=lambda meta: str(meta.get('reference') or 'Upstream'), say=say, beside=beside)
+        upstream_label=lambda meta: str(meta.get('reference') or 'Upstream'), say=say, beside=beside,
+        beside_stands_in=beside_stands_in)
 
 
 def _describe(meta: dict[str, Any]) -> str:
@@ -531,7 +533,8 @@ def run(args: argparse.Namespace) -> int:
                           args.diff_threshold, drawn,
                           title='Node Sample Regression -- our reference vs new' if samples
                           else 'X3D Example Regression -- our reference vs new', say=print,
-                          beside=('desktop GL', gl_root) if baseline_root != gl_root else None)
+                          beside=('desktop GL', gl_root) if baseline_root != gl_root else None,
+                          beside_stands_in=args.api == 'webgpu')
     return renderregression.exit_status(counts, report, baseline_root, getattr(args, 'first_run', False))
 
 def close_to_reference(record: dict[str, Any], within: float) -> bool:
@@ -593,8 +596,9 @@ def build_parser(prog: str = 'oglc-x3d-regression') -> argparse.ArgumentParser:
         frames_help='frames drawn once the loads have arrived')
     parser.add_argument('--api', choices=APIS, default='gl',
                         help='the graphics API drawn on (default %(default)s); vulkan has baselines of its '
-                             "own, in the baselines' vulkan folder, and --bless with it writes those; gles and "
-                             "webgpu are compared with desktop GL's, which --bless does not write from them")
+                             "own, in the baselines' vulkan folder, and --bless with it writes those; gles is "
+                             "compared with desktop GL's and webgpu with Vulkan's, or desktop GL's where Vulkan has "
+                             "none, and --bless writes neither from them")
     parser.add_argument('--rays', dest='api', action='store_const', const=RAYS,
                         help='draw on Vulkan with traced shadows, reflections and bounce light, against '
                              "the baselines' vulkan_rays folder")
@@ -623,8 +627,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = parser.parse_args(argv)
     if args.bless_within is not None and args.bless is None:
         parser.error('--bless-within chooses among the renders --bless makes baselines')
-    if args.bless is not None and args.api in ('gles', 'webgpu'):
-        parser.error("%s is compared with desktop GL's baselines; bless those with --api gl" % args.api)
+    if args.bless is not None and args.api in renderregression.BORROWED_BASELINES:
+        parser.error('%s has no baselines of its own; bless those it is compared to with --api %s'
+                     % (args.api, renderregression.BORROWED_BASELINES[args.api]))
     if args.render:                             # pragma: no cover - its own process
         draw_document(args.render, args.root or os.path.dirname(args.render), args.size)
         return 0

@@ -101,7 +101,7 @@ RAY_FRAMES = renderregression.RAY_FRAMES
 
 def baseline_root_for(root: str, api: str | None, rays: bool = False) -> str:
     """The baselines a run drawn with `api` is compared with: `root`, desktop GL's, for desktop GL
-    (None or ``gl``), its folder for an API with baselines of its own, and ``vulkan_rays`` for the
+    (None or ``gl``) and OpenGL ES, Vulkan's folder for Vulkan and WebGPU, and ``vulkan_rays`` for the
     ray-traced view"""
     if rays:
         return os.path.join(root, RAYS_BASELINES)
@@ -110,9 +110,10 @@ def baseline_root_for(root: str, api: str | None, rays: bool = False) -> str:
 
 
 def bless_command(api: str | None, rays: bool = False) -> Callable[[dict[str, Any], str], str]:
-    """The command that blesses a view's render as a baseline of `api`, or of the ray-traced view,
-    for a report's line"""
-    flag = ' --rays' if rays else ' --api %s' % api if api in API_BASELINES else ''
+    """The command that blesses a view's render as a baseline `api` is compared with, or one of the
+    ray-traced view, for a report's line"""
+    owner = renderregression.BORROWED_BASELINES.get(api or 'gl', api or 'gl')
+    flag = ' --rays' if rays else '' if owner == 'gl' else ' --api %s' % owner
 
     def command(meta: dict[str, Any], slug: str) -> str:
         return 'oglc-gltf-regression%s --bless %s' % (flag, meta.get('scene', slug.split('__')[0]))
@@ -600,13 +601,15 @@ def build_report(out_dir: str, baseline_root: str, report_path: str, tolerance: 
     (`gltfconformance`) for `api`, the graphics API the views were drawn with
     (None for desktop GL), and `say` is given its verdict line. `beside` is
     ``(label, directory)`` of other baselines shown and compared beside each row
-    and never counted: desktop GL's, in a Vulkan run. Returns what the rows found,
+    and never counted: desktop GL's, in a Vulkan or WebGPU run. A WebGPU view with no Vulkan
+    baseline is held to that one. Returns what the rows found,
     among `drawn` where given."""
     return renderregression.build_report(
         out_dir, baseline_root, report_path, tolerance, diff_threshold,
         title='glTF Demo Regression -- our reference vs new',
         upstream=upstream_for, drawn=drawn, upstream_label=upstream_label_for,
-        allowance=allowance_for(api, rays), say=say, beside=beside, bless_command=bless_command(api, rays))
+        allowance=allowance_for(api, rays), say=say, beside=beside, bless_command=bless_command(api, rays),
+        beside_stands_in=api == 'webgpu')
 
 
 def renderer_of(args: argparse.Namespace) -> Callable[[], dict[str, str]]:
@@ -658,15 +661,15 @@ def build_parser(prog: str = 'oglc-gltf-regression') -> argparse.ArgumentParser:
     renderregression.add_arguments(
         p, names='of the scene named PART',
         baselines='tests/reference_images/gltf_baseline or $OPENGLCONTEXT_GLTF_BASELINE; '
-                  'a run with --api vulkan uses its vulkan folder',
+                  'a run with --api vulkan or webgpu uses its vulkan folder',
         renders='tests/gltf_regression/renders', size=DEFAULT_SIZE, frames=DEFAULT_FRAMES,
         frames_help='frames drawn before the capture')
     p.add_argument('--parthenon', metavar='GLB',
                    help='path to a local Parthenon .glb (default: OPENGLCONTEXT_PARTHENON, else the parthenon directory beside the checkout)')
     p.add_argument('--api', choices=('gl', 'gles', 'webgpu', 'vulkan'), default=None,
                    help='the graphics API the views are drawn with (default: the viewer\'s own, desktop GL); '
-                        'Vulkan has baselines of its own, and --bless with it writes those; gles and webgpu are '
-                        'compared with desktop GL\'s, which --bless does not write from them')
+                        'Vulkan has baselines of its own, and --bless with it writes those; gles is compared with '
+                        'desktop GL\'s and webgpu with Vulkan\'s, which --bless does not write from them')
     p.add_argument('--rays', action='store_true',
                    help='draw the ray-traced view on Vulkan: traced shadows, reflections and bounce light, and '
                         'glowing surfaces as lights, for the scenes that ask for it; its baselines are the '
@@ -686,8 +689,9 @@ def main(argv: list[str] | None = None) -> int:
         parser.error('--rays draws on Vulkan; it cannot be drawn with --api gl')
     if args.rays and args.api in ('gles', 'webgpu'):
         parser.error('--rays draws on Vulkan; it cannot be drawn with --api %s' % args.api)
-    if getattr(args, 'bless', None) is not None and args.api in ('gles', 'webgpu'):
-        parser.error('%s is compared with desktop GL\'s baselines; bless those with --api gl' % args.api)
+    if getattr(args, 'bless', None) is not None and args.api in renderregression.BORROWED_BASELINES:
+        parser.error('%s has no baselines of its own; bless those it is compared to with --api %s'
+                     % (args.api, renderregression.BORROWED_BASELINES[args.api]))
     if args.rays and getattr(args, 'bless', None) is None and not args.report_only:
         from OpenGLContext.testing import glcontext
         reason = glcontext.vulkan_unavailable(ray_tracing=True)

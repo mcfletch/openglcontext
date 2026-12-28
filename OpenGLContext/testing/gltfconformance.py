@@ -25,8 +25,8 @@ __all__ = ['WAIVERS', 'GL_WAIVERS', 'TOLERANCES', 'VULKAN_TOLERANCES', 'VULKAN_W
 #: fails when it passes. Keyed by scene name, valued by the reason.
 WAIVERS: dict[str, str] = {}
 
-#: Scenes waived against desktop GL's baselines, as ``WAIVERS`` are against every one: on desktop GL, and on OpenGL ES and
-#: WebGPU, which are compared with the same baselines. Keyed by scene name, valued by the reason.
+#: Scenes waived against desktop GL's baselines, as ``WAIVERS`` are against every one: on desktop GL, and on OpenGL ES,
+#: which is compared with the same baselines. Keyed by scene name, valued by the reason.
 GL_WAIVERS: dict[str, str] = {
     'ScatteringSkull':
         'desktop GL\'s baseline has none of the subsurface scatter KHR_materials_volume_scatter asks for; '
@@ -36,7 +36,7 @@ GL_WAIVERS: dict[str, str] = {
         'lit by bounce light from lamps behind a wall, which the raster pass does not draw; it has no baseline until it does.',
 }
 
-#: Scenes Vulkan's raster pass draws short of what they show, waived there as ``WAIVERS`` are on every API, and left
+#: Scenes the raster pass of Vulkan and WebGPU draws short of what they show, waived there as ``WAIVERS`` are on every API, and left
 #: without a Vulkan baseline: the report shows each beside desktop GL's baseline, where it has one. The ray-traced view of
 #: the scene is gated. Keyed by scene name, valued by the reason.
 VULKAN_WAIVERS: dict[str, str] = {
@@ -78,7 +78,7 @@ TOLERANCES: dict[str, tuple[float, str]] = {
     ),
 }
 
-#: What a view drawn on Vulkan is held to against its Vulkan baseline, in place of ``TOLERANCES``, which are differences between
+#: What a view drawn on Vulkan or WebGPU is held to against its Vulkan baseline, in place of ``TOLERANCES``, which are differences between
 #: desktop GL drivers. Keyed by scene name, or by a view's slug (``Parthenon__cam06``) for one camera of a scene, valued by
 #: (percent, reason): a difference between Vulkan devices, measured, that is more than the general tolerance.
 VULKAN_TOLERANCES: dict[str, tuple[float, str]] = {
@@ -97,7 +97,7 @@ def waiver(scene: str, api: Optional[str] = None, rays: bool = False) -> Optiona
     """
     found = WAIVERS.get(scene)
     if found is None and not rays:
-        if api == 'vulkan':
+        if api in renderregression.DEVICE_APIS:
             found = VULKAN_WAIVERS.get(scene)
         else:
             found = GL_WAIVERS.get(scene)
@@ -110,10 +110,10 @@ def tolerance_for(scene: str, api: Optional[str] = None, view: Optional[str] = N
 
     `scene` is the roster scene's name and `view` the slug of one of its cameras, which an entry
     may be keyed by instead of the scene. `api` is None for the viewer's own, desktop GL, which
-    ``TOLERANCES`` hold to its baselines; ``VULKAN_TOLERANCES`` are all that Vulkan is given
-    against its own. `default` is what a view with no entry of its own is held to.
+    ``TOLERANCES`` hold to its baselines; ``VULKAN_TOLERANCES`` are all that Vulkan and
+    WebGPU are given against Vulkan's. `default` is what a view with no entry of its own is held to.
     """
-    if api == 'vulkan':
+    if api in renderregression.DEVICE_APIS:
         for key in (view, scene):
             if key in VULKAN_TOLERANCES:
                 return VULKAN_TOLERANCES[key][0]

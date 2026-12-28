@@ -18,6 +18,7 @@ import PIL
 from PIL import Image
 
 from OpenGLContext.bin import gltf_regression as R
+from OpenGLContext.bin import x3d_regression
 from OpenGLContext.testing import renderregression as RR
 from OpenGLContext.loaders.gltf_demos import SceneSpec
 from OpenGLContext.loaders import resolver
@@ -236,21 +237,27 @@ class TestRenderView:
         assert rec['env']['OPENGLCONTEXT_IBL'] == 'full'
         assert rec['env']['OPENGLCONTEXT_TRANSMISSION'] == 'full'
 
-    @pytest.mark.parametrize('api, window_system', [('gles', None), ('webgpu', 'webgpu')])
-    def test_an_api_with_no_baselines_of_its_own_draws_for_desktop_gls(self, monkeypatch, api, window_system):
+    @pytest.mark.parametrize('api, window_system, baselines', [
+        ('gles', None, 'root'), ('webgpu', 'webgpu', os.path.join('root', 'vulkan'))])
+    def test_an_api_with_no_baselines_of_its_own_borrows_them(self, monkeypatch, api, window_system, baselines):
         rec = {}
         self._patch(monkeypatch, rec)
         R.render_view(self._spec(), None, 'm.glb', 'o.png', (800, 600), 8, 0.5, 'offscreen', api)
         assert rec['env']['OPENGLCONTEXT_API'] == api
         if window_system:
             assert rec['env']['OPENGLCONTEXT_BACKEND'] == window_system
-        assert R.baseline_root_for('root', api) == 'root'
+        assert R.baseline_root_for('root', api) == baselines
         assert R.build_parser().parse_args(['--api', api]).api == api
 
-    @pytest.mark.parametrize('api', ['gles', 'webgpu'])
-    def test_desktop_gls_baselines_are_not_made_from_another_api(self, api):
+    @pytest.mark.parametrize('command', [R, x3d_regression])
+    @pytest.mark.parametrize('api, owner', [('gles', 'gl'), ('webgpu', 'vulkan')])
+    def test_borrowed_baselines_are_not_made_from_the_borrower(self, command, api, owner, capsys):
         with pytest.raises(SystemExit):
-            R.main(['--api', api, '--bless'])
+            command.main(['--api', api, '--bless'])
+        assert '--api %s' % owner in capsys.readouterr().err
+
+    def test_a_webgpu_view_with_no_baseline_names_vulkans_command(self):
+        assert R.bless_command('webgpu')({'scene': 'Duck'}, 'Duck') == 'oglc-gltf-regression --api vulkan --bless Duck'
 
     def test_the_command_takes_an_api(self):
         assert R.build_parser().parse_args(['--api', 'vulkan']).api == 'vulkan'

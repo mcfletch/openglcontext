@@ -981,9 +981,11 @@ Vulkan loader's ``VK_DRIVER_FILES`` does reach them: name lavapipe's file
 in it to draw on the CPU. The first line printed names the device the views are
 drawn on.
 
-``--api gles`` and ``--api webgpu`` draw the views through OpenGL ES or WebGPU and compare them with desktop GL's
-baselines, since neither has baselines of its own. ``--bless`` does not take either, so desktop GL's baselines are only
-ever written from desktop GL.
+``--api gles`` draws the views through OpenGL ES and compares them with desktop GL's baselines. ``--api webgpu`` draws
+them through WebGPU, whose device pass is Vulkan's, and compares them with Vulkan's baselines under Vulkan's tolerances
+and waivers. A WebGPU view with no Vulkan baseline is compared with desktop GL's, and its verdict line ends with
+``against desktop GL's baseline``. ``--bless`` takes neither, so each set of baselines is only written from the API it
+belongs to.
 
 A view drawn on Vulkan without rays has no bounce light. The scenes that ask for a probe grid on desktop GL
 (``SceneSpec.probe_grid``) are drawn with ``OPENGLCONTEXT_EMISSIVE_LIGHTS`` on, so the glowing shapes that light them light
