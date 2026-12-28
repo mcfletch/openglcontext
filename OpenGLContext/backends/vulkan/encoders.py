@@ -8,12 +8,11 @@ from typing import TYPE_CHECKING, Any, Optional, cast
 import numpy as np
 
 from OpenGLContext.backends.vulkan import formats
-from OpenGLContext.backends.vulkan.audit import ints_of as ints_of_native
 from OpenGLContext.backends.vulkan.pipelines import _VulkanBindGroup, _VulkanPipeline
 from OpenGLContext.backends.vulkan.queries import _VulkanOcclusion
 from OpenGLContext.backends.vulkan.resources import VulkanBuffer
 from OpenGLContext.render.device import (
-    BindGroup, Buffer, ComputePassEncoder, IndexFormat, MeshDraw, MeshPlan, MeshSet, OcclusionQueries, Pipeline, RenderPassEncoder, RunPlan,
+    BindGroup, Buffer, ComputePassEncoder, IndexFormat, MeshPlan, MeshSet, OcclusionQueries, Pipeline, RenderPassEncoder, RunPlan,
 )
 
 if TYPE_CHECKING:
@@ -41,7 +40,7 @@ class _Encoder:
 
     @property
     def commands(self) -> Any:
-        """The command buffer the pass records into, with every command of the pass so far in it."""
+        """The command buffer the pass records into."""
         return self.frame.recording()
 
     def set_pipeline(self, pipeline: Pipeline) -> None:
@@ -183,40 +182,6 @@ class _VulkanRenderEncoder(_Encoder, RenderPassEncoder):
             self.frame.hold_group(group)
         return listed
 
-    def draw_runs(self, shared: Sequence[tuple[int, BindGroup, Sequence[int]]],
-                  runs: Sequence[tuple[RunPlan, int, Buffer, int, int]]) -> None:
-        device = self.frame.device
-        native = device.native
-        if native is None or not device.multi_draw or not runs:
-            super().draw_runs(shared, runs)
-            return
-        kept = self.frame.kept
-        made = []
-        for plan, mapping_offset, indirect, at, count in runs:
-            held = plan.prepared
-            if held is None:
-                assert isinstance(plan.pipeline, _VulkanPipeline) and isinstance(plan.group, _VulkanBindGroup)
-                assert isinstance(plan.vertices, VulkanBuffer) and isinstance(plan.indices, VulkanBuffer)
-                extras, skin = plan.extras, plan.skin
-                assert extras is None or isinstance(extras, VulkanBuffer)
-                assert skin is None or isinstance(skin, VulkanBuffer)
-                held = plan.prepared = (
-                    (int(plan.pipeline.handle), int(plan.pipeline.layout), int(plan.group.set), int(plan.vertices.handle),
-                     0 if extras is None else int(extras.handle), int(plan.indices.handle), 0 if skin is None else int(skin.handle)),
-                    dict.fromkeys(each for each in (plan.pipeline, plan.group, plan.vertices, plan.indices, extras, skin) if each is not None))
-            assert isinstance(indirect, VulkanBuffer)
-            handles = held[0]
-            row = (handles[0], handles[1], handles[2], mapping_offset, handles[3], handles[4], handles[5], int(indirect.handle), at, count)
-            made.append((*row, handles[6]))
-            kept.update(held[1])
-            kept[indirect] = None
-        common = self._listed(shared)
-        if device.audit is not None:
-            device.audit.uses(self.commands, ints_of_native(made, common))
-        native.record_runs(int(device.instance), int(device.handle), int(self.commands), common, made, device.most_draws)
-        self.pipeline, self.groups, self.unbound = None, {}, set()
-        self.vertex_buffers, self.index_buffer = {}, None
-
     def draw_run_rows(self, shared: Sequence[Sequence[tuple[int, BindGroup, Sequence[int]]]], plans: Sequence[RunPlan], rows: np.ndarray,
                       indirect: Buffer) -> None:
         native = self.frame.device.native
@@ -238,35 +203,6 @@ class _VulkanRenderEncoder(_Encoder, RenderPassEncoder):
         common = [self._listed(each) for each in shared]
         native.record_run_rows(int(device.instance), int(device.handle), int(self.commands), common, np.asarray(numbers, dtype=np.uint32),
                                np.ascontiguousarray(rows, dtype=np.int64), int(indirect.handle), device.most_draws)
-        self.pipeline, self.groups, self.unbound = None, {}, set()
-        self.vertex_buffers, self.index_buffer = {}, None
-
-    def draw_meshes(self, shared: Sequence[Sequence[tuple[int, BindGroup, Sequence[int]]]], draws: Sequence[MeshDraw]) -> None:
-        native = self.frame.device.native
-        if native is None or not draws:
-            super().draw_meshes(shared, draws)
-            return
-        kept = self.frame.kept
-        made = []
-        for draw in draws:
-            plan = draw.plan
-            held = plan.prepared
-            if held is None:
-                assert isinstance(plan.pipeline, _VulkanPipeline) and isinstance(plan.group, _VulkanBindGroup) and isinstance(plan.indices, VulkanBuffer)
-                buffers = plan.buffers
-                vertex_handles = [int(each.handle) for each in buffers if isinstance(each, VulkanBuffer)]
-                assert len(vertex_handles) == len(buffers)
-                held = plan.prepared = (
-                    (int(plan.pipeline.handle), int(plan.pipeline.layout), int(plan.group.set), vertex_handles, int(plan.indices.handle)),
-                    dict.fromkeys((plan.pipeline, plan.group, plan.indices, *buffers)))
-            handles = held[0]
-            made.append((handles[0], handles[1], handles[2], draw.offsets, handles[3], handles[4], draw.index_count, draw.instances,
-                         draw.first_index, draw.base_vertex, draw.first_instance, draw.shared))
-            kept.update(held[1])
-        common = [self._listed(each) for each in shared]
-        if self.frame.device.audit is not None:
-            self.frame.device.audit.uses(self.commands, ints_of_native(made, common))
-        native.record_meshes(int(self.frame.device.instance), int(self.frame.device.handle), int(self.commands), common, made)
         self.pipeline, self.groups, self.unbound = None, {}, set()
         self.vertex_buffers, self.index_buffer = {}, None
 

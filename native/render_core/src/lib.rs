@@ -9,7 +9,6 @@ mod lights;
 mod lod;
 mod record;
 mod shadow;
-mod tape;
 mod walkers;
 
 use numpy::{IntoPyArray, PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2, PyReadonlyArray3, PyUntypedArrayMethods};
@@ -268,13 +267,9 @@ fn opengl_render_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(version, m)?)?;
     m.add("INTERFACE", INTERFACE)?;
     m.add_function(wrap_pyfunction!(view_runs, m)?)?;
-    m.add_function(wrap_pyfunction!(record::record_runs, m)?)?;
-    m.add("RUN_BUFFERS", record::RUN_BUFFERS)?;
-    m.add_function(wrap_pyfunction!(record::record_meshes, m)?)?;
     m.add_function(wrap_pyfunction!(record::record_mesh_set, m)?)?;
     m.add_function(wrap_pyfunction!(record::record_mesh_rows, m)?)?;
     m.add_function(wrap_pyfunction!(record::record_run_rows, m)?)?;
-    m.add_function(wrap_pyfunction!(tape::record_tape, m)?)?;
     m.add_function(wrap_pyfunction!(record::register_plan, m)?)?;
     m.add_function(wrap_pyfunction!(record::release_plans, m)?)?;
     m.add_function(wrap_pyfunction!(record::held_plans, m)?)?;

@@ -365,7 +365,7 @@ def test_the_native_loop_refuses_a_null_device_and_does_not_abort():
             native.record_mesh_set(0, 0, 0, [], np.array([number], dtype=np.uint32), np.zeros(1, dtype=np.uint32),
                                    np.array([[6, 0, 0]], dtype=np.int32), np.zeros(1, dtype=np.uint32), 0, 256)
         with pytest.raises(ValueError, match='null'):
-            native.record_runs(0, 0, 0, [], [], 16)
+            native.record_run_rows(0, 0, 0, [], np.array([number], dtype=np.uint32), np.array([[0, 0, 0, 0, 1]], dtype=np.int64), 7, 16)
     finally:
         native.release_plans([number])
 

@@ -2,7 +2,7 @@
 //! `emitter_lights` places the lights of glowing shapes (`emitters_of` in `OpenGLContext/passes/webgpuemitters.py`) and
 //! `light_grid_shape` sizes the grid a reflection's hit finds its lights in (`shape_of` in `webgpulightgrid.py`).
 
-use numpy::{IntoPyArray, PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2, PyReadonlyArray3, PyUntypedArrayMethods};
+use numpy::{IntoPyArray, PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray2, PyReadonlyArray3, PyUntypedArrayMethods};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 

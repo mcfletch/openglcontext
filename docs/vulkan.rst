@@ -1840,7 +1840,7 @@ dynamic offsets and its draw arguments) and one call records the lot.  A plan is
 a frame records it, and a frame keeps the resources of each plan it drew until it has run.  A draw that counts samples for
 a mirror's sight, a wireframe, a line or point set and a layer node's draw are recorded one at a time.  ``MeshPlan``
 and the call are on the device interface: a device with no native recorder, and a device whose audit is on, bind each draw itself
-(``draw_meshes``, the same draws as one ``MeshDraw`` each).
+(``RenderPassEncoder.draw_meshes``, the same draws as one ``MeshDraw`` each).
 
 The casters of a shadow map are held as columns (``passes/webgpucasters.py``): each one's world matrix, box and first joint, and for a caster
 drawn alone the end of its object block and the template draw it is drawn as, a template being one mesh drawn posed, clipped or waved or not.
@@ -1867,19 +1867,7 @@ crowd and no others.  Shapes a frame left to be made later are among those it as
 ask for those shapes and not for the whole scene.  A shape the store holds that is made again, because its material or geometry was set,
 ends the kept walk.
 
-.. _vulkan-tape:
-
-A frame's other commands are recorded by one native call too. The encoders of a Vulkan frame write each command as a few 64-bit words on a tape
-(``TapedCommands`` in ``backends/vulkan/commands.py``), and ``record_tape`` (``native/render_core/src/tape.rs``) makes the calls in order. The tape is
-played before the frame is submitted and ahead of anything else that records into the frame's command buffer: a native list of draws, a copy, or a
-caller that asks for the buffer (``frame.recording()``). A device with no ``record_tape``, and a device whose audit is on, make each call as it is
-asked for (``DirectCommands``). ``device.taped`` says which, and may be set between frames. The pictures are the same.
-
-Most passes of a frame are the same commands with the same resources as a pass of a frame before. The device keeps the words of the passes of the
-last 12 frames (``KeptPasses``, ``device.kept_passes``), and a pass of the frame's list (:ref:`guide-frame-list`) that equals one of them is recorded
-by copying its words behind the barrier this frame needs. A pass equals another where its attachments, clear values, pipelines, bind groups, dynamic offsets,
-buffers and draw arguments all do. The table keeps no resource alive. A pass that draws rows of runs or meshes is recorded anew each frame, and so is every pass of a frame a
-``PassLog`` watches.
+The other commands of a frame are each a call of ``OpenGL.vk`` (``FrameCommands`` in ``backends/vulkan/commands.py``).
 
 The native loop is the Rust crate ``native/render_core`` (``opengl_render_core``).  It is installed with
 ``pip install ./native/render_core`` where a Rust toolchain (``rustup``) is present, which builds it with ``maturin``; a
@@ -1935,7 +1923,7 @@ A skinned figure is held by the static store on a device that makes multi-draws 
 on a page of skinned meshes, whose third vertex buffer holds each vertex's joints and weights (``webgpumeshpool.Page.skin``), and its record names the
 first joint of its range of the joint palette in the last float of its material half.  The figures of one page and one set of maps (the table's, where it
 holds their textures) are one run, drawn by one indirect multi-draw in each pass that draws them, the native loop binding the three vertex buffers
-(``RUN_BUFFERS`` in ``native/render_core/src/record.rs``).  A held figure is drawn in the runs of the shapes that move while it is held, so the motion pass draws its run with
+(``record_run_rows`` in ``native/render_core/src/record.rs``).  A held figure is drawn in the runs of the shapes that move while it is held, so the motion pass draws its run with
 the palette of the frame before; it is not one of the shapes that moved lately, which come to rest after ``REST_FRAMES``.  Its bounding sphere is
 ``webgpustore.POSED_REACH`` (2) times its mesh's, which holds a pose that reaches past the rest pose.  A frame asks a held figure nothing unless its pose is one the CPU holds and it changed, or the palette's ranges did
 (``WebGPUPass.pose_stored``); a pose a compute pass writes is in the palette already.  It casts into the shadow maps in its pose, from its record's
@@ -2291,8 +2279,8 @@ and samplers, a top level structure its bottom levels) and the last submission t
 
 The commands are seen where they are recorded: the audit wraps ``vkCmdBindPipeline``,
 ``vkCmdBindDescriptorSets``, ``vkCmdBindVertexBuffers``, ``vkCmdBindIndexBuffer``, the indirect draws and
-dispatches, and the copies, blits and clears, and reads the handles in the arguments of the native recorder
-(``record_runs``, ``record_meshes``, ``record_mesh_set``). A resource used by a command the audit does not see (an image barrier, a
+dispatches, and the copies, blits and clears, and reads what a list of casters
+(``record_mesh_set``) binds. An audited device records its other draws one call at a time. A resource used by a command the audit does not see (an image barrier, a
 buffer address inside another buffer's data) is not checked.
 
 When the driver reports the device lost, the audit writes to the log the last 256 submissions (number, counted or not,

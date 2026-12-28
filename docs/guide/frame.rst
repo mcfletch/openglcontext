@@ -98,9 +98,6 @@ colour the reflections shade with (``WebGPUFrameHistory``), and which probes of 
 one that draws what it reads. ``frame.lives()`` gives the first and last step that uses each target.
 ``tests/unit/test_frame_list_options.py`` holds both for five sets of options.
 
-``play()`` gives each pass to the device's frame (``Frame.replay``). The Vulkan device plays a pass that equals one of a frame before from what it kept of
-it (:ref:`vulkan-tape`); ``FramePass.key()`` is what it compares.
-
 A bind group is counted as in use when it is set, before the list is recorded (``Frame.hold``), so a device that rewrites a group in place leaves that one as it is.
 
 .. literalinclude:: ../../OpenGLContext/passes/webgpupass.py

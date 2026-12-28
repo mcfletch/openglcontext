@@ -244,6 +244,20 @@ What was measured first, on the hero path of the showcase on the Radeon 8060S at
 The 66 are uploads and the allocation of command buffers. Of the 2.3 ms, 0.4 is the driver recording the tape, 0.25 the driver recording the rows
 of runs, and most of the rest the eight passes that draw rows.
 
+The tape, the passes kept from frame to frame, `record_runs` and `record_meshes` were removed on 2026-12-28. PyOpenGL's compiled Vulkan calls take
+0.35 to 0.6 microseconds, not the 1.6 above. Time to record a frame, median ms, each switched off in turn inside one run (Radeon 8060S, 1920x1080):
+
+| | Showcase, hero path | GLinting Steel | twig-bb |
+|---|---|---|---|
+| Everything on | 2.17 | 1.57 | 0.50 |
+| Tape off | 2.22 | 1.53 | 0.43 |
+| `record_run_rows` off | 3.37 | 1.59 | 0.55 |
+| `record_mesh_rows` off | 2.42 | 1.88 | 0.51 |
+| `record_mesh_set` off | 2.23 | 1.79 | 0.48 |
+| All off | 3.61 | 2.01 | 0.47 |
+
+`record_runs` and `record_meshes` were called only where one of the other three was switched off or the audit was on.
+
 ### 4. The ray scene off the main thread
 
 The design was to gather the moved placements and make the instance rows in native code, from the store's rows, on a thread beside the frame plan.

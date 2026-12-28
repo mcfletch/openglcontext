@@ -175,8 +175,8 @@ Motion vectors
 .. _guide-glossary-native-recorder:
 
 Native recorder
-   The Rust code that records a list of draws into a Vulkan command buffer in one call and skips the binds the draw before made. ``record_meshes`` and ``record_runs``
-   are in ``native/render_core/src/record.rs`` and the Vulkan device calls them from ``backends/vulkan/device.py``. A device without it binds each draw itself and the
+   The Rust code that records a list of draws into a Vulkan command buffer in one call and skips the binds the draw before made. ``record_mesh_rows``,
+   ``record_run_rows`` and ``record_mesh_set`` are in ``native/render_core/src/record.rs`` and the Vulkan device calls them from ``backends/vulkan/encoders.py``. A device without it binds each draw itself and the
    picture is the same. See :doc:`geometry`.
 
 .. _guide-glossary-oit:

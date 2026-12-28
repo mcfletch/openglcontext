@@ -1766,8 +1766,6 @@ class RunPlan:
     indices: Buffer
     #: The frame of the pass that last drew the plan.
     used: int = 0
-    #: What a device keeps of the plan, made for itself.
-    prepared: Any = None
     #: The joints and weights of a run of skinned meshes, bound after ``extras``; None for meshes that are not skinned.
     skin: Optional[Buffer] = None
     #: The number a device that records runs natively registered the plan under.
@@ -1792,8 +1790,6 @@ class MeshPlan:
     mapped: bool = True
     #: The frame of the pass that last drew the plan.
     used: int = 0
-    #: What a device keeps of the plan, made for itself.
-    prepared: Any = None
     #: The number a device that records sets of meshes natively registered the plan under.
     registered: Optional[int] = None
     #: What a frame that draws the plan keeps alive, which a device that records natively has made once.
@@ -1874,16 +1870,6 @@ class Frame(abc.ABC):
 
     #: The module and function that opened the pass being recorded, where another object records it for them (:class:`~OpenGLContext.render.framelist.FrameList`).
     recorder: str = ''
-    #: Whether something replaces :meth:`render_pass` and :meth:`compute_pass` to see each pass opened (:mod:`OpenGLContext.debug.passlog`).
-    watched: bool = False
-
-    def replay(self, listed: 'FramePass') -> None:
-        """Record ``listed``, a pass of a :class:`~OpenGLContext.render.framelist.FrameList`.
-
-        A device may play it from what it kept of an equal pass, unless the frame is :attr:`watched`.
-        """
-        listed.play(self)
-
     def hold(self, group: BindGroup) -> None:
         """Count ``group`` as in use by this frame, before a command names it: a device that writes a group in place then leaves it as it is."""
         return None

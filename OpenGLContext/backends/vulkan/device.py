@@ -223,17 +223,12 @@ class VulkanDevice(VulkanPipelines, VulkanResources):
             commandPool=self.command_pool, level=vk.VK_COMMAND_BUFFER_LEVEL_PRIMARY, commandBufferCount=1)
         self._beginning = vk.VkCommandBufferBeginInfo(flags=vk.VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT)
         self.timeline = Timeline(self)
-        #: The passes of the last few frames, played again from their words.
-        self.kept_passes = recorders.KeptPasses()
         if mode:
             self.audit = auditing.DeviceAudit(self, serial=mode == 'serial', raising=mode != 'log')
             auditing.install_command_hooks()
         #: The native recorder this device was made with (:func:`~OpenGLContext.nativecore.load`), None where there is none: its plans and
         #: function pointers are held by one module, so a device keeps it for its life.
         self.native: Any = nativecore.load()
-        #: Whether frames are recorded as a tape the native recorder plays (:mod:`~OpenGLContext.backends.vulkan.commands`): it is installed,
-        #: and no audit watches the calls.
-        self.taped = self.audit is None and self.native is not None
 
     def _destroy_made(self) -> None:
         """Destroy the command pool, the pipeline cache and the ``VkDevice``, those of them that were made."""
@@ -554,7 +549,6 @@ class VulkanDevice(VulkanPipelines, VulkanResources):
             destroy()
         self._unsettled = []
         self.release_kept()
-        self.kept_passes.clear()
         self.timeline.close()
         for serial in sorted(self._live, reverse=True):
             self._live.pop(serial)()

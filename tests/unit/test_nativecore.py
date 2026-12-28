@@ -98,14 +98,3 @@ def test_the_core_declares_the_interface_the_engine_calls():
     declared = re.search(r'^const INTERFACE: u32 = (\d+);', (SOURCES / 'lib.rs').read_text(encoding='utf-8'), re.M)
     assert declared is not None
     assert int(declared[1]) == nativecore.INTERFACE
-
-
-def test_the_tape_opcodes_are_the_same_on_both_sides():
-    written = {name: int(value) for name, value in re.findall(
-        r'^const ([A-Z_]+): u64 = (\d+);', (SOURCES / 'tape.rs').read_text(encoding='utf-8'), re.M)}
-    tree = ast.parse((pathlib.Path(OpenGLContext.__file__).parent / 'backends' / 'vulkan' / 'commands.py').read_text(encoding='utf-8'))
-    ((names, first, past),) = [(node.targets[0].elts, *[value.value for value in node.value.args]) for node in tree.body
-                               if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call)
-                               and isinstance(node.value.func, ast.Name) and node.value.func.id == 'range']
-    assert written
-    assert {name.id: value for name, value in zip(names, range(first, past), strict=True)} == written

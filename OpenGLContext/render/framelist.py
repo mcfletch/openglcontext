@@ -128,19 +128,6 @@ class FramePass:
                 yield from (group for each in given[0] for _index, group, _offsets in each)
                 yield from (plan.group for plan in _plans(name, given[1]))
 
-    def key(self) -> Optional[tuple[Any, ...]]:
-        """What the pass is, for a frame that keeps what it recorded of one: equal for two passes that record the same commands with the same resources.
-
-        None for a pass that draws lists made for its frame (those of :meth:`~OpenGLContext.render.device.RenderPassEncoder.draw_run_rows`
-        and its like).  A key has no hash where a command was given something that has none.
-        """
-        commands = self.commands
-        for each in commands:
-            if each[0] in _DRAWS_LISTS:
-                return None
-        return (self.kind, self.given, tuple(self.named.items()),
-                tuple([(name, given, tuple(named.items())) if named else (name, given) for name, given, named in commands]))
-
     def play(self, frame: Frame) -> None:
         """Record the pass into ``frame``."""
         opened = frame.render_pass if self.kind == 'render' else frame.compute_pass
@@ -155,9 +142,6 @@ class FramePass:
 #: The commands given lists of bind groups.
 _LISTED = frozenset({'draw_run_rows', 'draw_meshes', 'draw_mesh_rows', 'draw_mesh_set'})
 
-
-#: The commands a key cannot name.
-_DRAWS_LISTS = _LISTED | {'draw_runs'}
 
 def _own(value: Any) -> Any:
     """``value`` with each list and array in it as a tuple, which its giver cannot change."""
@@ -351,7 +335,7 @@ class FrameList(Frame):
         for each in self.steps:
             if isinstance(each, FramePass):
                 self.frame.recorder = each.recorder
-                self.frame.replay(each)
+                each.play(self.frame)
             else:
                 each.play(self.frame)
         self.frame.recorder = ''

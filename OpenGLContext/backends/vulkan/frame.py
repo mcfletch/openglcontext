@@ -52,14 +52,7 @@ class _VulkanFrame(Frame):
         self.unseen = False
         self.recorded = _OpenFrame(self.commands, self.readbacks, self.timers)
         #: What the frame's commands are recorded with, None once it is submitted.
-        self.record: Any = (recorders.TapedCommands(device.native, device.instance, device.handle, self.commands) if device.taped
-                            else recorders.DirectCommands(self.commands))
-        #: Where the pass being recorded begins on the tape (its words, what they name by address and the flushes before it), and its
-        #: attachments, area and signature.
-        self._began = (0, 0, 0)
-        self._about: tuple[Any, ...] = ((), (0, 0), None)
-        #: Whether a pass of a list has been played.
-        self._replayed = False
+        self.record: Any = recorders.FrameCommands(self.commands)
         weakref.finalize(self, device._abandoned.append, self.recorded).atexit = False
         #: Where the frame was begun, for the device's audit.
         self.site = auditing.caller() if device.audit is not None else ''
@@ -88,11 +81,8 @@ class _VulkanFrame(Frame):
         return self.record
 
     def recording(self) -> Any:
-        """The command buffer, holding every command recorded so far, for a caller that records into it itself.
-
-        A command recorded through the frame after this is behind it only where the caller asks again.
-        """
-        self.open_record().flush()
+        """The command buffer, holding every command recorded so far, for a caller that records into it itself."""
+        self.open_record()
         return self.commands
 
     def _settle(self, wanted: Sequence[tuple[VulkanTexture, int, int, int]] = (), memory: bool = True) -> None:
@@ -122,7 +112,6 @@ class _VulkanFrame(Frame):
     def compute_pass(self, writes: Sequence[Texture] = ()) -> Iterator[ComputePassEncoder]:
         self._settle()
         self.unseen = True
-        self._mark()
         yield _VulkanComputeEncoder(self)
 
     def stamp(self, timer: GpuTimer, index: int) -> None:
@@ -332,7 +321,6 @@ class _VulkanFrame(Frame):
         # Every earlier write is visible, the attachments are in the layouts they are drawn in and what was drawn into before is at rest, with one call.
         self._settle(wanted)
         encoder = _VulkanRenderEncoder(self)
-        self._mark(tuple(wanted), (width, height), signature)
         record.begin_rendering(info)
         try:
             encoder.set_area(0, 0, width, height)
@@ -344,77 +332,6 @@ class _VulkanFrame(Frame):
                 self.kept[texture] = None
                 if layout != texture.resting:
                     self.left[texture, level, layer] = layout
-
-    # -- the passes of a list ---------------------------------------------------------------
-
-    def _mark(self, wanted: tuple[tuple[VulkanTexture, int, int, int], ...] = (), area: tuple[int, int] = (0, 0), signature: Any = None) -> None:
-        """The commands of a pass begin here: what a kept pass needs of it besides its words."""
-        record = self.record
-        if type(record) is recorders.TapedCommands:
-            self._began = (len(record.words), len(record.alive), record.flushes)
-            self._about = (wanted, area, signature)
-
-    def replay(self, listed: FramePass) -> None:
-        """Record ``listed``, from the words kept of it where one of the last frames had a pass like it."""
-        record = self.open_record()
-        if self.watched or type(record) is not recorders.TapedCommands:
-            super().replay(listed)
-            return
-        kept_passes = self.device.kept_passes
-        if not self._replayed:
-            self._replayed = True
-            kept_passes.begin_frame()
-        key = listed.key()
-        if key is None:
-            super().replay(listed)
-            return
-        try:
-            found = kept_passes.get(key)
-        except TypeError:
-            # A command was given a list, so the pass has nothing to be found by.
-            super().replay(listed)
-            return
-        if found is not None:
-            self._replay_kept(record, found)
-            return
-        before, self.kept = self.kept, {}
-        try:
-            super().replay(listed)
-        finally:
-            named, self.kept = self.kept, before
-            before.update(named)
-        words, alive, flushes = self._began
-        if record.flushes == flushes:
-            wanted, area, signature = self._about
-            kept_passes.put(key, recorders.KeptPass(
-                record.words[words:], tuple(record.alive[alive:]), tuple([weakref.ref(each) for each in named]),
-                tuple([(weakref.ref(texture), layout, level, layer) for texture, layout, level, layer in wanted]), area, signature))
-
-    def _replay_kept(self, record: recorders.TapedCommands, found: recorders.KeptPass) -> None:
-        """Record the pass ``found`` was made from, behind the barrier this frame needs ahead of it.
-
-        The pass being played names each resource of ``found``, so each is alive.
-        """
-        wanted = [(cast(VulkanTexture, texture()), layout, level, layer) for texture, layout, level, layer in found.wanted]
-        if wanted:
-            if self.passes.begin(found.signature):
-                self._reset_pass(*found.area)
-            self._settle(wanted)
-        else:
-            self._settle()
-            self.unseen = True
-        record.words.extend(found.words)
-        record.alive.append(found)
-        kept = self.kept
-        number = self.device.timeline.next_number
-        for each in found.resources:
-            resource = each()
-            kept[resource] = None
-            if type(resource) is _VulkanBindGroup and resource.used < number:
-                resource.used = number
-        for texture, layout, level, layer in wanted:
-            if layout != texture.resting:
-                self.left[texture, level, layer] = layout
 
 
 def _clear_colour(format: TextureFormat, value: Optional[Sequence[float]]) -> Any:

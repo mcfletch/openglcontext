@@ -1,8 +1,7 @@
 //! Recording the draws of the static store into a Vulkan command buffer, from Python's integer handles.
 //!
-//! `record_runs` binds and draws each run it is given with `ash` over the device of `OpenGL.vk`: the pipeline and
-//! the descriptor sets shared by the runs, then for each run its own set and mapping offset, vertex and index
-//! buffers and its indirect multi-draw, leaving out the binds the run before it already made.
+//! `register_plan` keeps what a draw binds under a number.  `record_run_rows`, `record_mesh_rows` and `record_mesh_set` bind and draw
+//! rows that name plans, with `ash` over the device of `OpenGL.vk`, leaving out the binds the row before already made.
 
 use ash::vk::{self, Handle};
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
@@ -10,48 +9,11 @@ use pyo3::prelude::*;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
-/// One run as Python gives it: the pipeline and its layout, the run's own descriptor set and the mapping block's
-/// dynamic offset, the vertex buffers (the second and third 0 for none) and the index buffer, and the indirect records.
-/// The third vertex buffer is the joints and weights of a run of skinned meshes, bound after the second.
-#[derive(FromPyObject, Clone, Copy)]
-pub struct Run(
-    u64, // pipeline
-    u64, // layout
-    u64, // set
-    u32, // mapping_offset
-    u64, // vertices
-    u64, // extras
-    u64, // indices
-    u64, // indirect
-    u64, // indirect_offset
-    u32, // count
-    u64, // skin
-);
-
-/// The vertex buffers a run binds: what [`Run`] has room for.
-pub const RUN_BUFFERS: u32 = 3;
-
-impl Run {
-    fn pipeline(&self) -> u64 { self.0 }
-    fn layout(&self) -> u64 { self.1 }
-    fn set(&self) -> u64 { self.2 }
-    fn mapping_offset(&self) -> u32 { self.3 }
-    fn vertices(&self) -> u64 { self.4 }
-    fn extras(&self) -> u64 { self.5 }
-    fn indices(&self) -> u64 { self.6 }
-    fn indirect(&self) -> u64 { self.7 }
-    fn indirect_offset(&self) -> u64 { self.8 }
-    fn count(&self) -> u32 { self.9 }
-    fn skin(&self) -> u64 { self.10 }
-}
-
 /// A descriptor set every run reads: its place in the layout, the set and its dynamic offsets.
 type Shared = (u32, u64, Vec<u32>);
 
 pub(crate) struct Loaded {
     pub(crate) device: ash::Device,
-    /// `vkCmdSetFragmentShadingRateKHR`, None where the device was made without the extension.
-    pub(crate) shading_rate: Option<vk::PFN_vkCmdSetFragmentShadingRateKHR>,
     instance: ash::Instance,
     /// What the driver answered for `vkCmdDrawIndexed` when the device was loaded: a device made later at the same handle
     /// by another driver answers another address.
@@ -92,11 +54,7 @@ pub(crate) fn loaded(instance: u64, device: u64) -> PyResult<Arc<Loaded>> {
     let instance_loaded = unsafe { ash::Instance::load(entry.static_fn(), vk::Instance::from_raw(instance)) };
     let made = unsafe { ash::Device::load(instance_loaded.fp_v1_0(), vk::Device::from_raw(device)) };
     let canary = canary_of(&instance_loaded, device);
-    let shading_rate = unsafe {
-        (instance_loaded.fp_v1_0().get_device_proc_addr)(vk::Device::from_raw(device), c"vkCmdSetFragmentShadingRateKHR".as_ptr())
-            .map(|each| std::mem::transmute::<unsafe extern "system" fn(), vk::PFN_vkCmdSetFragmentShadingRateKHR>(each))
-    };
-    let found = Arc::new(Loaded { device: made, shading_rate, instance: instance_loaded, canary });
+    let found = Arc::new(Loaded { device: made, instance: instance_loaded, canary });
     held.insert((instance, device), found.clone());
     Ok(found)
 }
@@ -113,147 +71,6 @@ pub fn forget_device(instance: u64, device: u64) -> PyResult<()> {
 #[pyfunction]
 pub fn loaded_devices() -> PyResult<usize> {
     Ok(table().lock().map_err(|_| PyRuntimeError::new_err("the loaded devices are poisoned"))?.len())
-}
-
-/// Record `runs` into the command buffer `commands`, which a render pass is open in.
-///
-/// `shared` are the sets every run reads, bound under the layout of the first run's pipeline each time the pipeline
-/// changes; `most` is the most records one multi-draw takes.
-#[pyfunction]
-#[pyo3(signature = (instance, device, commands, shared, runs, most))]
-pub fn record_runs(
-    py: Python<'_>,
-    instance: u64,
-    device: u64,
-    commands: u64,
-    shared: Vec<Shared>,
-    runs: Vec<Run>,
-    most: u32,
-) -> PyResult<()> {
-    let table = loaded(instance, device)?;
-    let most = most.max(1);
-    py.allow_threads(|| unsafe {
-        let device = &table.device;
-        let commands = vk::CommandBuffer::from_raw(commands);
-        let (mut pipeline, mut vertices, mut extras, mut skin, mut indices) = (0u64, 0u64, 0u64, 0u64, 0u64);
-        for run in &runs {
-            let layout = vk::PipelineLayout::from_raw(run.layout());
-            if run.pipeline() != pipeline {
-                pipeline = run.pipeline();
-                device.cmd_bind_pipeline(commands, vk::PipelineBindPoint::GRAPHICS, vk::Pipeline::from_raw(pipeline));
-                for (index, set, offsets) in &shared {
-                    device.cmd_bind_descriptor_sets(
-                        commands, vk::PipelineBindPoint::GRAPHICS, layout, *index, &[vk::DescriptorSet::from_raw(*set)], offsets);
-                }
-            }
-            device.cmd_bind_descriptor_sets(
-                commands, vk::PipelineBindPoint::GRAPHICS, layout, 1, &[vk::DescriptorSet::from_raw(run.set())], &[run.mapping_offset()]);
-            if run.vertices() != vertices || run.extras() != extras || run.skin() != skin {
-                vertices = run.vertices();
-                extras = run.extras();
-                skin = run.skin();
-                let bound = [vk::Buffer::from_raw(vertices), vk::Buffer::from_raw(extras), vk::Buffer::from_raw(skin)];
-                // The joints and weights follow the second buffer where there is one, and the vertices where there is not.
-                let count = match (extras != 0, skin != 0) {
-                    (true, true) => 3,
-                    (true, false) => 2,
-                    (false, true) => {
-                        device.cmd_bind_vertex_buffers(commands, 0, &[bound[0], bound[2]], &[0, 0]);
-                        0
-                    }
-                    (false, false) => 1,
-                };
-                if count != 0 {
-                    device.cmd_bind_vertex_buffers(commands, 0, &bound[..count], &[0, 0, 0][..count]);
-                }
-            }
-            if run.indices() != indices {
-                indices = run.indices();
-                device.cmd_bind_index_buffer(commands, vk::Buffer::from_raw(indices), 0, vk::IndexType::UINT32);
-            }
-            let mut done = 0u32;
-            while done < run.count() {
-                let take = (run.count() - done).min(most);
-                device.cmd_draw_indexed_indirect(
-                    commands, vk::Buffer::from_raw(run.indirect()), run.indirect_offset() + 20 * u64::from(done), take, 20);
-                done += take;
-            }
-        }
-    });
-    Ok(())
-}
-
-/// One draw of a mesh as Python gives it: the pipeline and its layout, the group at index 1 with its dynamic offsets,
-/// the vertex buffers from slot 0 and the index buffer, the arguments of the indexed draw, and which of the lists of
-/// shared sets the draw reads.
-#[derive(FromPyObject, Clone)]
-pub struct MeshDraw(
-    u64,      // pipeline
-    u64,      // layout
-    u64,      // set
-    Vec<u32>, // dynamic offsets of the set
-    Vec<u64>, // vertex buffers, slot 0 upward
-    u64,      // indices
-    u32,      // index count
-    u32,      // instance count
-    u32,      // first index
-    i32,      // base vertex
-    u32,      // first instance
-    usize,    // the list of shared sets
-);
-
-/// Record `draws` into the command buffer `commands`, which a render pass is open in, each with its own group, vertex
-/// and index buffers, leaving out the binds the draw before it already made.
-///
-/// `shared` are lists of the sets a draw reads besides its own, bound under its layout whenever its pipeline or its
-/// list changes.
-#[pyfunction]
-#[pyo3(signature = (instance, device, commands, shared, draws))]
-pub fn record_meshes(
-    py: Python<'_>,
-    instance: u64,
-    device: u64,
-    commands: u64,
-    shared: Vec<Vec<Shared>>,
-    draws: Vec<MeshDraw>,
-) -> PyResult<()> {
-    let table = loaded(instance, device)?;
-    py.allow_threads(|| unsafe {
-        let device = &table.device;
-        let commands = vk::CommandBuffer::from_raw(commands);
-        let (mut pipeline, mut list, mut indices) = (0u64, usize::MAX, 0u64);
-        let mut vertices: &[u64] = &[];
-        for draw in &draws {
-            let layout = vk::PipelineLayout::from_raw(draw.1);
-            if draw.0 != pipeline || draw.11 != list {
-                if draw.0 != pipeline {
-                    pipeline = draw.0;
-                    device.cmd_bind_pipeline(commands, vk::PipelineBindPoint::GRAPHICS, vk::Pipeline::from_raw(pipeline));
-                }
-                list = draw.11;
-                if let Some(sets) = shared.get(list) {
-                    for (index, set, offsets) in sets {
-                        device.cmd_bind_descriptor_sets(
-                            commands, vk::PipelineBindPoint::GRAPHICS, layout, *index, &[vk::DescriptorSet::from_raw(*set)], offsets);
-                    }
-                }
-            }
-            device.cmd_bind_descriptor_sets(
-                commands, vk::PipelineBindPoint::GRAPHICS, layout, 1, &[vk::DescriptorSet::from_raw(draw.2)], &draw.3);
-            if draw.4.as_slice() != vertices {
-                vertices = draw.4.as_slice();
-                let buffers: Vec<vk::Buffer> = vertices.iter().map(|each| vk::Buffer::from_raw(*each)).collect();
-                let offsets = vec![0u64; buffers.len()];
-                device.cmd_bind_vertex_buffers(commands, 0, &buffers, &offsets);
-            }
-            if draw.5 != indices {
-                indices = draw.5;
-                device.cmd_bind_index_buffer(commands, vk::Buffer::from_raw(indices), 0, vk::IndexType::UINT32);
-            }
-            device.cmd_draw_indexed(commands, draw.6, draw.7, draw.8, draw.9, draw.10);
-        }
-    });
-    Ok(())
 }
 
 /// What a mesh plan binds, kept by number so that a draw of the plan names it with one integer: the pipeline and its layout, the
@@ -415,8 +232,8 @@ pub const ROW_WIDTH: usize = 10;
 
 /// Record one indexed draw for each row of `rows`, in order, into the command buffer `commands`, which a render pass is open in.
 ///
-/// `plan[row[0]]` is the number of the row's plan (`register_plan`) and `row[1]` the list of `shared` sets it reads, as `record_meshes`
-/// takes them; the draw is recorded as `record_meshes` records it, leaving out the binds the draw before it already made.
+/// `plan[row[0]]` is the number of the row's plan (`register_plan`) and `row[1]` the list of `shared` sets it reads, each bound under
+/// the row's layout whenever its pipeline or its list changes.  A row is recorded leaving out the binds the draw before it already made.
 #[pyfunction]
 #[pyo3(signature = (instance, device, commands, shared, plan, rows))]
 pub fn record_mesh_rows(
@@ -507,7 +324,7 @@ pub const RUN_ROW_WIDTH: usize = 5;
 /// `plan[row[0]]` is the number of the row's plan (`register_plan`: the run's vertex buffers, its extras and its joints and weights in the
 /// slots they take, and its index buffer) and `row[1]` the list of `shared` sets it reads.  The records of every row are in the buffer
 /// `indirect`, `row[3]` bytes in, `row[4]` of them, and `most` is the most records one multi-draw takes.  Each row is recorded as
-/// `record_runs` records a run, leaving out the binds the row before it already made.
+/// `record_mesh_rows` records a draw, leaving out the binds the row before it already made.
 #[pyfunction]
 #[pyo3(signature = (instance, device, commands, shared, plan, rows, indirect, most))]
 #[allow(clippy::too_many_arguments)]

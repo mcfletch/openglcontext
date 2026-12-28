@@ -38,20 +38,6 @@ fn farthest(points: &[Vec3], from: Vec3) -> f64 {
     points.iter().map(|point| length(sub(*point, from))).fold(0.0, f64::max)
 }
 
-fn multiply(a: &Mat4, b: &Mat4) -> Mat4 {
-    let mut made = [0.0; 16];
-    for row in 0..4 {
-        for column in 0..4 {
-            let mut sum = 0.0;
-            for k in 0..4 {
-                sum += a[row * 4 + k] * b[k * 4 + column];
-            }
-            made[row * 4 + column] = sum;
-        }
-    }
-    made
-}
-
 /// `(centre, radius)` of the smallest sphere about the slice's axis that holds its corners, or the sphere about their mean where that is smaller.
 fn enclosing_sphere(corners: &[Vec3; 8]) -> (Vec3, f64) {
     let mut centre = mean(corners);

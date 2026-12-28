@@ -63,7 +63,6 @@ def quirk_device(software, monkeypatch):
 def recorded_passes(device, monkeypatch, sequence, *, submit_between=False):
     """The shape of every rendering begun for ``sequence``, each ``(colours, depth)`` of it a pass with no draws."""
     begun = []
-    monkeypatch.setattr(device, 'taped', False)
     original = vulkan_device.vk.vkCmdBeginRendering
     monkeypatch.setattr(vulkan_device.vk, 'vkCmdBeginRendering', lambda commands, info: (begun.append(shape_of(info)), original(commands, info))[1])
     frame = device.begin_frame()

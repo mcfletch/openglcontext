@@ -659,7 +659,7 @@ class TestADeviceThatFailsPartWayThroughItsMaking:
         def fail(*arguments):
             raise RuntimeError('a stand-in failure')
 
-        monkeypatch.setattr(vulkan_device.recorders, 'KeptPasses', fail)
+        monkeypatch.setattr(vulkan_device.nativecore, 'load', fail)
         with pytest.raises(RuntimeError, match='stand-in'):
             VulkanDevice.create('software')
         assert calls == ['vkCreateDevice', *self.DESTROYERS]
@@ -1507,7 +1507,6 @@ class TestTextureTables:
 def test_a_vertex_and_an_index_buffer_set_again_in_a_pass_are_bound_once(device, monkeypatch):
     """Two draws of one mesh bind its buffers once; a draw of another binds its own, and the picture is the draws'."""
     binds = []
-    monkeypatch.setattr(device, 'taped', False)
     for name in ('vkCmdBindVertexBuffers', 'vkCmdBindIndexBuffer'):
         original = getattr(vulkan_device.vk, name)
         monkeypatch.setattr(vulkan_device.vk, name, lambda *given, _original=original, _name=name: binds.append(_name) or _original(*given))
@@ -1553,7 +1552,6 @@ def test_buffers_written_while_in_flight_are_barriered_only_where_one_is_written
 def test_a_frame_of_one_pass_makes_one_barrier_call_ahead_of_it_and_one_as_it_is_submitted(device, monkeypatch):
     """The earlier writes and the layouts of the attachments are one call before the pass, and the layouts back are one at the end of the frame."""
     calls = []
-    monkeypatch.setattr(device, 'taped', False)
     original = vulkan_device.vk.vkCmdPipelineBarrier
     monkeypatch.setattr(vulkan_device.vk, 'vkCmdPipelineBarrier', lambda *given: calls.append(given) or original(*given))
     color = device.create_texture(8, 8, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER | TextureUsage.COPY_SRC)
