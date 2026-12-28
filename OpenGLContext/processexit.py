@@ -13,20 +13,13 @@ without importing the test machinery.
 """
 
 import contextlib
-import importlib
 import inspect
 import logging
 import os
 import sys
 import weakref
 from collections.abc import Callable
-from types import ModuleType
 from typing import NoReturn
-
-try:
-    _coverage: ModuleType | None = importlib.import_module('coverage')
-except ImportError:   # an optional tool: without it there is nothing to save
-    _coverage = None
 
 __all__ = ['at_exit', 'flush_and_exit', 'forget']
 
@@ -80,9 +73,10 @@ def flush_and_exit(code: int) -> NoReturn:
             callback()
         except Exception:
             log.exception('an exit hook failed')
-    if _coverage is not None:
+    coverage = sys.modules.get('coverage')    # a process it measures has imported it
+    if coverage is not None:
         try:
-            collector = _coverage.Coverage.current()
+            collector = coverage.Coverage.current()
             if collector is not None:
                 collector.save()
         except Exception:

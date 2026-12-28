@@ -1,7 +1,7 @@
 """Quitting does not throw away what the program printed
 (:meth:`OpenGLContext.context.Context.OnQuit`).
 
-``OnQuit`` ends the process with ``os._exit``, deliberately: a forcible exit
+``OnQuit`` ends the process at once, deliberately: a forcible exit
 runs no ``finally`` block and no ``atexit`` hook, which is what keeps a GL
 teardown from hanging on the way out.  The cost is that anything Python still
 holds in a buffer is discarded, and ``sys.stdout`` is block-buffered whenever
@@ -13,6 +13,7 @@ demonstrating -- its counts, its LOD transitions, which preset is on screen --
 printed into a buffer that was thrown away, and only ever looked right when a
 person ran it by hand at a terminal.
 """
+import os
 import subprocess
 import sys
 import textwrap
@@ -55,3 +56,12 @@ class TestWhatWasPrintedSurvives:
 
     def test_it_still_exits_zero(self):
         assert _run().returncode == 0
+
+
+def test_the_coverage_of_a_program_that_quits_is_saved(tmp_path):
+    program = tmp_path / 'program.py'
+    program.write_text(SCRIPT, encoding='utf-8')
+    environment = {name: value for name, value in os.environ.items() if not name.startswith('COVERAGE_')}
+    subprocess.run([sys.executable, '-m', 'coverage', 'run', '--parallel-mode', '--data-file', str(tmp_path / 'data'),
+                    str(program)], capture_output=True, timeout=120, env=environment, check=True)
+    assert list(tmp_path.glob('data.*'))

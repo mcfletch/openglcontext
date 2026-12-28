@@ -137,7 +137,7 @@ class TestEveryWindowSystemAnnouncesTheEndOfAContext:
 
     def test_the_context_asks_the_window_system_before_it_exits(self):
         """The window system's ``quit`` is only the release if the context
-        calls it ahead of ``os._exit``."""
+        calls it ahead of ``flush_and_exit``."""
         source = open(os.path.join(PACKAGE, 'OpenGLContext/context.py'),
                       encoding='utf-8').read()
         for node in ast.walk(ast.parse(source)):
@@ -151,8 +151,8 @@ class TestEveryWindowSystemAnnouncesTheEndOfAContext:
         lines = {ast.unparse(call.func): call.lineno for call in ast.walk(onQuit)
                  if isinstance(call, ast.Call)}
         assert 'self.windowsystem.quit' in lines
-        assert 'os._exit' in lines
-        assert lines['self.windowsystem.quit'] < lines['os._exit']
+        assert 'flush_and_exit' in lines
+        assert lines['self.windowsystem.quit'] < lines['flush_and_exit']
 
 
 @pytest.mark.usefixtures('desktop_gl')

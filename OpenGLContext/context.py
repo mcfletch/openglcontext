@@ -45,6 +45,7 @@ from OpenGLContext.render.capabilities import RenderCapabilities
 from OpenGLContext.render.device import APIUnavailable, DeviceUnavailable
 from OpenGLContext.capturerun import CaptureRun
 from OpenGLContext.contextservices import ContextServices
+from OpenGLContext.processexit import flush_and_exit
 from OpenGLContext.sessionhooks import SessionHooks
 from OpenGLContext.events import pickqueue
 from OpenGLContext.windowopening import WindowOpening, field_is_set
@@ -1029,7 +1030,7 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
 
         The window system lets its window and the GL objects in it go
         **here** rather than after the loop, because what follows ends the
-        process with ``os._exit``: nothing after it runs, no ``finally`` and
+        process with :func:`~OpenGLContext.processexit.flush_and_exit`: nothing after it runs, no ``finally`` and
         no ``atexit`` hook, and closing the window or pressing Escape is the
         path a user actually takes.
 
@@ -1062,19 +1063,9 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         self.stopTelemetry('quit')
         self.stopCaptureClock()
 
-        # Likewise: sys.stdout is block-buffered whenever it is a pipe rather
-        # than a terminal, and os._exit discards whatever is still in it. A
-        # program run by a harness -- every demo under tests/ is -- would
-        # otherwise lose everything it printed, and look right only when a
-        # person ran it by hand.
-        for stream in (sys.stdout, sys.stderr):
-            try:
-                if stream is not None:
-                    stream.flush()
-            except Exception:
-                pass            # a closed or broken pipe is not worth dying on
-
-        os._exit(0)  # noqa: TID251 the streams are flushed above; the testing package's exit helper is not imported by a shipped context
+        # Flushes standard output and error, which are block-buffered into a
+        # pipe, and saves the coverage a harness is measuring.
+        flush_and_exit(0)
 
     def wantsMoreFrames(self) -> bool:
         """Whether anything in this context still needs another frame drawn.
