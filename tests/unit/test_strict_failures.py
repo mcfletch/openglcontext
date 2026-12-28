@@ -4,7 +4,7 @@ import types
 import pytest
 
 from OpenGLContext import strictfailures
-from OpenGLContext.passes import _flat, disposal
+from OpenGLContext.passes import _flat
 from OpenGLContext.passes.layerguard import LayerGuard
 
 pytest_plugins = ['pytester']
@@ -16,7 +16,7 @@ def _refuse():
 
 def test_the_plugin_switches_strictness_on():
     with pytest.raises(KeyError):
-        disposal.release_or_log('a texture', _refuse)
+        strictfailures.release_or_log('a texture', _refuse)
 
 
 def test_a_layer_raises_and_stays_on():
@@ -50,9 +50,9 @@ def test_a_marked_test_is_tolerant():
 
 def test_tolerating_restores_strictness():
     with strictfailures.tolerating():
-        disposal.release_or_log('a texture', _refuse)
+        strictfailures.release_or_log('a texture', _refuse)
     with pytest.raises(KeyError):
-        disposal.release_or_log('a texture', _refuse)
+        strictfailures.release_or_log('a texture', _refuse)
 
 
 def test_the_plugin_leaves_an_application_tolerant(pytester):

@@ -77,8 +77,8 @@ from OpenGLContext.passes.ibl import IBL_UNITS, _IBL_SAMPLER
 from OpenGLContext.passes.zonelayers import MAX_ZONE_LAYERS, ZonePack
 from OpenGLContext.scenegraph.skinning import PREVIOUS_PALETTE_UNIT, SKIN_PALETTE_UNIT, palette_supported
 from OpenGLContext.scenegraph.winding import apply_winding_cull
-from OpenGLContext.passes.disposal import release_or_log
 from OpenGLContext.render.backend import current_gl
+from OpenGLContext.strictfailures import release_or_log
 
 log = logging.getLogger(__name__)
 

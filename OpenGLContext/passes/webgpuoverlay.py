@@ -103,8 +103,8 @@ class WebGPUOverlayRenderer(OverlayRenderer):
         self._pipelines: dict[tuple, Pipeline] = {}
         self._groups: 'weakref.WeakKeyDictionary[Any, BindGroup]' = weakref.WeakKeyDictionary()
         #: Switch the overlay off where the device refuses its objects, or its font cannot be read.
-        self._program_guard = LayerGuard('overlay renderer', logger=log)
-        self._font_guard = LayerGuard('overlay font', logger=log)
+        self._program_guard = LayerGuard('%s overlay renderer' % device.api, logger=log)
+        self._font_guard = LayerGuard('%s overlay font' % device.api, logger=log)
 
     def outlived(self, context: Any) -> bool:
         """Whether the context's window system has replaced the device this renderer was made on."""

@@ -62,8 +62,8 @@ from OpenGLContext.passes.drawrecords import DrawRecords
 from OpenGLContext.passes.shaderpass_shadow import _ShadowUniformMixin
 from OpenGLContext.passes.texturelayerpass import LayerUnits, TextureLayersMixin
 from OpenGLContext.scenegraph.texturemapping import texture_transform_matrix
-from OpenGLContext.passes.disposal import release_or_log
 from OpenGLContext.render.backend import current_gl
+from OpenGLContext.strictfailures import release_or_log
 
 
 #: The programs with a geometry stage, by GL name, for each context that linked one.

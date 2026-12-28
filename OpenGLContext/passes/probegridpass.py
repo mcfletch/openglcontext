@@ -27,8 +27,8 @@ from OpenGLContext.render.device import (
 from OpenGLContext.render.resources import TextureObject
 from OpenGLContext.scenegraph import lightprobegrid
 from OpenGLContext.scenegraph.boundingvolume import boundingBox
-from OpenGLContext.passes.disposal import release_or_log
 from OpenGLContext.passes.layerguard import LayerGuard
+from OpenGLContext.strictfailures import release_or_log
 
 log = logging.getLogger(__name__)
 

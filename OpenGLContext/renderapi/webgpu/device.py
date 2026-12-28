@@ -27,7 +27,7 @@ from OpenGLContext.render.device import (
     GpuTimer, IndexFormat, Pipeline, PipelineDescription, PrimitiveTopology, Program, Readback, RenderPassEncoder,
     Sampler, SamplerBinding, ShaderStage, ShaderStages, Texture, TextureBinding, TextureFormat, TextureUsage,
 )
-from OpenGLContext.passes.disposal import release_or_log
+from OpenGLContext.strictfailures import release_or_log
 
 log = logging.getLogger(__name__)
 

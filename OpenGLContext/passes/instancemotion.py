@@ -20,7 +20,7 @@ import numpy as np
 from OpenGLContext.render import resources
 from OpenGLContext.render.capabilities import RenderCapabilities
 from OpenGLContext.render.device import BufferHint, BufferUsage, TextureFormat, TextureKind
-from OpenGLContext.passes.disposal import release_or_log
+from OpenGLContext.strictfailures import release_or_log
 
 __all__ = ['INSTANCE_MOTION_UNIT', 'InstanceMotionBuffer', 'instance_motion_supported']
 

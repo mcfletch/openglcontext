@@ -46,9 +46,8 @@ from OpenGLContext.render.targets import RenderTarget
 from OpenGLContext import renderoptions
 from OpenGLContext.passes.shaderpass import preprocess_shader
 from OpenGLContext.render import draws
-from OpenGLContext.passes.disposal import release_or_log
 from OpenGLContext.render.backend import current_gl
-from OpenGLContext.strictfailures import reraise_if_strict
+from OpenGLContext.strictfailures import release_or_log, reraise_if_strict
 
 log = logging.getLogger(__name__)
 

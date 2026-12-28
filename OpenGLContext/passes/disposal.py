@@ -21,14 +21,13 @@ has been disposed of can still draw.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
 from typing import Any
 
-from OpenGLContext.strictfailures import reraise_if_strict
+from OpenGLContext.strictfailures import release_or_log
 
 log = logging.getLogger(__name__)
 
-__all__ = ('PassResources', 'let_go', 'release_or_log')
+__all__ = ('PassResources', 'let_go')
 
 
 class PassResources:
@@ -44,19 +43,6 @@ class PassResources:
         Idempotent. A failure to delete one object is logged and the rest are
         still released.
         """
-
-
-def release_or_log(what: str, release: Callable[..., object], *args: Any) -> None:
-    """Call ``release(*args)``; a failure is logged at debug level with its traceback.
-
-    ``what`` names the object in the log. For teardown, where nothing can act
-    on a failure and the objects after this one are still to be released.
-    """
-    try:
-        release(*args)
-    except Exception:  # noqa: BLE001 the objects after this one are still to be released
-        reraise_if_strict()
-        log.debug('releasing %s failed', what, exc_info=True)
 
 
 def let_go(owner: Any, attribute: str, method: str = 'release') -> None:

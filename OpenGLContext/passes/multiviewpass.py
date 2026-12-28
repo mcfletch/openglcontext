@@ -31,8 +31,8 @@ from OpenGLContext.render import resources
 from OpenGLContext.render.device import BufferHint, BufferUsage
 from OpenGLContext.render.resources import BufferObject
 from OpenGLContext.passes.disposal import PassResources
-from OpenGLContext.passes.disposal import release_or_log
 import logging
+from OpenGLContext.strictfailures import release_or_log
 
 if TYPE_CHECKING:
     from OpenGLContext.multiview.strategy import ViewFrame

@@ -36,8 +36,7 @@ from OpenGLContext.render.device import (
 )
 from OpenGLContext.render.resources import TextureObject
 from OpenGLContext.render.targets import RenderPass, RenderTarget
-from OpenGLContext.passes.disposal import release_or_log
-from OpenGLContext.strictfailures import reraise_if_strict
+from OpenGLContext.strictfailures import release_or_log, reraise_if_strict
 
 log = logging.getLogger(__name__)
 

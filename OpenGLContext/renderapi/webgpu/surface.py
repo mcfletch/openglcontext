@@ -18,7 +18,7 @@ from OpenGLContext.render.device import (
     Surface, SurfaceCapabilities, SurfaceLost, SurfaceOccluded, Texture, TextureFormat,
 )
 from OpenGLContext.renderapi.webgpu.device import WebGPUDevice, _wgpu, require_attributes
-from OpenGLContext.passes.disposal import release_or_log
+from OpenGLContext.strictfailures import release_or_log
 
 log = logging.getLogger(__name__)
 

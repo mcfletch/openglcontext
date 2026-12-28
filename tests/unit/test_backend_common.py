@@ -90,6 +90,9 @@ class FakeBinding:
     GL_SHADING_LANGUAGE_VERSION = 6
     GL_MAX_TEXTURE_SIZE = 7
 
+    class Error(Exception):
+        """What the binding raises for an error in a call."""
+
     def __init__(self, version=b'4.6 Mesa', extensions=(), integers=None, viewports=True):
         if viewports:
             self.GL_MAX_VIEWPORTS = 8
@@ -107,13 +110,13 @@ class FakeBinding:
 
     def glGetIntegerv(self, name):
         if name not in self.integers:
-            raise RuntimeError('no such limit')
+            raise self.Error('no such limit')
         return self.integers[name]
 
 
 class TestReadReport:
     def test_the_report_carries_strings_extensions_and_limits(self):
-        report = driver.read_report(FakeBinding(extensions=['GL_ARB_a', 'GL_ARB_b']), 'GL')
+        report = driver.read_report(FakeBinding(extensions=['GL_ARB_a', 'GL_ARB_b']), 'GL', FakeBinding.Error)
         assert report.version == b'4.6 Mesa'
         assert (report.vendor, report.renderer) == ('Vendor', 'Renderer')
         assert report.extensions == ('GL_ARB_a', 'GL_ARB_b')
@@ -122,43 +125,43 @@ class TestReadReport:
     def test_no_context_is_a_value_error_naming_the_api(self):
         binding = FakeBinding(version=None)
         with pytest.raises(ValueError, match='no ES context'):
-            driver.read_report(binding, 'ES')
+            driver.read_report(binding, 'ES', FakeBinding.Error)
 
     def test_extensions_come_from_one_string_where_the_indexed_query_fails(self):
         binding = FakeBinding(extensions=['GL_A', 'GL_B'])
         del binding.integers[5]
-        assert driver.extension_names(binding) == ['GL_A', 'GL_B']
+        assert driver.extension_names(binding, binding.Error) == ['GL_A', 'GL_B']
 
     def test_viewports_are_reported_from_4_1_or_with_the_extension(self):
-        assert driver.read_report(FakeBinding(b'4.1 x'), 'GL').limits['max_viewports'] == 16
-        assert 'max_viewports' not in driver.read_report(FakeBinding(b'3.3 x'), 'GL').limits
+        assert driver.read_report(FakeBinding(b'4.1 x'), 'GL', FakeBinding.Error).limits['max_viewports'] == 16
+        assert 'max_viewports' not in driver.read_report(FakeBinding(b'3.3 x'), 'GL', FakeBinding.Error).limits
         assert driver.read_report(
-            FakeBinding(b'3.3 x', ['GL_ARB_viewport_array']), 'GL').limits['max_viewports'] == 16
+            FakeBinding(b'3.3 x', ['GL_ARB_viewport_array']), 'GL', FakeBinding.Error).limits['max_viewports'] == 16
 
     def test_a_binding_without_viewport_arrays_reports_none(self):
         binding = FakeBinding(b'4.6 x', viewports=False)
-        assert 'max_viewports' not in driver.read_report(binding, 'ES').limits
+        assert 'max_viewports' not in driver.read_report(binding, 'ES', FakeBinding.Error).limits
 
 
 class TestVideoMemory:
     def test_nvidia_reports_total_kilobytes(self):
         binding = FakeBinding(integers={0x9048: 8 * 1024 * 1024})
-        assert driver.video_memory_kb(binding, {'GL_NVX_gpu_memory_info'}) == 8 * 1024 * 1024
+        assert driver.video_memory_kb(binding, {'GL_NVX_gpu_memory_info'}, FakeBinding.Error) == 8 * 1024 * 1024
 
     def test_amd_reports_the_first_of_a_list(self):
         binding = FakeBinding(integers={0x87FC: [4096, 0, 0, 0]})
-        assert driver.video_memory_kb(binding, {'GL_ATI_meminfo'}) == 4096
+        assert driver.video_memory_kb(binding, {'GL_ATI_meminfo'}, FakeBinding.Error) == 4096
 
     def test_amd_reports_a_scalar(self):
-        assert driver.video_memory_kb(FakeBinding(integers={0x87FC: 2048}), {'GL_ATI_meminfo'}) == 2048
+        assert driver.video_memory_kb(FakeBinding(integers={0x87FC: 2048}), {'GL_ATI_meminfo'}, FakeBinding.Error) == 2048
 
     def test_no_extension_asks_nothing(self):
         binding = FakeBinding()
         binding.glGetIntegerv = lambda name: pytest.fail('must not query')
-        assert driver.video_memory_kb(binding, set()) == 0
+        assert driver.video_memory_kb(binding, set(), FakeBinding.Error) == 0
 
     def test_a_failing_query_is_zero(self):
-        assert driver.video_memory_kb(FakeBinding(), {'GL_NVX_gpu_memory_info'}) == 0
+        assert driver.video_memory_kb(FakeBinding(), {'GL_NVX_gpu_memory_info'}, FakeBinding.Error) == 0
 
 
 class TestAttachmentBuffers:

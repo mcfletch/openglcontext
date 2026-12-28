@@ -21,7 +21,7 @@ import numpy as np
 
 from OpenGLContext.render import draws, resources
 from OpenGLContext.render.device import BufferHint, BufferUsage, IndexFormat, PrimitiveTopology
-from OpenGLContext.passes.disposal import release_or_log
+from OpenGLContext.strictfailures import release_or_log
 
 __all__ = ['COMMAND_WORDS', 'RunBuffers', 'commands', 'merge_tables', 'run_bounds']
 

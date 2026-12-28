@@ -4,6 +4,7 @@ Transmissive-record selection, the cluster-cull env gate, the per-object and
 cluster-accelerated frustum visibility filters (driven with a REAL frustum and
 real axis-aligned bounding volumes), and the once-resolved transmission mode.
 """
+import pytest
 import numpy as np
 
 from OpenGLContext.passes.flateffects import _FlatEffectsMixin
@@ -165,6 +166,7 @@ class TestBloomWrapDefensive:
         assert p._begin_bloom() is False
         assert p.framePlan.hdr is False
 
+    @pytest.mark.tolerates_failures
     def test_a_bloom_that_cannot_start_is_reported_once_and_switched_off(
             self, monkeypatch, caplog):
         calls = []
@@ -186,6 +188,7 @@ class TestBloomWrapDefensive:
         assert len(calls) == 1
         assert 'simulated bloom setup failure' in caplog.text
 
+    @pytest.mark.tolerates_failures
     def test_a_composite_that_fails_is_reported_once_and_bloom_switched_off(
             self, monkeypatch, caplog):
         class _BoomPass:

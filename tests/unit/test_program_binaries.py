@@ -44,7 +44,7 @@ def backend(request):
 
 @pytest.fixture
 def binaries(backend, tmp_path):
-    found = ProgramBinaries.for_api(backend.resource_kit.api, str(tmp_path / 'programs'))
+    found = ProgramBinaries.for_api(backend.resource_kit.api, backend.api_error, str(tmp_path / 'programs'))
     if found is None:
         pytest.skip('the binding has no program binaries')
     if not int(found.api.glGetIntegerv(found.api.GL_NUM_PROGRAM_BINARY_FORMATS)):
@@ -89,7 +89,7 @@ class Driver:
 
 class TestTheKey:
     def key(self, driver=None, stages=STAGES, attributes=None, outputs=()):
-        binaries = ProgramBinaries(driver or Driver(), diskcache.DiskCache(None))
+        binaries = ProgramBinaries(driver or Driver(), diskcache.DiskCache(None), RuntimeError)
         return binaries.key(stages, attributes or {}, outputs)
 
     def test_the_same_link_has_the_same_key(self):
@@ -108,16 +108,16 @@ class TestTheKey:
 
 class TestWhereThereAreNone:
     def test_a_cache_turned_off_keeps_nothing(self, monkeypatch):
-        assert ProgramBinaries.for_api(Driver(), 'off') is None
+        assert ProgramBinaries.for_api(Driver(), RuntimeError, 'off') is None
         monkeypatch.setenv(programbinaries.ENVIRONMENT, '0')
-        assert ProgramBinaries.for_api(Driver()) is None
+        assert ProgramBinaries.for_api(Driver(), RuntimeError) is None
 
     def test_a_cache_that_is_on_is_made_in_its_directory(self, tmp_path):
-        found = ProgramBinaries.for_api(Driver(), str(tmp_path))
+        found = ProgramBinaries.for_api(Driver(), RuntimeError, str(tmp_path))
         assert found is not None and found.cache.directory == str(tmp_path)
 
     def test_a_binding_without_the_entry_points_keeps_nothing(self, tmp_path):
-        assert ProgramBinaries.for_api(object(), str(tmp_path)) is None
+        assert ProgramBinaries.for_api(object(), RuntimeError, str(tmp_path)) is None
 
 
 class TestKeepingABinary:

@@ -38,7 +38,7 @@ from OpenGLContext.passes import tonemapping
 from OpenGLContext.passes.gbuffer import GBufferTextures
 from OpenGLContext.passes.shadersource import resolve_includes
 from OpenGLContext.render import draws
-from OpenGLContext.passes.disposal import release_or_log
+from OpenGLContext.strictfailures import release_or_log
 
 log = logging.getLogger(__name__)
 

@@ -14,10 +14,10 @@ from OpenGLContext import contextresources
 from OpenGLContext.move import navigationinfo
 from OpenGLContext.passes import viewpointbinding
 from OpenGLContext.render import passhooks
-from OpenGLContext.passes.disposal import release_or_log
 from vrml.x3d.scene import X3DScene
 import logging
 import weakref
+from OpenGLContext.strictfailures import release_or_log
 log = logging.getLogger( __name__ )
 
 

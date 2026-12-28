@@ -23,7 +23,7 @@ import numpy as np
 from OpenGLContext.render import resources
 from OpenGLContext.render.capabilities import RenderCapabilities
 from OpenGLContext.render.device import BufferHint, BufferUsage, TextureFormat, TextureKind
-from OpenGLContext.passes.disposal import release_or_log
+from OpenGLContext.strictfailures import release_or_log
 
 __all__ = ['DRAW_RECORD_UNIT', 'DrawRecordBuffer', 'MOST_DRAWS', 'RECORD_TEXELS', 'draw_runs_supported', 'form_runs',
            'pack_draw_records', 'run_arguments', 'run_key', 'run_keys', 'runs_of', 'make_run_key', 'UNKEYED']

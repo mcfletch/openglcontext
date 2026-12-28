@@ -24,7 +24,7 @@ from OpenGLContext.passes.selectionbuffers import SelectionFBO, SelectionBufferF
 from OpenGLContext.passes.asyncpick import _AsyncPickMixin
 from OpenGLContext.passes.disposal import let_go
 from OpenGLContext.scenegraph.boundingvolume import UnboundedObject
-from OpenGLContext.passes.disposal import release_or_log
+from OpenGLContext.strictfailures import release_or_log
 
 if TYPE_CHECKING:
     from OpenGLContext.passes.shaderpass import SceneShaderProgram

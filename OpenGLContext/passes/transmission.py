@@ -34,7 +34,7 @@ from OpenGLContext.render.device import (
 )
 from OpenGLContext.render.resources import TextureObject
 from OpenGLContext.render.targets import RenderPass, RenderTarget
-from OpenGLContext.passes.disposal import release_or_log
+from OpenGLContext.strictfailures import release_or_log
 
 # Transmission backdrop sampler unit, within the 16-unit budget;
 # see the unit map in pbrpass.PBR_UNITS. Sits just above the material maps.

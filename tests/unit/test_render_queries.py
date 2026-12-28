@@ -92,11 +92,11 @@ class TestVideoMemory:
     @pytest.mark.parametrize('renderer', [b'llvmpipe (LLVM 22.1.2, 256 bits)', b'softpipe'])
     def test_a_cpu_rasteriser_has_no_video_memory(self, renderer):
         api = MemoryQueries(renderer, 483995277)
-        assert driver.video_memory_kb(api, ['GL_NVX_gpu_memory_info', 'GL_ATI_meminfo']) == 0
+        assert driver.video_memory_kb(api, ['GL_NVX_gpu_memory_info', 'GL_ATI_meminfo'], RuntimeError) == 0
 
     def test_a_gpu_reports_what_its_query_answers(self):
         api = MemoryQueries(b'AMD Radeon 780M (radeonsi, phoenix)', 8388608)
-        assert driver.video_memory_kb(api, ['GL_NVX_gpu_memory_info']) == 8388608
+        assert driver.video_memory_kb(api, ['GL_NVX_gpu_memory_info'], RuntimeError) == 8388608
 
 
 class TestPolygonModeEnum:

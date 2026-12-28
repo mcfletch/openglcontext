@@ -20,8 +20,8 @@ from typing import TYPE_CHECKING, Any, Optional
 import numpy as np
 
 from OpenGLContext.passes.disposal import PassResources
-from OpenGLContext.passes.disposal import release_or_log
 import logging
+from OpenGLContext.strictfailures import release_or_log
 
 if TYPE_CHECKING:
     from OpenGLContext.passes.selectionbuffers import SelectionBufferFBO

@@ -39,7 +39,7 @@ from OpenGLContext.passes import frameplan, localfog, shading, shapestate, tonem
 from OpenGLContext.passes.variantdraw import VariantSelection
 from OpenGLContext.scenegraph import fog as fognode
 from OpenGLContext.render.backend import current_gl
-from OpenGLContext.passes.disposal import release_or_log
+from OpenGLContext.strictfailures import release_or_log
 
 if TYPE_CHECKING:
     from OpenGLContext.passes.bloom import BloomPass

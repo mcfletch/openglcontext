@@ -16,7 +16,7 @@ from OpenGLContext.render import state as render_state
 from OpenGLContext.render.device import ColorOps, DepthState, PrimitiveTopology
 from OpenGLContext.render.resources import TextureObject, VertexArrayObject
 from OpenGLContext.render.targets import RenderTarget
-from OpenGLContext.passes.disposal import release_or_log
+from OpenGLContext.strictfailures import release_or_log
 
 log = logging.getLogger(__name__)
 

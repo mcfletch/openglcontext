@@ -3,12 +3,12 @@ import logging
 
 import pytest
 
-from OpenGLContext.passes import disposal
+from OpenGLContext import strictfailures
 
 
 def test_release_is_called_with_its_arguments():
     seen = []
-    disposal.release_or_log('a list', seen.extend, [1, 2])
+    strictfailures.release_or_log('a list', seen.extend, [1, 2])
     assert seen == [1, 2]
 
 
@@ -17,8 +17,8 @@ def test_a_failed_release_is_logged_and_not_raised(caplog):
     def refuse():
         raise RuntimeError('the driver refuses')
 
-    with caplog.at_level(logging.DEBUG, logger=disposal.__name__):
-        disposal.release_or_log('a texture', refuse)
+    with caplog.at_level(logging.DEBUG, logger=strictfailures.__name__):
+        strictfailures.release_or_log('a texture', refuse)
     [record] = caplog.records
     assert record.levelno == logging.DEBUG
     assert record.getMessage() == 'releasing a texture failed'

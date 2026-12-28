@@ -30,7 +30,7 @@ from OpenGLContext.passes import temporalaa
 from OpenGLContext.passes.dynamicresolution import DynamicResolution
 from OpenGLContext.passes.layerguard import LayerGuard
 from OpenGLContext.passes.temporalaa import FramePlan, TemporalPlan
-from OpenGLContext.passes.disposal import release_or_log
+from OpenGLContext.strictfailures import release_or_log
 
 log = logging.getLogger(__name__)
 

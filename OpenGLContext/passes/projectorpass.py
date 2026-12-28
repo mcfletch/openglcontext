@@ -31,7 +31,7 @@ from OpenGLContext.render.device import (
 from OpenGLContext.render.resources import TextureObject
 from OpenGLContext.render.targets import RenderTarget
 from OpenGLContext.scenegraph.textureprojector import is_projector, projector_matrix
-from OpenGLContext.passes.disposal import release_or_log
+from OpenGLContext.strictfailures import release_or_log
 
 log = logging.getLogger(__name__)
 
