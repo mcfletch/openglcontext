@@ -86,7 +86,7 @@ from typing import Any, Literal, Optional, get_args
 
 import pytest
 
-from OpenGLContext import renderoptions
+from OpenGLContext import renderoptions, strictfailures
 from OpenGLContext.render import api as render_api
 from OpenGLContext.testing import drivercull, gl_env, glfwteardown, tiers
 from OpenGLContext.testing.desktopgl import DesktopGLImported, desktop_gl_forbidden, desktop_gl_is_refused, forbid_desktop_gl, refusal_message
@@ -404,6 +404,12 @@ def numpy_error_state(request: Any) -> Iterator[None]:
 
 
 def pytest_configure(config: Any) -> None:
+    config._failures_were_strict = strictfailures.set_strict(True)
+    config.addinivalue_line(
+        'markers',
+        'tolerates_failures: the test makes a node or a layer fail on purpose, '
+        'so the engine logs and goes on as it does in an application; see '
+        'OpenGLContext.strictfailures')
     config.addinivalue_line(
         'markers',
         'performance: asserts how fast something draws, so it needs a GPU to '
@@ -578,7 +584,18 @@ class CostRecorder:
             tiers.write_costs(self.path, spent, overheads=overheads, merge=True)
 
 
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_protocol(item: Any, nextitem: Any) -> Generator[None, Any, None]:
+    """A ``tolerates_failures`` test runs as an application does, its fixtures included."""
+    if item.get_closest_marker('tolerates_failures') is None:
+        yield
+        return
+    with strictfailures.tolerating():
+        yield
+
+
 def pytest_unconfigure(config: Any) -> None:
+    strictfailures.set_strict(getattr(config, '_failures_were_strict', False))
     guard = getattr(config, '_desktop_gl_guard', None)
     if guard is not None:
         guard.remove()

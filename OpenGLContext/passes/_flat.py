@@ -121,6 +121,7 @@ from OpenGLContext.passes.generatedtextures import GeneratedTexturesMixin
 from OpenGLContext.passes.projectorpass import ProjectorsMixin
 from OpenGLContext.passes.lightclusterpass import ClusteredLightsMixin, shading_lights
 from OpenGLContext.passes.layerguard import LayerGuard
+from OpenGLContext.strictfailures import reraise_if_strict
 
 # MRT draw-buffer index carrying the packed object id (attachment 1).
 OBJECT_ID_ATTACHMENT = 1
@@ -451,7 +452,11 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         frame with it; counting it is what keeps the resulting black window from
         being silent. The explanation goes out for the first occurrence of each
         cause and the rest are tallied for the summary at teardown.
+
+        Called from the ``except`` block of a node's draw, it raises what that
+        node raised where :mod:`~OpenGLContext.strictfailures` is strict.
         """
+        reraise_if_strict()
         if self.failures.record(where, node, err):
             log.error('Failure in %s render: %s', where, describe(err))
 

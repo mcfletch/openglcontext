@@ -1,6 +1,8 @@
 """``release_or_log``: one object's failed release does not stop the others."""
 import logging
 
+import pytest
+
 from OpenGLContext.passes import disposal
 
 
@@ -10,6 +12,7 @@ def test_release_is_called_with_its_arguments():
     assert seen == [1, 2]
 
 
+@pytest.mark.tolerates_failures
 def test_a_failed_release_is_logged_and_not_raised(caplog):
     def refuse():
         raise RuntimeError('the driver refuses')

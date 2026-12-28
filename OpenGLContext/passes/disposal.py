@@ -24,6 +24,8 @@ import logging
 from collections.abc import Callable
 from typing import Any
 
+from OpenGLContext.strictfailures import reraise_if_strict
+
 log = logging.getLogger(__name__)
 
 __all__ = ('PassResources', 'let_go', 'release_or_log')
@@ -52,7 +54,8 @@ def release_or_log(what: str, release: Callable[..., object], *args: Any) -> Non
     """
     try:
         release(*args)
-    except Exception:
+    except Exception:  # noqa: BLE001 the objects after this one are still to be released
+        reraise_if_strict()
         log.debug('releasing %s failed', what, exc_info=True)
 
 
