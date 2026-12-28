@@ -354,6 +354,8 @@ Limits:
   the side the ray met.
 * Instanced tree meshes of a vegetation layer stand in the ray scene as proxies (:ref:`vegetation-rays`); clumps, billboards and terrain do not.
 * A blended surface casts the whole shadow of an opaque one, traced or from a shadow map. Reflections, occlusion and bounce light pass it by.
+* The vertices and the indices of the meshes that reflections show are in one buffer each, no larger than the device's storage buffer range.
+  Meshes past that are left out of reflections, and a warning is logged once. The range is 128 MB on lavapipe.
 
 .. _vulkan-joined-rays:
 

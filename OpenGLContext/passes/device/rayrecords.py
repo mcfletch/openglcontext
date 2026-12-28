@@ -365,6 +365,9 @@ class _HitMeshes:
     together hold it and none is long enough, which is also so of the buffer that was not made larger, the buffers are
     made again with every mesh held side by side, which moves them all.  A scene whose meshes come and go within what it
     holds never makes them again.
+
+    A buffer is made no larger than a shader of the device can be given
+    (:attr:`~OpenGLContext.render.device.Device.storage_limit`): :meth:`has_room` says whether a mesh fits what is left.
     """
 
     def __init__(self, device: Device) -> None:
@@ -386,6 +389,30 @@ class _HitMeshes:
         self.evicted: list[Any] = []
         #: Counts the changes of what the buffers hold and where.
         self.version = 0
+        #: The vertices and indices of the meshes let in since the last call of :meth:`place`.
+        self._let_in = (0, 0)
+        #: Set where a mesh did not fit, which has the next call give back the room of the meshes no longer placed.
+        self._full = False
+
+    @property
+    def most(self) -> tuple[int, int]:
+        """The most vertices and indices the buffers hold."""
+        limit = int(self.device.storage_limit)
+        return limit // (4 * VERTEX_FLOATS), limit // 4
+
+    def has_room(self, vertices: int, indices: int) -> bool:
+        """Whether a mesh of ``vertices`` and ``indices`` fits the largest buffers the device takes, beside what is held
+        and what this has let in since the last call of :meth:`place`.
+        """
+        wanted = (self._vertex_ranges.capacity - self._vertex_ranges.free + self._let_in[0] + vertices,
+                  self._index_ranges.capacity - self._index_ranges.free + self._let_in[1] + indices)
+        if self.vertices is None:
+            wanted = (self._let_in[0] + vertices, self._let_in[1] + indices)
+        if wanted[0] > self.most[0] or wanted[1] > self.most[1]:
+            self._full = True
+            return False
+        self._let_in = (self._let_in[0] + vertices, self._let_in[1] + indices)
+        return True
 
     def place(self, meshes: Sequence[Any], read: Callable[[Any], tuple[np.ndarray, np.ndarray]],
               also: Optional[Iterable[Any]] = None) -> bool:
@@ -396,8 +423,15 @@ class _HitMeshes:
         taken.
         """
         self._calls += 1
+        self._let_in = (0, 0)
         for mesh in meshes:
             self._last[mesh] = self._calls
+        if self._full and also is not None:
+            for mesh in also:
+                self._last[mesh] = self._calls
+        if self._full:
+            self._full = False
+            self._evict(self._calls - STALE)
         new = [mesh for mesh in meshes if mesh not in self.starts]
         if self.vertices is not None and not new:
             return False
@@ -420,6 +454,7 @@ class _HitMeshes:
         vertices, indices = sum(len(rows) for rows, _corners in found), sum(corners.size for _rows, corners in found)
         vertex_room = max(VERTEX_ROOM, vertices + vertices // 2, self._vertex_ranges.capacity if held else 0)
         index_room = max(INDEX_ROOM, indices + indices // 2, self._index_ranges.capacity if held else 0)
+        vertex_room, index_room = min(vertex_room, self.most[0]), min(index_room, self.most[1])
         self.vertices = self.device.create_buffer(BufferUsage.STORAGE, vertex_room * 4 * VERTEX_FLOATS)
         self.indices = self.device.create_buffer(BufferUsage.STORAGE, index_room * 4)
         self.version += 1
@@ -429,7 +464,7 @@ class _HitMeshes:
         self.starts = weakref.WeakKeyDictionary()
         self._vertex_ranges, self._index_ranges = RangeAllocator(vertex_room), RangeAllocator(index_room)
         taken = self._take(every, found)
-        assert taken, 'buffers made for half as much again as they hold have room for it'
+        assert taken, 'has_room lets in no more than the largest buffers hold'
         return True
 
     def _evict(self, before: int) -> bool:
@@ -444,19 +479,19 @@ class _HitMeshes:
         return bool(stale)
 
     def _grow(self, vertices: int, indices: int) -> None:
-        """Make each buffer that cannot hold ``vertices`` or ``indices`` more at least twice as large, keeping what it
-        holds where it is.
+        """Make each buffer that cannot hold ``vertices`` or ``indices`` more at least twice as large, or as large as
+        the device takes, keeping what it holds where it is.
         """
         assert self.vertices is not None and self.indices is not None
         self.version += 1
         if self._vertex_ranges.free < vertices:
             room = self._vertex_ranges.capacity
-            room += max(room, vertices)
+            room = min(room + max(room, vertices), self.most[0])
             self.vertices = self._enlarged(self.vertices, room * 4 * VERTEX_FLOATS)
             self._vertex_ranges.grow(room)
         if self._index_ranges.free < indices:
             room = self._index_ranges.capacity
-            room += max(room, indices)
+            room = min(room + max(room, indices), self.most[1])
             self.indices = self._enlarged(self.indices, room * 4)
             self._index_ranges.grow(room)
         self.grown = True
@@ -1034,6 +1069,8 @@ class FrameRays:
         self._arrived = 0
         self._arrivals: weakref.WeakSet[Any] = weakref.WeakSet()
         self.waiting = 0
+        #: Whether a mesh was left out because the largest buffers the device takes are full, which is logged once.
+        self.full = False
         #: Whether the scene has had every structure made once: the first load, which builds in
         #: :data:`LOADING_BUILD_SECONDS` slices, is over.  Geometry that arrives afterwards (a world that streams in) is
         #: built in :data:`BUILD_SECONDS` slices, so a frame stays short while tiles keep coming.
@@ -1880,12 +1917,18 @@ class FrameRays:
 
     def _admitted(self, mesh: Any, geometry: RayGeometry) -> bool:
         """Whether reflections may show ``mesh`` this frame: it is in the hit buffers, or the frame has taken in few
-        enough new vertices.
+        enough new vertices and the buffers have room for it.
         """
         if mesh in self._meshes.starts or mesh in self._arrivals:
             return True
         if self._arrived and self._arrived + len(geometry.positions) > NEW_VERTICES:
             self.waiting += 1
+            return False
+        if not self._meshes.has_room(len(geometry.positions), int(np.size(geometry.indices))):
+            if not self.full:
+                self.full = True
+                log.warning('reflections read %d vertices or %d indices at most on this device; '
+                            'the meshes beyond them are left out', *self._meshes.most)
             return False
         self._arrived += len(geometry.positions)
         self._arrivals.add(mesh)

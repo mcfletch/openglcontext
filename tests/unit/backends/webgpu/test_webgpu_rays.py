@@ -418,6 +418,28 @@ def test_buffers_that_grow_for_one_kind_of_room_are_made_again_where_the_other_h
     assert vertex + 9 <= meshes._vertex_ranges.capacity and index + 9 <= meshes._index_ranges.capacity
 
 
+def small_device(rays, monkeypatch, vertices):
+    """Have the device of ``rays`` take buffers of ``vertices`` hit vertices at most; its buffers are made for 3 at first."""
+    monkeypatch.setattr(rayrecords, 'VERTEX_ROOM', 3)
+    monkeypatch.setattr(rayrecords, 'INDEX_ROOM', 3)
+    monkeypatch.setattr(rays.device, 'storage_limit', vertices * 4 * rayrecords.VERTEX_FLOATS + 8)
+
+
+def test_buffers_are_made_no_larger_than_the_device_takes(rays, monkeypatch, caplog):
+    small_device(rays, monkeypatch, 7)
+    meshes = [Mesh() for _ in range(3)]
+    for count in (1, 2, 3, 3):
+        rays.update([], [(each, place(number), material()) for number, each in enumerate(meshes[:count])])
+        assert rays.vertices.size <= rays.device.storage_limit
+    assert [each in rays._meshes.starts for each in meshes] == [True, True, False]
+    assert not rays.waiting
+    assert caplog.text.count('7 vertices') == 1
+    monkeypatch.setattr(rayrecords, 'STALE', 0)
+    for _ in range(3):
+        rays.update([], [(meshes[2], place(2), material())])
+    assert meshes[2] in rays._meshes.starts
+
+
 def test_meshes_not_placed_for_a_while_give_their_room_before_the_buffers_grow(rays, monkeypatch):
     monkeypatch.setattr(rayrecords, 'VERTEX_ROOM', 9)
     monkeypatch.setattr(rayrecords, 'INDEX_ROOM', 9)
