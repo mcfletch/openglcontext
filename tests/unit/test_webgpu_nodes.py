@@ -6,7 +6,6 @@ import pytest
 
 from OpenGLContext.passes import webgpunodes
 from OpenGLContext.scenegraph import basenodes
-from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 
 
@@ -176,13 +175,8 @@ class TestTheUniformRing:
             ring.add(bytes(65))
 
 
+@pytest.mark.needs_api('webgpu')
 class TestAFailingRenderer:
-    @pytest.fixture(autouse=True)
-    def webgpu_is_available(self):
-        reason = api_unavailable('webgpu')
-        if reason:
-            pytest.skip(reason)
-
     def scene(self):
         return [basenodes.Shape(geometry=Marked()), basenodes.Shape(geometry=basenodes.Box(size=(1, 1, 1)))]
 

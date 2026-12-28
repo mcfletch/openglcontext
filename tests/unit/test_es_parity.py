@@ -12,8 +12,9 @@ import numpy as np
 import pytest
 
 from OpenGLContext.scenegraph import basenodes
-from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
+
+pytestmark = pytest.mark.needs_api('gles')
 
 SIZE = (96, 96)
 
@@ -239,13 +240,6 @@ def render(api, children, **definition):
     finally:
         root.removeHandler(errors)
     return image.astype(int), errors.messages
-
-
-@pytest.fixture(autouse=True)
-def an_es_context_is_available():
-    reason = api_unavailable('gles')
-    if reason:
-        pytest.skip(reason)
 
 
 @pytest.mark.parametrize('name', sorted(SCENES))

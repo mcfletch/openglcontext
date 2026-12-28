@@ -9,7 +9,6 @@ from OpenGLContext.loaders import background
 from OpenGLContext.loaders.loader import Loader
 from OpenGLContext.scenegraph import x3dsound
 from OpenGLContext.scenegraph.scenegraph import X3DScene
-from OpenGLContext.testing.glcontext import profile_unavailable
 
 
 @pytest.fixture(scope='module')
@@ -42,13 +41,6 @@ def sounds(scene):
                 stack.append(current.periodicWave)
         stack.extend(getattr(current, 'children', ()) or ())
     return found
-
-
-@pytest.fixture
-def needs_gl():
-    refused = profile_unavailable('core')
-    if refused:
-        pytest.skip(refused)
 
 
 def of(sounds, kind):
@@ -166,7 +158,8 @@ class TestCommand:
         assert path == str(tmp_path / 'x3d_sound_stress.x3d')
         assert os.path.exists(path) and (tmp_path / 'drum.wav').exists()
 
-    def test_it_prints_what_it_measured(self, needs_gl, tmp_path, monkeypatch, capsys):
+    @pytest.mark.needs_api('gl')
+    def test_it_prints_what_it_measured(self, tmp_path, monkeypatch, capsys):
         from OpenGLContext import userpaths
         monkeypatch.setattr(userpaths, 'cachedirectory', lambda: str(tmp_path))
         assert stress.main(['--stations', '8', '--seconds', '0.1', '--block', '256',
@@ -177,14 +170,16 @@ class TestCommand:
 
 
 class TestMeasure:
-    def test_only_what_is_heard_is_rendered(self, needs_gl, tmp_path):
+    @pytest.mark.needs_api('gl')
+    def test_only_what_is_heard_is_rendered(self, tmp_path):
         path = stress.prepare(str(tmp_path), stations=32)
         every = stress.measure(path, seconds=0.25)
         few = stress.measure(path, seconds=0.25, voices=4)
         assert every.rendered > 0.9 * every.nodes
         assert few.rendered < every.rendered / 2
 
-    def test_it_reports_the_document_it_played(self, needs_gl, tmp_path):
+    @pytest.mark.needs_api('gl')
+    def test_it_reports_the_document_it_played(self, tmp_path):
         found = stress.measure(stress.prepare(str(tmp_path), stations=16), seconds=0.25)
         assert found.placed == 16 and found.voices == 16
         assert found.nodes > 4 * 16 and 0 < found.rendered <= found.nodes
@@ -193,11 +188,13 @@ class TestMeasure:
         assert found.first_frame > 0.0
         assert (found.block_frames, found.sample_rate) == (1764, 44100)
 
-    def test_the_voice_budget_given_is_the_one_heard(self, needs_gl, tmp_path):
+    @pytest.mark.needs_api('gl')
+    def test_the_voice_budget_given_is_the_one_heard(self, tmp_path):
         found = stress.measure(stress.prepare(str(tmp_path), stations=16), seconds=0.1, voices=5)
         assert found.voices == 5
 
-    def test_a_document_with_no_sound_is_refused(self, needs_gl, tmp_path):
+    @pytest.mark.needs_api('gl')
+    def test_a_document_with_no_sound_is_refused(self, tmp_path):
         path = tmp_path / 'quiet.x3d'
         path.write_text('<X3D profile="Full" version="4.0"><Scene>'
                         '<Shape><Box/></Shape></Scene></X3D>')
@@ -223,38 +220,44 @@ def sized(tmp_path_factory):
 class TestCost:
     """What the document costs, each reading taken with the machine to itself."""
 
-    def test_a_frame_grows_with_the_stations(self, needs_gl, sized, check_scaling):
+    @pytest.mark.needs_api('gl')
+    def test_a_frame_grows_with_the_stations(self, sized, check_scaling):
         def prepare(stations):
             path = sized(stations)
             return lambda: stress.measure(path, seconds=0.5).frame
         check_scaling(prepare, n=32, most=6.0, measure='count')
 
-    def test_a_block_grows_with_the_stations(self, needs_gl, sized, check_scaling):
+    @pytest.mark.needs_api('gl')
+    def test_a_block_grows_with_the_stations(self, sized, check_scaling):
         def prepare(stations):
             path = sized(stations)
             return lambda: stress.measure(path, seconds=0.5, voices=stations).block
         check_scaling(prepare, n=32, most=6.0, measure='count')
 
+    @pytest.mark.needs_api('gl')
     @pytest.mark.performance
     def test_a_voice_budget_of_stations_is_mixed_in_a_quarter_of_the_time_it_plays_for(
-            self, needs_gl, sized):
+            self, sized):
         found = stress.measure(sized(32), seconds=1.0)
         assert found.voices == 32
         assert found.load < 0.25, str(found)
 
+    @pytest.mark.needs_api('gl')
     @pytest.mark.performance
     def test_the_shipped_document_is_mixed_in_a_quarter_of_the_time_it_plays_for(
-            self, needs_gl, shipped):
+            self, shipped):
         found = stress.measure(shipped, seconds=1.0)
         assert found.load < 0.25, str(found)
 
+    @pytest.mark.needs_api('gl')
     @pytest.mark.performance
-    def test_the_shipped_document_is_kept_in_step_in_half_a_frame(self, needs_gl, shipped):
+    def test_the_shipped_document_is_kept_in_step_in_half_a_frame(self, shipped):
         found = stress.measure(shipped, seconds=1.0)
         assert found.frame < 1000.0 / 60 / 2, str(found)
 
+    @pytest.mark.needs_api('gl')
     @pytest.mark.performance
-    def test_every_station_heard_at_once_is_mixed_faster_than_it_plays(self, needs_gl, shipped):
+    def test_every_station_heard_at_once_is_mixed_faster_than_it_plays(self, shipped):
         found = stress.measure(shipped, seconds=1.0, voices=stress.STATIONS)
         assert found.voices == stress.STATIONS
         assert found.load < 0.8 and found.worst_load < 1.0, str(found)

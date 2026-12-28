@@ -3,10 +3,8 @@
 import gc
 
 import numpy as np
-import pytest
 
 from OpenGLContext.passes import webgpuskin
-from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.unit import webgpu_scenes as scenes
 
@@ -247,13 +245,6 @@ class TestTheVertices:
         assert corners[:, 1].max() < 2.0
 
 
-@pytest.fixture
-def webgpu_is_available():
-    reason = api_unavailable('webgpu')
-    if reason:
-        pytest.skip(reason)
-
-
 SIZE = (64, 64)
 
 
@@ -264,7 +255,6 @@ def frames(children, count=3, **definition):
         return context, image.astype(int)
 
 
-@pytest.mark.usefixtures('webgpu_is_available')
 def first_joints(draw):
     """The first joint (plus one, 0 where the mesh is not posed) of each figure a draw stands for: the end of its block or of each instance's record."""
     if draw.instanced:
@@ -598,4 +588,3 @@ class TestARangeGivenBackOnAnotherThread:
         thread.start()
         thread.join()
         assert palette.stamp == before + 1
-

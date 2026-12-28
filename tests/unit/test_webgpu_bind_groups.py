@@ -5,16 +5,10 @@ import pytest
 
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.render.device import MeshPlan
-from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.unit import webgpu_scenes as scenes
 
-
-@pytest.fixture(autouse=True)
-def available():
-    reason = api_unavailable('webgpu')
-    if reason:
-        pytest.skip(reason)
+pytestmark = pytest.mark.needs_api('webgpu')
 
 
 def two_pipelines():

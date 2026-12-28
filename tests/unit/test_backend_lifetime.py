@@ -165,20 +165,13 @@ class TestAContextThatFailsToOpen:
         assert render_backend.current().api == 'gl'
 
 
-@pytest.fixture
-def both_apis():
-    for api in ('gl', 'gles'):
-        reason = api_unavailable(api)
-        if reason:
-            pytest.skip(reason)
-
-
 class TestContextsOfDifferentApis:
     def make(self, api):
         return scene_context([], size=(32, 32), api=api)
 
+    @pytest.mark.needs_api('gl', 'gles')
     @pytest.mark.parametrize('order', [('gl', 'gles'), ('gles', 'gl')])
-    def test_closing_in_either_order_leaves_the_backend_of_the_one_still_open(self, both_apis, order):
+    def test_closing_in_either_order_leaves_the_backend_of_the_one_still_open(self, order):
         outer = self.make(order[0])
         inner = self.make(order[1])
         with outer as first, inner as second:
@@ -190,7 +183,8 @@ class TestContextsOfDifferentApis:
             first.unsetCurrent()
         assert render_backend.current().api == 'gl', 'both closed: the environment names the API'
 
-    def test_a_context_closed_on_another_thread_does_not_leave_its_api_on_this_one(self, both_apis):
+    @pytest.mark.needs_api('gl', 'gles')
+    def test_a_context_closed_on_another_thread_does_not_leave_its_api_on_this_one(self):
         with self.make('gles') as context:
             context.setCurrent()
             assert render_backend.current().api == 'gles'
@@ -200,7 +194,8 @@ class TestContextsOfDifferentApis:
             closer.join()
             assert render_backend.current().api == 'gl'
 
-    def test_a_context_answers_its_own_backend_whatever_the_thread_last_entered(self, both_apis):
+    @pytest.mark.needs_api('gl', 'gles')
+    def test_a_context_answers_its_own_backend_whatever_the_thread_last_entered(self):
         with self.make('gles') as es, self.make('gl') as desktop:
             es.setCurrent()
             assert es.capabilities.api == 'gles'
@@ -232,7 +227,8 @@ class TestAWebGPUContextAsksItsOwnPass:
 
 
 class TestTheUploadThread:
-    def test_it_draws_with_the_api_of_the_context_that_owns_it(self, both_apis):
+    @pytest.mark.needs_api('gl', 'gles')
+    def test_it_draws_with_the_api_of_the_context_that_owns_it(self):
         from OpenGLContext.gpuupload import UploadThread
 
         seen = []
@@ -255,7 +251,8 @@ class TestTheUploadThread:
                 uploads.close()
         assert seen == ['gles']
 
-    def test_it_stops_answering_an_api_once_its_context_is_closed(self, both_apis):
+    @pytest.mark.needs_api('gl', 'gles')
+    def test_it_stops_answering_an_api_once_its_context_is_closed(self):
         from OpenGLContext.gpuupload import UploadThread
 
         seen = []
@@ -278,7 +275,8 @@ class TestTheUploadThread:
             uploads.close()
         assert seen == ['gl']
 
-    def test_it_has_a_pipeline_state_cache_of_its_own_and_leaves_the_owners_alone(self, both_apis):
+    @pytest.mark.needs_api('gl', 'gles')
+    def test_it_has_a_pipeline_state_cache_of_its_own_and_leaves_the_owners_alone(self):
         from OpenGLContext.gpuupload import UploadThread
 
         class Shared:

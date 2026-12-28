@@ -9,7 +9,6 @@ from OpenGLContext.passes import webgputext
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.text import pillowtext
 from OpenGLContext.scenegraph.text.snippetatlas import Placement
-from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.unit import webgpu_layer_scenes as layer_scenes
 from tests.unit import webgpu_scenes as scenes
@@ -45,14 +44,7 @@ class TestLayoutQuads:
 
 
 @pytest.fixture
-def webgpu():
-    reason = api_unavailable('webgpu')
-    if reason:
-        pytest.skip(reason)
-
-
-@pytest.fixture
-def pages(webgpu):
+def pages():
     from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
 
     device = WebGPUDevice.create()
@@ -62,6 +54,7 @@ def pages(webgpu):
         device.close()
 
 
+@pytest.mark.needs_api('webgpu')
 class TestTextPages:
     def face_of(self):
         return pillowtext.face(None)
@@ -90,11 +83,8 @@ class TestTextPages:
         assert pages.snippet(self.face_of(), 'W' * 40, 48.0) is None
 
 
+@pytest.mark.needs_api('webgpu')
 class TestInThePass:
-    @pytest.fixture(autouse=True)
-    def available(self, webgpu):
-        return None
-
     def test_a_texts_lines_are_laid_out_once_and_uploaded_once(self, monkeypatch):
         uploads = []
         real = webgputext.TextPages.snippet

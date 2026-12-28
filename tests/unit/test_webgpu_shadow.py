@@ -257,15 +257,8 @@ class TestWhatIsInView:
         assert webgpushadow.inside_frustum(boxes, view, projection).tolist() == [True, False, True]
 
 
+@pytest.mark.needs_api('webgpu')
 class TestInThePass:
-    @pytest.fixture(autouse=True)
-    def available(self):
-        from OpenGLContext.testing.glcontext import api_unavailable
-
-        reason = api_unavailable('webgpu')
-        if reason:
-            pytest.skip(reason)
-
     def picture(self, children, frames=2, **definition):
         from OpenGLContext.testing.scenes import drawn_image, scene_context
 
@@ -350,16 +343,9 @@ class TestInThePass:
         assert np.abs(shadowed - plain).max() <= 1
 
 
+@pytest.mark.needs_api('webgpu')
 class TestCulling:
     """A map draws the casters in its view and leaves the rest, which would fall outside it."""
-
-    @pytest.fixture(autouse=True)
-    def available(self):
-        from OpenGLContext.testing.glcontext import api_unavailable
-
-        reason = api_unavailable('webgpu')
-        if reason:
-            pytest.skip(reason)
 
     def counts(self, children, **definition):
         from OpenGLContext.testing.scenes import drawn_image, scene_context

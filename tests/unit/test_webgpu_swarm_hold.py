@@ -177,15 +177,8 @@ class TestWhatAnEmitterSaysEachStep:
         assert emitter.looks == 2, name
 
 
+@pytest.mark.needs_api('webgpu')
 class TestOnTheDevice:
-    @pytest.fixture(autouse=True)
-    def webgpu_is_available(self):
-        from OpenGLContext.testing.glcontext import api_unavailable
-
-        reason = api_unavailable('webgpu')
-        if reason:
-            pytest.skip(reason)
-
     def test_an_emitter_drawn_over_frames_has_its_look_made_once(self):
         from OpenGLContext.testing.scenes import drawn_image, scene_context
         from tests.unit import webgpu_layer_scenes as scenes

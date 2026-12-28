@@ -24,13 +24,14 @@ import logging
 import numpy as np
 import pytest
 
-from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.unit import webgpu_mirror_scenes as mirror_scenes
 from tests.unit import webgpu_lod_scenes as lod_scenes
 from tests.unit import webgpu_scenes as scenes
 from tests.unit import webgpu_water_scenes as water_scenes
 from tests.unit import webgpu_zone_scenes as zone_scenes
+
+pytestmark = pytest.mark.needs_api('gl', 'webgpu', software=True)
 
 MAX_DIFFERENCE = 2
 MAX_MEAN = 0.1
@@ -135,14 +136,6 @@ def no_environment_is_left_registered():
 
     yield
     ibl.set_equirect_env(None)
-
-
-@pytest.fixture(autouse=True)
-def both_apis_are_available():
-    for api in ('gl', 'webgpu'):
-        reason = api_unavailable(api, software=True)
-        if reason:
-            pytest.skip(reason)
 
 
 CASES = {**scenes.SCENES, **scenes.EXTRA_SCENES, **zone_scenes.SCENES, **mirror_scenes.SCENES, **water_scenes.SCENES, **lod_scenes.SCENES}

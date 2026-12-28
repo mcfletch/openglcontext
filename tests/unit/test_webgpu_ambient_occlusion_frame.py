@@ -9,17 +9,11 @@ import pytest
 from OpenGLContext.passes.renderpass import webgpu_pass
 from OpenGLContext.scenegraph.basenodes import Appearance, Box, NavigationInfo, Shape, Transform, Viewpoint
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
-from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import draw_scene, drawn_image, scene_context
 from tests.unit.test_ambient_occlusion_frame import SIZE, room
 from OpenGLContext.rendersettings import merged
 
-
-@pytest.fixture(autouse=True)
-def webgpu_is_available(built_at_once):
-    reason = api_unavailable('webgpu')
-    if reason:
-        pytest.skip(reason)
+pytestmark = [pytest.mark.needs_api('webgpu'), pytest.mark.usefixtures('built_at_once')]
 
 
 def frame(**definition):

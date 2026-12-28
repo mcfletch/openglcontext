@@ -14,6 +14,8 @@ from OpenGLContext.loaders.x3d import prototypes
 from OpenGLContext.testing.glcontext import profile_unavailable
 from OpenGLContext.testing.scenes import draw_scene, drawn_image, scene_context
 
+pytestmark = pytest.mark.needs_api('gl')
+
 
 VERTEX = """<![CDATA[#version 330 core
 in vec4 x3d_Vertex;
@@ -98,13 +100,6 @@ def greenish(pixel):
 
 def bluish(pixel):
     return pixel[2] > 100 and pixel[0] < 80 and pixel[1] < 80
-
-
-@pytest.fixture(autouse=True)
-def core():
-    refused = profile_unavailable('core')
-    if refused:
-        pytest.skip(refused)
 
 
 class TestTheShaderDraws:

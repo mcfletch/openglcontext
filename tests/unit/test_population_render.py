@@ -8,7 +8,6 @@ import pytest
 from OpenGLContext.character.animationlod import AnimationLOD, PoseSchedule, ViewCone
 from OpenGLContext.character.population import Population
 from OpenGLContext.scenegraph import basenodes
-from OpenGLContext.testing.glcontext import vulkan_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from OpenGLContext.testing.stillframe import check_still_frame
 from tests.helpers.rigged_figure import IDLE, figure_document, figure_model, placed_figure
@@ -37,20 +36,14 @@ def _population(nodes, models, bands):
     return population
 
 
-@pytest.fixture
-def available():
-    reason = vulkan_unavailable(prefer='software')
-    if reason:
-        pytest.skip(reason)
-
-
 def _columns(picture):
     """The share of each half of the picture, near figure at the left and far at the right, as two crops."""
     width = picture.shape[1]
     return picture[:, :width // 2].astype('f8'), picture[:, width // 2:].astype('f8')
 
 
-def test_an_animated_figure_is_drawn_differently_two_frames_on_and_a_frozen_one_is_drawn_the_same(available):
+@pytest.mark.needs_api('vulkan', prefer='software')
+def test_an_animated_figure_is_drawn_differently_two_frames_on_and_a_frozen_one_is_drawn_the_same():
     children, nodes, models = _two_figures()
     population = _population(nodes, models, bands=((8.0, 0.0),))
     view = ViewCone.from_camera(EYE, (0.0, 0.0, -1.0), (0.0, 1.0, 0.0), 0.9, SIZE[0] / SIZE[1])
@@ -68,7 +61,8 @@ def test_an_animated_figure_is_drawn_differently_two_frames_on_and_a_frozen_one_
         assert not context.windowsystem.device.messages
 
 
-def test_a_frozen_figure_is_posed_again_when_the_eye_comes_near(available):
+@pytest.mark.needs_api('vulkan', prefer='software')
+def test_a_frozen_figure_is_posed_again_when_the_eye_comes_near():
     children, nodes, models = _two_figures()
     population = _population(nodes, models, bands=((8.0, 0.0),))
     view = ViewCone.from_camera(EYE, (0.0, 0.0, -1.0), (0.0, 1.0, 0.0), 0.9, SIZE[0] / SIZE[1])

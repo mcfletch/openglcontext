@@ -12,20 +12,14 @@ from OpenGLContext.character.crowd import Crowd
 from OpenGLContext.passes import webgpucrowd
 from OpenGLContext.passes.webgpupass import WebGPUPass
 from OpenGLContext.scenegraph import basenodes
-from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scaling import python_calls
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.helpers import _crowd_api_perf_harness as harness
 from tests.unit import webgpu_scenes as scenes
 
+pytestmark = pytest.mark.needs_api('webgpu')
+
 SIZE = (48, 48)
-
-
-@pytest.fixture(autouse=True)
-def available():
-    reason = api_unavailable('webgpu')
-    if reason:
-        pytest.skip(reason)
 
 
 def records_of(planned):

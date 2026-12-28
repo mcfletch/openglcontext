@@ -4,20 +4,14 @@ import pytest
 
 from OpenGLContext.passes import webgpuscreenapply
 from OpenGLContext.passes.renderpass import webgpu_pass
-from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.unit.test_screen_space_gi_frame import room as glowing_room
 from tests.unit.test_screen_space_reflections_frame import SIZE, redness, room
 from OpenGLContext.rendersettings import merged
 
+pytestmark = [pytest.mark.needs_api('webgpu'), pytest.mark.usefixtures('built_at_once')]
+
 OPTIONS = dict(reflections={'method': 'screen'}, occlusion={'method': 'screen', 'radius': 1.0})
-
-
-@pytest.fixture(autouse=True)
-def webgpu_is_available(built_at_once):
-    reason = api_unavailable('webgpu')
-    if reason:
-        pytest.skip(reason)
 
 
 def frames(count, fuse, monkeypatch, scene=room, **definition):

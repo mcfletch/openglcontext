@@ -19,13 +19,6 @@ SIZE = 64
 PBR = {'OPENGLCONTEXT_RENDERER': 'pbr'}
 
 
-@pytest.fixture
-def core():
-    refused = profile_unavailable('core')
-    if refused:
-        pytest.skip(refused)
-
-
 def voxels(values):
     """A PixelTexture3D of ``values``, a ``(depth, height, width[, channels])`` uint8 array"""
     values = np.asarray(values, np.uint8)
@@ -75,14 +68,14 @@ def opaque_box(colour, z, size=(2, 2, 0.2)):
         geometry=basenodes.Box(size=size)), z)
 
 
-@pytest.mark.usefixtures('core')
+@pytest.mark.needs_api('gl')
 def test_an_opaque_volume_is_drawn_in_its_voxel_colour():
     image = drawn([VolumeData(dimensions=(4, 4, 4), voxels=uniform(255))])
     assert centre(image) == pytest.approx((255, 255, 255), abs=2)
     assert image[2, 2].tolist() == [0, 0, 0], 'outside the box is the background'
 
 
-@pytest.mark.usefixtures('core')
+@pytest.mark.needs_api('gl')
 def test_the_default_style_takes_opacity_from_the_voxels_first_component():
     """Grey 64 is a quarter opaque a voxel; eight voxels deep is 90% of it"""
     image = drawn([VolumeData(dimensions=(4, 4, 4), voxels=uniform(64))])
@@ -90,14 +83,14 @@ def test_the_default_style_takes_opacity_from_the_voxels_first_component():
     assert centre(image)[0] == pytest.approx(64 * opacity, abs=3)
 
 
-@pytest.mark.usefixtures('core')
+@pytest.mark.needs_api('gl')
 def test_opacity_is_for_a_voxels_thickness_whatever_the_box_size():
     small = drawn([VolumeData(dimensions=(2, 2, 2), voxels=uniform(64))])
     large = drawn([VolumeData(dimensions=(6, 6, 6), voxels=uniform(64))])
     assert centre(small)[0] == pytest.approx(centre(large)[0], abs=3)
 
 
-@pytest.mark.usefixtures('core')
+@pytest.mark.needs_api('gl')
 def test_the_first_slice_is_at_minus_z():
     """19775-1 41.2.2.1: the slices go along +Z, so r=0 is the far one seen from +Z"""
     values = np.zeros((8, 8, 8), np.uint8)
@@ -110,7 +103,7 @@ def test_the_first_slice_is_at_minus_z():
     assert seen > dim + 20
 
 
-@pytest.mark.usefixtures('core')
+@pytest.mark.needs_api('gl')
 def test_opaque_geometry_hides_the_volume_behind_it_and_is_hidden_by_the_volume_in_front():
     alone = centre(drawn([opaque_box((1, 0, 0), 3.0)]))
     front = centre(drawn([VolumeData(dimensions=(4, 4, 4), voxels=uniform(40)),
@@ -125,32 +118,32 @@ def test_opaque_geometry_hides_the_volume_behind_it_and_is_hidden_by_the_volume_
     assert inside[1] < behind[1]
 
 
-@pytest.mark.usefixtures('core')
+@pytest.mark.needs_api('gl')
 def test_a_camera_inside_the_volume_sees_it():
     image = drawn([VolumeData(dimensions=(30, 30, 30), voxels=uniform(255))])
     assert centre(image)[0] > 250
 
 
-@pytest.mark.usefixtures('core')
+@pytest.mark.needs_api('gl')
 def test_a_volume_with_a_zero_dimension_is_a_plane():
     image = drawn([VolumeData(dimensions=(4, 4, 0), voxels=uniform(255))])
     assert centre(image)[0] > 250
 
 
-@pytest.mark.usefixtures('core')
+@pytest.mark.needs_api('gl')
 def test_an_isosurface_is_opaque_in_its_voxel_colour():
     """X_ITE draws surfaceValues 0.3 with no style as grey 76: 0.3 of 255"""
     node = IsoSurfaceVolumeData(dimensions=(6, 6, 6), voxels=ball(), surfaceValues=[0.3])
     assert centre(drawn([node])) == pytest.approx((76, 76, 76), abs=6)
 
 
-@pytest.mark.usefixtures('core')
+@pytest.mark.needs_api('gl')
 def test_no_surface_value_draws_no_surface():
     node = IsoSurfaceVolumeData(dimensions=(6, 6, 6), voxels=ball())
     assert centre(drawn([node])) == pytest.approx((0, 0, 0), abs=1)
 
 
-@pytest.mark.usefixtures('core')
+@pytest.mark.needs_api('gl')
 @pytest.mark.parametrize('kind, expected', [('MAX', 255), ('MIN', 0), ('AVERAGE', None)])
 def test_projection_takes_the_rays_greatest_least_or_mean_value(kind, expected):
     node = VolumeData(dimensions=(6, 6, 6), voxels=ball(),
@@ -163,7 +156,7 @@ def test_projection_takes_the_rays_greatest_least_or_mean_value(kind, expected):
         assert seen == pytest.approx(expected, abs=6)
 
 
-@pytest.mark.usefixtures('core')
+@pytest.mark.needs_api('gl')
 def test_a_disabled_segment_is_not_drawn():
     left = np.zeros((8, 8, 8), np.uint8)
     left[:, :, 4:] = 1                         # segment 1 on the right
@@ -175,7 +168,7 @@ def test_a_disabled_segment_is_not_drawn():
     assert row[SIZE // 2 + 2:SIZE // 2 + 6, 0].max() < 5
 
 
-@pytest.mark.usefixtures('core')
+@pytest.mark.needs_api('gl')
 def test_tone_mapping_is_warm_where_the_surface_faces_the_headlight():
     node = VolumeData(dimensions=(6, 6, 6), voxels=ball(),
                       renderStyle=x3d.ToneMappedVolumeStyle())
@@ -183,14 +176,14 @@ def test_tone_mapping_is_warm_where_the_surface_faces_the_headlight():
     assert red > 200 and green > 200 and blue < 60
 
 
-@pytest.mark.usefixtures('core')
+@pytest.mark.needs_api('gl')
 def test_the_shaded_style_unlit_is_its_materials_diffuse_colour():
     style = x3d.ShadedVolumeStyle(material=x3d.Material(diffuseColor=(0, 0.6, 1)))
     image = drawn([VolumeData(dimensions=(4, 4, 4), voxels=uniform(255), renderStyle=style)])
     assert centre(image) == pytest.approx((0, 153, 255), abs=3)
 
 
-@pytest.mark.usefixtures('core')
+@pytest.mark.needs_api('gl')
 def test_the_shaded_style_lit_by_the_headlight_is_brightest_facing_it():
     style = x3d.ShadedVolumeStyle(lighting=True, material=x3d.Material(
         diffuseColor=(1, 1, 1), ambientIntensity=0.0))
@@ -200,7 +193,7 @@ def test_the_shaded_style_lit_by_the_headlight_is_brightest_facing_it():
     assert middle > 200 and edge < middle
 
 
-@pytest.mark.usefixtures('core')
+@pytest.mark.needs_api('gl')
 def test_a_transfer_function_gives_the_colour():
     table = x3d.PixelTexture(image=[2, 1, 4, 0x00000000, 0xFF8000FF])
     style = x3d.OpacityMapVolumeStyle(transferFunction=table)
@@ -211,7 +204,7 @@ def test_a_transfer_function_gives_the_colour():
     assert centre(image) == pytest.approx((0, 128, 255), abs=3)
 
 
-@pytest.mark.usefixtures('core')
+@pytest.mark.needs_api('gl')
 def test_a_blended_style_mixes_in_a_second_volume():
     style = x3d.BlendedVolumeStyle(
         voxels=uniform(255), weightConstant1=0.0, weightConstant2=1.0,
@@ -220,7 +213,7 @@ def test_a_blended_style_mixes_in_a_second_volume():
     assert centre(image) == pytest.approx((255, 0, 0), abs=3)
 
 
-@pytest.mark.usefixtures('core')
+@pytest.mark.needs_api('gl')
 def test_the_bloom_composite_shows_the_same_colour():
     plain = drawn([VolumeData(dimensions=(4, 4, 4), voxels=uniform(128))])
     bloomed = drawn([VolumeData(dimensions=(4, 4, 4), voxels=uniform(128))],
@@ -239,7 +232,7 @@ def test_the_compatibility_profile_draws_volumes_with_the_same_program():
     assert red > 200 and green > 200 and blue < 60
 
 
-@pytest.mark.usefixtures('core')
+@pytest.mark.needs_api('gl')
 def test_every_style_and_mode_links():
     """The GLSL each kind of plan generates compiles and links"""
     from OpenGLContext.passes.volumepass import VolumePrograms
@@ -274,7 +267,7 @@ def test_every_style_and_mode_links():
             programs.release()
 
 
-@pytest.mark.usefixtures('core')
+@pytest.mark.needs_api('gl')
 def test_a_still_frame_compiles_and_makes_nothing():
     nodes = [VolumeData(dimensions=(4, 4, 4), voxels=ball(),
                         renderStyle=x3d.ToneMappedVolumeStyle())]
@@ -312,7 +305,7 @@ def _pick(node):
     return found
 
 
-@pytest.mark.usefixtures('core')
+@pytest.mark.needs_api('gl')
 def test_a_pick_reaches_the_first_opaque_voxel():
     node = VolumeData(dimensions=(6, 6, 6), voxels=ball())
     found = _pick(node)
@@ -320,7 +313,7 @@ def test_a_pick_reaches_the_first_opaque_voxel():
     assert found['point'][2] < 1.0
 
 
-@pytest.mark.usefixtures('core')
+@pytest.mark.needs_api('gl')
 def test_a_pick_passes_through_the_volumes_transparent_parts():
     node = VolumeData(dimensions=(6, 6, 6), voxels=uniform(0))
     assert _pick(node).get('node') is not node

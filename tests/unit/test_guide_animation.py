@@ -189,14 +189,8 @@ class TestTheCull:
         assert 'if (length(position.xz - cull.disc.xy) - reach > cull.disc.z) return;' in source
 
 
+@pytest.mark.needs_api('vulkan', prefer='software')
 class TestTheCrowdOnTheDevice:
-    @pytest.fixture(autouse=True)
-    def available(self) -> None:
-        from OpenGLContext.testing.glcontext import vulkan_unavailable
-        reason = vulkan_unavailable(prefer='software')
-        if reason:
-            pytest.skip(reason)
-
     def test_a_crowd_is_posed_by_one_compute_pass_and_drawn_as_one_instanced_group(self) -> None:
         crowd = load('animation_crowd')
         small = crowd.draw_crowd(4, frames=6, size=48)

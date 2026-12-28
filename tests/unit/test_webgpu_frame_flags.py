@@ -4,19 +4,13 @@ import numpy as np
 import pytest
 
 from OpenGLContext.passes.webgpupassstate import PassReads
-from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.unit import webgpu_scenes as scenes
 from tests.unit import webgpu_volume_scenes as volume_scenes
 
+pytestmark = pytest.mark.needs_api('webgpu')
+
 SIZE = (48, 48)
-
-
-@pytest.fixture(autouse=True)
-def available():
-    reason = api_unavailable('webgpu')
-    if reason:
-        pytest.skip(reason)
 
 
 def failing_encode(pass_, when):

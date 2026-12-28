@@ -6,7 +6,6 @@ import pytest
 from OpenGLContext.passes import webgpustate, webgpuzones, zonelayers
 from OpenGLContext.scenegraph import basenodes, nodepath
 from OpenGLContext.scenegraph.zone import placed_zones
-from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.unit import webgpu_zone_scenes as zone_scenes
 from OpenGLContext.render.device import TextureFormat
@@ -311,7 +310,8 @@ class TestObjectsThatMove:
                 assert np.allclose(batched.pack.to_local, single.pack.to_local) and batched.pack.count == single.pack.count
             assert batched.slack == pytest.approx(single.slack)
 
-    def test_a_scene_of_a_moving_crowd_asks_the_table_once_a_frame(self, calls, webgpu_is_available):
+    @pytest.mark.needs_api('webgpu')
+    def test_a_scene_of_a_moving_crowd_asks_the_table_once_a_frame(self, calls):
         scene = zone_scenes.SCENES['a zone dims the environment']()
         with scene_context(scene, size=(48, 48), api='webgpu', ibl='off') as context:
             for _ in range(3):
@@ -343,13 +343,6 @@ class TestTheLayersOfTheProbe:
         assert layers.keys_of(placed(zone)) == {zone, light}
 
 
-@pytest.fixture
-def webgpu_is_available():
-    reason = api_unavailable('webgpu')
-    if reason:
-        pytest.skip(reason)
-
-
 SIZE = (64, 64)
 
 
@@ -362,6 +355,7 @@ def frames(children, count=3, **definition):
 
 @pytest.mark.usefixtures('webgpu_is_available')
 class TestOnTheDevice:
+    @pytest.mark.needs_api('webgpu')
     def test_a_scene_with_no_zones_has_no_table_of_zones_and_carries_no_index(self):
         from OpenGLContext.passes.renderpass import webgpu_pass
 
@@ -372,6 +366,7 @@ class TestOnTheDevice:
         assert pass_.report().zone_states == 1 and pass_.last_view.view.sources is None
         assert not any(np.frombuffer(d.block[-12:-8], dtype=np.float32)[0] for d in planned.draws_of_shapes)
 
+    @pytest.mark.needs_api('webgpu')
     def test_the_draws_a_zone_reaches_carry_the_index_of_its_layers(self):
         from OpenGLContext.passes.renderpass import webgpu_pass
 
@@ -383,6 +378,7 @@ class TestOnTheDevice:
         assert 0 in indices and max(indices) >= 1, 'the sphere outside has none and the ones the zone reaches have'
         assert pass_.report().zone_states >= 2
 
+    @pytest.mark.needs_api('webgpu')
     def test_a_zone_is_edited_and_the_picture_follows(self):
         scene = zone_scenes.a_zone_dims_the_environment()
         setting = next(child for child in scene if isinstance(child, basenodes.Transform)
@@ -396,6 +392,7 @@ class TestOnTheDevice:
         assert full[44, 12].sum() > dim[44, 12].sum() + 60, 'the sphere in the zone is brighter'
         assert abs(full[44, 52].sum() - dim[44, 52].sum()) < 10, 'the sphere outside is as it was'
 
+    @pytest.mark.needs_api('webgpu')
     def test_a_zone_that_hides_a_node_from_outside_leaves_it_out_of_the_draws(self):
         from OpenGLContext.passes.renderpass import webgpu_pass
 
@@ -407,6 +404,7 @@ class TestOnTheDevice:
             shown_count = len(webgpu_pass(context).prepare(context).draws_of_shapes)
         assert shown_count == drawn_count + 1
 
+    @pytest.mark.needs_api('webgpu')
     def test_a_capturing_zone_takes_a_layer_a_cube_of_its_own_and_a_probe_of_two_cubes(self):
         from OpenGLContext.passes.renderpass import webgpu_pass
 
@@ -421,6 +419,7 @@ class TestOnTheDevice:
             assert held.color.format == TextureFormat.RGBA16_FLOAT and held.color.mip_levels == 8
             assert layers.schedule.captured(next(iter(pass_._zone_cubes))) == 2, 'two captures when it is first lit'
 
+    @pytest.mark.needs_api('webgpu')
     def test_a_captures_shadows_do_not_follow_the_camera(self):
         """A zone's cube holds the same light where the camera looks at the whole courtyard and where it looks down at the sphere outside the zone."""
         from OpenGLContext.passes.renderpass import webgpu_pass
@@ -440,6 +439,7 @@ class TestOnTheDevice:
         aside = captured(position=(2.5, 6.0, 0.01), orientation=(1.0, 0.0, 0.0, -1.5707), fieldOfView=0.2)
         assert np.abs(wide - aside).mean() < 0.05 * wide.mean(), (wide.mean(), aside.mean())
 
+    @pytest.mark.needs_api('webgpu')
     def test_a_capture_holds_a_colour_background_where_the_zone_is_open_to_it(self):
         from OpenGLContext.passes.renderpass import webgpu_pass
 
@@ -453,6 +453,7 @@ class TestOnTheDevice:
         red, green, blue = (float(v) for v in above[above.shape[0] // 2, above.shape[1] // 2, :3])
         assert red > 0.4 and green < 0.1 * red and blue < 0.1 * red, (red, green, blue)
 
+    @pytest.mark.needs_api('webgpu')
     def test_a_zone_lit_by_an_image_light_has_it_in_a_layer(self):
         from OpenGLContext.passes.renderpass import webgpu_pass
 
@@ -464,6 +465,7 @@ class TestOnTheDevice:
             assert layers is not None and [kind for kind, _light in layers.sources.values()] == ['light']
             assert pass_._probe.layers == 2
 
+    @pytest.mark.needs_api('webgpu')
     def test_a_probe_made_again_is_filled_again_from_what_its_layers_were_made_from(self):
         from OpenGLContext.passes.renderpass import webgpu_pass
 

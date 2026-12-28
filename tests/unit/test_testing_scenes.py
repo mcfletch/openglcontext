@@ -5,15 +5,9 @@ import numpy as np
 import pytest
 
 from OpenGLContext.scenegraph import basenodes
-from OpenGLContext.testing.glcontext import profile_unavailable
 from OpenGLContext.testing.scenes import draw_scene, drawn_image, scene_context
 
-
-@pytest.fixture(autouse=True)
-def core():
-    refused = profile_unavailable('core')
-    if refused:
-        pytest.skip(refused)
+pytestmark = pytest.mark.needs_api('gl')
 
 
 def _red_box():

@@ -10,21 +10,15 @@ import pytest
 from OpenGLContext.loaders.loader import Loader
 from OpenGLContext.passes import webgputemporal
 from OpenGLContext.passes.renderpass import webgpu_pass
-from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from OpenGLContext.rendersettings import merged
+
+pytestmark = pytest.mark.needs_api('webgpu')
 
 SPHERE = b"""<X3D version='4.0'><Scene><Shape><Appearance><Material emissiveColor='1 1 1'/></Appearance>
 <Sphere radius='1.2'/></Shape></Scene></X3D>"""
 WINDOW = (160, 96)
 LOGGER = 'OpenGLContext.passes.webgpupass'
-
-
-@pytest.fixture(autouse=True)
-def webgpu_is_available():
-    reason = api_unavailable('webgpu')
-    if reason:
-        pytest.skip(reason)
 
 
 class CostModel:

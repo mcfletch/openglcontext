@@ -7,21 +7,14 @@ pytest.importorskip('OpenGL.vk')
 from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
 from OpenGLContext.scenegraph import basenodes  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial  # noqa: E402 after the skip
-from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
 from tests.unit import webgpu_scenes as scenes  # noqa: E402 after the skip
 from tests.unit.test_webgpu_mesh_pool import triangle  # noqa: E402 after the skip
 
+pytestmark = pytest.mark.needs_api('vulkan', prefer='software', validation=True)
+
 SIZE = (64, 64)
 GREEN, RED = (0.0, 1.0, 0.0), (1.0, 0.0, 0.0)
-
-
-@pytest.fixture(autouse=True)
-def available(monkeypatch):
-    reason = vulkan_unavailable(prefer='software')
-    if reason:
-        pytest.skip(reason)
-    monkeypatch.setenv('OPENGLCONTEXT_VULKAN_VALIDATION', '1')
 
 
 def appearance(colour):

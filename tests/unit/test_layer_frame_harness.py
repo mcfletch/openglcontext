@@ -7,16 +7,10 @@ import sys
 import numpy as np
 import pytest
 
-from OpenGLContext.testing.glcontext import profile_unavailable
 from OpenGLContext.testing.scenes import draw_scene, drawn_image, scene_context
 from tests.helpers import _layer_frame_harness as harness
 
-
-@pytest.fixture(autouse=True)
-def core():
-    refused = profile_unavailable('core')
-    if refused:
-        pytest.skip(refused)
+pytestmark = pytest.mark.needs_api('gl')
 
 
 @pytest.mark.parametrize('name', sorted(harness.SCENES))

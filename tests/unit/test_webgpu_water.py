@@ -4,7 +4,6 @@ import pytest
 
 from OpenGLContext.passes import webgpuscene, webgpushadow, webgpustate
 from OpenGLContext.scenegraph.water import CHOPPY, FLOWING, STILL
-from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.unit import webgpu_water_scenes as water
 from OpenGLContext.render.device import ShaderStage
@@ -62,13 +61,6 @@ class TestTheWaveOfADraw:
         assert points[:, 1].min() == pytest.approx(-CHOPPY.amplitude * 2.0, abs=1e-5)
 
 
-@pytest.fixture
-def webgpu_is_available():
-    reason = api_unavailable('webgpu')
-    if reason:
-        pytest.skip(reason)
-
-
 def frames(children, edit=None, count=3):
     """The last frame before and after ``edit`` of a scene, as ints."""
     with scene_context(children, size=SIZE, api='webgpu', ibl='off', shadows=False, planarReflections=False) as context:
@@ -94,23 +86,27 @@ def entry_of(description, stage):
 
 @pytest.mark.usefixtures('webgpu_is_available')
 class TestEditingAnInput:
+    @pytest.mark.needs_api('webgpu')
     def test_the_time(self):
         mesh, scene = choppy()
         before, after = frames(scene, lambda: setattr(mesh, 'wave_time', 1.7))
         assert np.abs(before - after).max() > 8
 
+    @pytest.mark.needs_api('webgpu')
     def test_the_amplitude_of_the_style(self):
         mesh, scene = choppy()
         style = mesh.waveStyle.varied(amplitude=0.05)
         before, after = frames(scene, lambda: setattr(mesh, 'waveStyle', style))
         assert np.abs(before - after).max() > 8
 
+    @pytest.mark.needs_api('webgpu')
     def test_the_steepness_of_a_style_node(self):
         mesh = water.sheet(CHOPPY.varied(name='mine'), when=0.4)
         scene = [water.seen_from(), water.sun(), water.bed(), water.body(mesh)]
         before, after = frames(scene, lambda: setattr(mesh.waveStyle, 'steepness', 0.3))
         assert np.abs(before - after).max() > 4
 
+    @pytest.mark.needs_api('webgpu')
     def test_taking_the_style_away_leaves_a_flat_sheet(self):
         from vrml import node
 
@@ -118,6 +114,7 @@ class TestEditingAnInput:
         before, after = frames(scene, lambda: setattr(mesh, 'waveStyle', node.NULL))
         assert np.abs(before - after).max() > 8
 
+    @pytest.mark.needs_api('webgpu')
     def test_the_wave_does_not_move_the_ground_beside_it(self):
         mesh, scene = choppy()
         ground = frames(scene[:3])[0][40:, :8]
@@ -145,14 +142,17 @@ class TestWhatThePipelinesAreMadeFor:
             drawn_image(context)
         return made
 
+    @pytest.mark.needs_api('webgpu')
     def test_water_is_drawn_by_a_pipeline_with_the_wave_and_the_ground_beside_it_by_one_without(self):
         found = {int(d.constants['FEATURES']) & webgpustate.STATE_FEATURES for d in self.pipelines(choppy()[1]) if entry_of(d, ShaderStage.FRAGMENT) in ('fragment_main', 'fragment_weighted')}
         assert found == {0, webgpustate.READS_STATE | webgpustate.MIRRORS | webgpustate.WAVES}, 'water mirrors the scene as well'
 
+    @pytest.mark.needs_api('webgpu')
     def test_water_casts_through_the_vertex_stage_that_moves_it(self):
         entries = {entry_of(d, ShaderStage.VERTEX) for d in self.pipelines(choppy()[1]) if entry_of(d, ShaderStage.FRAGMENT) is None}
         assert 'shadow_waved_vertex' in entries
 
+    @pytest.mark.needs_api('webgpu')
     def test_water_is_never_an_instanced_draw(self):
         sheets = [water.body(water.sheet(CHOPPY, when=0.0, extent=1.0 + index)) for index in range(6)]
         entries = {entry_of(d, ShaderStage.VERTEX) for d in self.pipelines([water.seen_from(), water.sun(), *sheets])}

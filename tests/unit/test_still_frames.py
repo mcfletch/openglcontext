@@ -12,17 +12,11 @@ import pytest
 
 from OpenGLContext.passes.reflectionplanner import SETTLE_FRAMES
 from OpenGLContext.scenegraph import basenodes
-from OpenGLContext.testing.glcontext import profile_unavailable
 from OpenGLContext.testing.scenes import scene_context
 from OpenGLContext.testing.stillframe import check_still_frame
 from tests.unit.test_failing_layers import _mirror_room
 
-
-@pytest.fixture(autouse=True)
-def core():
-    refused = profile_unavailable('core')
-    if refused:
-        pytest.skip(refused)
+pytestmark = pytest.mark.needs_api('gl')
 
 
 def _look(colour):

@@ -20,10 +20,11 @@ from OpenGLContext.scenegraph.imagedata import ImageDataTexture
 from OpenGLContext.scenegraph.pbrmesh import PBRMesh
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.scenegraph.water.surface import WaterStyle
-from OpenGLContext.testing.glcontext import profile_unavailable
 from OpenGLContext.testing.memo import check_memo_inputs
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from OpenGLContext.rendersettings import merged
+
+pytestmark = pytest.mark.needs_api('gl')
 
 
 def _quad(x=0.0, y=0.0, z=0.0, half=1.0):
@@ -156,13 +157,6 @@ def test_a_node_that_is_not_a_shape_is_not():
 
 
 # --- what it draws ------------------------------------------------------------
-
-@pytest.fixture(autouse=True)
-def core():
-    refused = profile_unavailable('core')
-    if refused:
-        pytest.skip(refused)
-
 
 def _scene(fillers):
     """A green backdrop with a half-clear masked card before it and `fillers` small quads"""

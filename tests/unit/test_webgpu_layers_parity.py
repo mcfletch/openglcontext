@@ -9,9 +9,10 @@ from typing import NamedTuple
 import numpy as np
 import pytest
 
-from OpenGLContext.testing.glcontext import api_unavailable
 from tests.unit import webgpu_layer_scenes as scenes
 from tests.unit.test_webgpu_parity import MAX_DIFFERENCE, MAX_MEAN, MAX_SHARE_OVER_ONE, assert_the_wires_match, render
+
+pytestmark = pytest.mark.needs_api('gl', 'webgpu', software=True)
 
 #: Scenes whose pictures differ more than the default allows, as (largest difference, mean, share of pixels over 1).
 class Tolerance(NamedTuple):
@@ -48,14 +49,6 @@ TOLERANCE.update({name: CUTOUTS for name in scenes.VEGETATION})
 TOLERANCE.update({name: Tolerance(2, 0.2, 0.001, 64) for name in scenes.VIEWS if 'grid' in name})
 #: A tree's foliage is many small cutouts, so there are more edge pixels.
 TOLERANCE.update({name: Tolerance(4, 1.5, 0.25, 250) for name in scenes.VEGETATION if name.startswith('tree')})
-
-
-@pytest.fixture(autouse=True)
-def both_apis_are_available():
-    for api in ('gl', 'webgpu'):
-        reason = api_unavailable(api, software=True)
-        if reason:
-            pytest.skip(reason)
 
 
 @pytest.mark.parametrize('name', sorted(scenes.SCENES))

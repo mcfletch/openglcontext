@@ -15,7 +15,6 @@ from OpenGLContext.contextdefinition import ContextDefinition
 from OpenGLContext.move import modes, smooth
 from OpenGLContext.move.navigationdefinition import Navigation
 from OpenGLContext.move.viewplatformmixin import ViewPlatformMixin
-from OpenGLContext.testing.glcontext import profile_unavailable
 from OpenGLContext.testing.scenes import scene_context
 from OpenGLContext.ui.toolpalette import ModeSelector
 
@@ -183,16 +182,9 @@ class TestTheModeSelector:
         assert [str(button.tool) for button in selector.buttons()] == ['walk', 'fly']
 
 
-@pytest.fixture
-def core_profile():
-    """Skip where this machine opens no core-profile context."""
-    refused = profile_unavailable('core')
-    if refused:
-        pytest.skip(refused)
-
-
 class TestOnScreenControls:
-    def test_a_context_puts_the_selector_up(self, core_profile):
+    @pytest.mark.needs_api('gl')
+    def test_a_context_puts_the_selector_up(self):
         """Every context has the overlay stack the selector is drawn on."""
         with scene_context([], navigation=Navigation(
                 modes=['walk', 'fly'], modeSwitching=['controls'])) as context:

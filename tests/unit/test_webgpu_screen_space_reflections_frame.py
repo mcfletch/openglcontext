@@ -8,16 +8,10 @@ import pytest
 
 from OpenGLContext.passes.renderpass import webgpu_pass
 from OpenGLContext.render.device import TextureFormat
-from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.unit.test_screen_space_reflections_frame import SIZE, redness, room, room_without_an_environment, varnished_room
 
-
-@pytest.fixture(autouse=True)
-def webgpu_is_available(built_at_once):
-    reason = api_unavailable('webgpu')
-    if reason:
-        pytest.skip(reason)
+pytestmark = [pytest.mark.needs_api('webgpu'), pytest.mark.usefixtures('built_at_once')]
 
 
 def frames(count, **definition):

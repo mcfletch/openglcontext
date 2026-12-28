@@ -6,16 +6,10 @@ import numpy as np
 import pytest
 
 from OpenGLContext.scenegraph import basenodes
-from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import draw_scene, drawn_image, scene_context, settled_image
 from tests.unit import webgpu_scenes as scenes
 
-
-@pytest.fixture(autouse=True)
-def webgpu_is_available():
-    reason = api_unavailable('webgpu')
-    if reason:
-        pytest.skip(reason)
+pytestmark = pytest.mark.needs_api('webgpu')
 
 
 def drawn(children, frames=2, **definition):

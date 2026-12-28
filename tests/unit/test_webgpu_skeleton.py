@@ -15,20 +15,14 @@ from OpenGLContext.loaders.gltf import load_gltf, parse_gltf
 from OpenGLContext.loaders.gltf.animation import quat_xyzw_to_vrml_rows
 from OpenGLContext.passes.renderpass import webgpu_pass
 from OpenGLContext.scenegraph.basenodes import DirectionalLight, Transform
-from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.helpers._crowd_asset import crowd_character_glb
 from tests.unit._character_assets import skinned_bar_glb
 
+pytestmark = pytest.mark.needs_api('webgpu')
+
 SIZE = (96, 96)
 MATRIX_BYTES = 64
-
-
-@pytest.fixture(autouse=True)
-def webgpu_is_available():
-    reason = api_unavailable('webgpu')
-    if reason:
-        pytest.skip(reason)
 
 
 def read(device, buffer, size):

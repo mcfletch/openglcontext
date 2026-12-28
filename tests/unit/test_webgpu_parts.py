@@ -4,20 +4,11 @@ import numpy as np
 import pytest
 
 from OpenGLContext.events.mouseevents import MouseButtonEvent
-from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import draw_scene, drawn_image, scene_context
 from tests.unit import webgpu_scenes as scenes
 
 SIZE = (96, 96)
 DEPTH_TOLERANCE = 1e-5
-
-
-@pytest.fixture
-def both_apis_are_available():
-    for api in ('gl', 'webgpu'):
-        reason = api_unavailable(api)
-        if reason:
-            pytest.skip(reason)
 
 
 def colour_of(path):
@@ -57,7 +48,7 @@ def clicked(api, scene, points):
 POINTS = [(48, 48), (6, 6), (20, 70), (80, 30)]
 
 
-@pytest.mark.usefixtures('both_apis_are_available')
+@pytest.mark.needs_api('gl', 'webgpu')
 @pytest.mark.parametrize('name', sorted(scenes.LAYER_PICK_SCENES))
 def test_a_pick_is_resolved_through_the_layer_that_drew_it_as_on_desktop_gl(name):
     desktop = clicked('gl', scenes.LAYER_PICK_SCENES[name](), POINTS)
@@ -70,13 +61,8 @@ def test_a_pick_is_resolved_through_the_layer_that_drew_it_as_on_desktop_gl(name
         assert webgpu[point][2] == pytest.approx(desktop[point][2], abs=DEPTH_TOLERANCE), 'the depth at %s' % (point,)
 
 
+@pytest.mark.needs_api('webgpu')
 class TestThePartsOfAFrame:
-    @pytest.fixture(autouse=True)
-    def webgpu_is_available(self):
-        reason = api_unavailable('webgpu')
-        if reason:
-            pytest.skip(reason)
-
     def plan(self, scene, **definition):
         from OpenGLContext.passes.renderpass import webgpu_pass
 
@@ -155,13 +141,8 @@ class TestThePartsOfAFrame:
         assert sorted(draw.first_instance for plan in planned.stack for draw in plan.pick_draws) == [1, 2]
 
 
+@pytest.mark.needs_api('webgpu')
 class TestSeveralViews:
-    @pytest.fixture(autouse=True)
-    def webgpu_is_available(self):
-        reason = api_unavailable('webgpu')
-        if reason:
-            pytest.skip(reason)
-
     def drawn(self, scene, base, **definition):
         image = draw_scene(scene, size=(128, 128), api='webgpu', ibl='off', base=base, frames=3, **definition)
         return image.astype(int)
@@ -203,7 +184,7 @@ def clicked_in_views(api, children, points, base):
     return found
 
 
-@pytest.mark.usefixtures('both_apis_are_available')
+@pytest.mark.needs_api('gl', 'webgpu')
 def test_a_pick_in_each_view_finds_the_shape_and_depth_it_finds_on_desktop_gl():
     # Points over the box and the sphere in each of the four views, and over nothing.
     points = [(x, y) for y in (20, 44, 84, 108) for x in (10, 30, 50, 74, 94, 114)]

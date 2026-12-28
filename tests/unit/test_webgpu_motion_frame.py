@@ -10,20 +10,14 @@ from OpenGLContext.loaders import gltf
 from OpenGLContext.passes.renderpass import webgpu_pass
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
-from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.unit._character_assets import skinned_bar_glb
 from tests.unit.test_webgpu_temporal_frame import drawn
 from OpenGLContext.rendersettings import merged
 
+pytestmark = pytest.mark.needs_api('webgpu')
+
 SIZE = 96
-
-
-@pytest.fixture(autouse=True)
-def webgpu_is_available():
-    reason = api_unavailable('webgpu')
-    if reason:
-        pytest.skip(reason)
 
 
 def ball():

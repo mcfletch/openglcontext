@@ -18,15 +18,9 @@ from tests.unit import webgpu_scenes as scenes  # noqa: E402 after the skip
 from tests.unit.test_webgpu_mesh_pool import triangle  # noqa: E402 after the skip
 from tests.unit.requirednative import native_core, use_core
 
+pytestmark = pytest.mark.needs_api('vulkan', prefer='software', validation=True)
+
 SIZE = (64, 64)
-
-
-@pytest.fixture(autouse=True)
-def available(monkeypatch):
-    reason = vulkan_unavailable(prefer='software')
-    if reason:
-        pytest.skip(reason)
-    monkeypatch.setenv('OPENGLCONTEXT_VULKAN_VALIDATION', '1')
 
 
 def colour(n):

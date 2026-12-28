@@ -11,8 +11,9 @@ from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the 
 from OpenGLContext.scenegraph import basenodes  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.pbrmesh import PBRMesh  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial  # noqa: E402 after the skip
-from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context, settled_image  # noqa: E402 after the skip
+
+pytestmark = pytest.mark.needs_api('vulkan', prefer='software', validation=True)
 
 #: Meshes a side of the grid, and the picture a side: a cell is 19 pixels and the cube in it 6 to 12.
 SIDE = 10
@@ -21,14 +22,6 @@ SIZE = (240, 240)
 HALF, GROWTH = 0.18, 0.002
 HEIGHT = 8.0
 FIELD_OF_VIEW = math.pi / 2
-
-
-@pytest.fixture(autouse=True)
-def available(monkeypatch):
-    reason = vulkan_unavailable(prefer='software')
-    if reason:
-        pytest.skip(reason)
-    monkeypatch.setenv('OPENGLCONTEXT_VULKAN_VALIDATION', '1')
 
 
 def cube(half):

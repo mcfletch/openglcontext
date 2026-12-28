@@ -18,15 +18,10 @@ from tests.unit.test_taau_quality import (
 )
 from OpenGLContext.rendersettings import merged
 
+pytestmark = pytest.mark.needs_api('webgpu')
+
 SPHERE = b"""<X3D version='4.0'><Scene><Shape><Appearance><Material emissiveColor='1 1 1'/></Appearance>
 <Sphere radius='1.2'/></Shape></Scene></X3D>"""
-
-
-@pytest.fixture(autouse=True)
-def webgpu_is_available():
-    reason = api_unavailable('webgpu')
-    if reason:
-        pytest.skip(reason)
 
 
 def frames(count, **definition):

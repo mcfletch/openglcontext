@@ -7,17 +7,11 @@ from OpenGLContext.passes import renderpass
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.particles import ParticleEmitter
 from OpenGLContext.scenegraph.particleswarm import swarms_of
-from OpenGLContext.testing.glcontext import profile_unavailable
 from OpenGLContext.testing.scenes import scene_context
 
+pytestmark = pytest.mark.needs_api('gl')
+
 ENVIRONMENT = {'OPENGLCONTEXT_RENDERER': 'pbr', 'OPENGLCONTEXT_IBL': 'off', 'OPENGLCONTEXT_SHADOWS': '0'}
-
-
-@pytest.fixture
-def core():
-    refused = profile_unavailable('core')
-    if refused:
-        pytest.skip(refused)
 
 
 def _lamps(count, **look):
@@ -34,19 +28,19 @@ def _swarms_after_frames(children):
         return len(swarms_of(renderpass.current_pass()))
 
 
-def test_two_emitters_of_an_additive_look_are_drawn_as_one_swarm(core):
+def test_two_emitters_of_an_additive_look_are_drawn_as_one_swarm():
     assert _swarms_after_frames(_lamps(2, blending='additive')) == 1
 
 
-def test_two_emitters_of_a_blended_look_are_drawn_each_by_itself(core):
+def test_two_emitters_of_a_blended_look_are_drawn_each_by_itself():
     assert _swarms_after_frames(_lamps(2, blending='alpha')) == 0
 
 
-def test_four_emitters_of_a_blended_look_are_drawn_as_one_swarm(core):
+def test_four_emitters_of_a_blended_look_are_drawn_as_one_swarm():
     assert _swarms_after_frames(_lamps(4, blending='alpha')) == 1
 
 
-def test_two_emitters_of_an_additive_look_under_different_clip_planes_are_not_one_swarm(core):
+def test_two_emitters_of_an_additive_look_under_different_clip_planes_are_not_one_swarm():
     clipped = basenodes.Transform(translation=(-0.5, 0.0, -4.0), children=[
         basenodes.ClipPlane(plane=(-1.0, 0.0, 0.0, 0.0)),
         ParticleEmitter(rate=30.0, lifetime=1.0, speed=1.0, worldSpace=True, maxParticles=40, seed=1, blending='additive')])

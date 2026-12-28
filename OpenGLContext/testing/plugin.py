@@ -81,7 +81,7 @@ import contextlib
 import os
 import time
 import warnings
-from collections.abc import Callable, Generator, Iterator, Mapping
+from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
 from typing import Any, Literal, Optional, get_args
 
 import pytest
@@ -403,7 +403,37 @@ def numpy_error_state(request: Any) -> Iterator[None]:
         yield
 
 
+#: The environment variable ``needs_api(validation=True)`` sets for its test.
+VULKAN_VALIDATION = 'OPENGLCONTEXT_VULKAN_VALIDATION'
+
+
+def api_skip_reason(apis: Sequence[str], *, software: bool = False, prefer: str = '',
+                    profile: str = 'core', validation: bool = False) -> str | None:
+    """Why this machine lacks one of ``apis``, the arguments of a ``needs_api`` marker, or ``None``.
+
+    Each API is asked in turn with :func:`~OpenGLContext.testing.glcontext.api_unavailable`, for desktop GL about
+    ``profile`` and with ``software`` about a CPU rasteriser.  ``prefer`` names the adapter a WebGPU or Vulkan
+    device is asked for, as :func:`~OpenGLContext.testing.glcontext.vulkan_unavailable` takes it.  ``validation``
+    changes no answer.
+    """
+    for api in apis:
+        if prefer and api == 'webgpu':
+            reason = glcontext.webgpu_unavailable(prefer)
+        elif prefer and api == 'vulkan':
+            reason = glcontext.vulkan_unavailable(prefer=prefer)
+        else:
+            reason = glcontext.api_unavailable(api, profile, software=software)
+        if reason:
+            return reason
+    return None
+
+
 def pytest_configure(config: Any) -> None:
+    config.addinivalue_line(
+        'markers',
+        'needs_api(*apis, software=False, prefer=\'\', profile=\'core\', validation=False): '
+        'the test needs a context of each API named, and is skipped with the reason where '
+        'the machine has none; validation=True switches the Vulkan validation layer on for it')
     config.addinivalue_line(
         'markers',
         'performance: asserts how fast something draws, so it needs a GPU to '
@@ -606,7 +636,14 @@ def pytest_runtest_call(item: Any) -> Iterator[None]:
 
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_setup(item: Any) -> Iterator[None]:
-    """In a run that refuses desktop OpenGL, a fixture that makes a desktop backend skips its test."""
+    """Skip a ``needs_api`` test where an API is missing, before any fixture of it is made.
+
+    In a run that refuses desktop OpenGL, a fixture that makes a desktop backend also skips its test.
+    """
+    for marker in item.iter_markers('needs_api'):
+        reason = api_skip_reason(marker.args, **marker.kwargs)
+        if reason:
+            raise pytest.skip.Exception(reason, _use_item_location=True)
     before = _refusals(item)
     try:
         return (yield)
@@ -893,6 +930,13 @@ def _no_desktop_gl_marker(request: pytest.FixtureRequest) -> None:
     """Apply :func:`no_desktop_gl` to a test marked ``no_desktop_gl``, before the fixtures it asks for."""
     if request.node.get_closest_marker('no_desktop_gl') is not None:
         request.getfixturevalue('no_desktop_gl')
+
+
+@pytest.fixture(autouse=True)
+def _needs_api_validation(request: pytest.FixtureRequest) -> None:
+    """Switch the Vulkan validation layer on for a test marked ``needs_api(..., validation=True)``."""
+    if any(marker.kwargs.get('validation') for marker in request.node.iter_markers('needs_api')):
+        request.getfixturevalue('monkeypatch').setenv(VULKAN_VALIDATION, '1')
 
 
 @pytest.fixture

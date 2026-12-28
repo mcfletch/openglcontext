@@ -9,22 +9,15 @@ import numpy as np
 import pytest
 
 from OpenGLContext.events.mouseevents import MouseButtonEvent
-from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import scene_context
 from tests.unit import webgpu_scenes as scenes
+
+pytestmark = pytest.mark.needs_api('gl', 'webgpu')
 
 SIZE = (96, 96)
 #: The window depth the two APIs agree on: a 24 bit depth buffer on one and 32 bit float on the other, 6e-8 apart at most.
 DEPTH_TOLERANCE = 1e-5
 POINTS = [(x, y) for y in (10, 34, 48, 62, 86) for x in (10, 34, 48, 62, 86)]
-
-
-@pytest.fixture(autouse=True)
-def both_apis_are_available():
-    for api in ('gl', 'webgpu'):
-        reason = api_unavailable(api)
-        if reason:
-            pytest.skip(reason)
 
 
 def picked(api, children, points=POINTS, **definition):

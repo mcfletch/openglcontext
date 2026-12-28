@@ -10,7 +10,6 @@ from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.imagedata import ImageDataTexture
 from OpenGLContext.scenegraph.pbrmesh import PBRMesh
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
-from OpenGLContext.testing.glcontext import api_unavailable, vulkan_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context, settled_image
 from tests.unit import webgpu_scenes as scenes
 
@@ -286,14 +285,8 @@ class TestAhead:
         assert webgpuprepare.take_picture(texture) is not None
 
 
+@pytest.mark.needs_api('vulkan', prefer='software', validation=True)
 class TestWhileAViewLoads:
-    @pytest.fixture(autouse=True)
-    def available(self, monkeypatch):
-        reason = vulkan_unavailable(prefer='software')
-        if reason:
-            pytest.skip(reason)
-        monkeypatch.setenv('OPENGLCONTEXT_VULKAN_VALIDATION', '1')
-
     def test_a_frame_is_drawn_without_the_shape_whose_picture_is_still_being_read(self, monkeypatch):
         hand_over_everything(monkeypatch)
         near, _shape, _texture = tile(-1.2)
@@ -309,13 +302,8 @@ class TestWhileAViewLoads:
             assert not context.windowsystem.device.messages
 
 
+@pytest.mark.needs_api('webgpu')
 class TestInTheFrame:
-    @pytest.fixture(autouse=True)
-    def available(self):
-        reason = api_unavailable('webgpu')
-        if reason:
-            pytest.skip(reason)
-
     def test_a_tile_primed_before_it_is_mounted_is_drawn_with_nothing_read_in_the_frame(self, monkeypatch):
         with scene_context([scenes.sun()], size=(32, 32), api='webgpu', ibl='off') as context:
             drawn_image(context)

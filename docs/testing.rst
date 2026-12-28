@@ -290,8 +290,19 @@ names the context it switches to.
 Test markers
 ------------
 
-Five markers say what a test needs from the machine, so a run can select the
+Six markers say what a test needs from the machine, so a run can select the
 tests the machine can run.
+
+``needs_api(*apis, software=False, prefer='', profile='core', validation=False)``
+   The test needs a context or a device of each API named: ``gl``, ``gles``,
+   ``webgpu`` or ``vulkan``. It is skipped, with the reason, before any of its
+   fixtures is made, where the machine lacks one. ``software=True`` asks for a
+   CPU rasteriser (:ref:`testing-software-rasteriser`), ``prefer`` names the
+   WebGPU or Vulkan adapter to ask about, and ``profile`` the desktop GL
+   profile. ``validation=True`` sets ``OPENGLCONTEXT_VULKAN_VALIDATION=1`` for
+   the test. A module whose tests all need the same API names it once::
+
+      pytestmark = pytest.mark.needs_api('webgpu')
 
 ``gl_context(profile=..., backend=..., **options)``
    The test is about one kind of context. The options are set for the test,
