@@ -110,12 +110,13 @@ def build_command(
 ) -> list[str]:
     """Build command to run a test script.
 
+    A run that has every Python process measure itself (``COVERAGE_PROCESS_START``) gets no
+    wrapper, since two measurements in one process conflict.
+
     Args:
         script_path: Path to the test script
         args: Additional command-line arguments
-        with_coverage: Whether to wrap with coverage collection. A run that has
-            every Python process measure itself (``COVERAGE_PROCESS_START``)
-            needs no wrapper, and two measurements in one process conflict
+        with_coverage: Whether to wrap with coverage collection
         coverage_source: Source directory for coverage
 
     Returns:

@@ -11,22 +11,22 @@ What a channel drives
 
 ``target`` is an object the document holds, and ``path`` the property of it:
 
-========================  ==========================================  =========================
-target                    path                                        written as
-========================  ==========================================  =========================
-a ``SceneNode``           ``translation``, ``rotation``, ``scale``    the node's own channel
-a ``SceneNode`` with a    ``intensity``, ``color``, ``range``         ``KHR_animation_pointer``
-``PunctualLight``                                                     on the light
-a ``SceneNode``           any other node property,                    ``KHR_animation_pointer``
+========================  ============================================  =========================
+target                    path                                          written as
+========================  ============================================  =========================
+a ``SceneNode``           ``translation``, ``rotation``, ``scale``      the node's own channel
+a ``SceneNode`` with a    ``intensity``, ``color``, ``range``           ``KHR_animation_pointer``
+``PunctualLight``                                                       on the light
+a ``SceneNode``           any other node property,                      ``KHR_animation_pointer``
                           ``extensions/KHR_node_visibility/visible``
-a material                a property of the glTF material:            ``KHR_animation_pointer``
-                          ``emissiveFactor``,                         on every glTF material
-                          ``extensions/KHR_materials_emissive_       written from it
+a material                a property of the glTF material:              ``KHR_animation_pointer``
+                          ``emissiveFactor``,                           on every glTF material
+                          ``extensions/KHR_materials_emissive_          written from it
                           strength/emissiveStrength``,
                           ``pbrMetallicRoughness/baseColorTexture/
                           extensions/KHR_texture_transform/offset``
-None                      a JSON pointer, ``/materials/2/...``        ``KHR_animation_pointer``
-========================  ==========================================  =========================
+None                      a JSON pointer, ``/materials/2/...``          ``KHR_animation_pointer``
+========================  ============================================  =========================
 
 The node, light or material is the object that was written to the same document;
 the writer finds its index. A light two nodes share (two identical
