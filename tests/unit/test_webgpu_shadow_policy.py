@@ -93,7 +93,7 @@ class TestWhatALightReaches:
     def test_no_casters_are_reached_by_none_of_them_and_a_light_that_cannot_tell_keeps_its_map(self):
         class Unsure:
             def effectiveRange(self):
-                raise RuntimeError('no range')
+                return None
 
         assert webgpushadow.light_reaches_casters(Unsure(), (0, 0, 0), box((900.0, 0.0, 0.0)).reshape(1, 8, 3))
 

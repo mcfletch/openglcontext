@@ -172,6 +172,7 @@ class TestWhatTheWindowMakesOfASize:
 
 
 class TestAMalformedNode:
+    @pytest.mark.tolerates_failures
     def test_one_bad_node_does_not_stop_the_others(self, caplog):
         class _Broken(lod.LOD):
             def selectAt(self, _distance, _scale, _tangent):
@@ -185,6 +186,7 @@ class TestAMalformedNode:
         assert working.whichLevel == 1
         assert 'could not place an LOD node' in caplog.text
 
+    @pytest.mark.tolerates_failures
     def test_a_bad_node_is_reported_once_not_every_frame(self, caplog):
         class _Broken(lod.LOD):
             def selectAt(self, _distance, _scale, _tangent):
@@ -307,6 +309,7 @@ class TestChoosingForEveryNodeInOnePass:
 
         assert (near.whichLevel, far.whichLevel) == (1, 2)
 
+    @pytest.mark.tolerates_failures
     def test_a_path_that_cannot_say_where_it_is_is_left_out(self, caplog):
         class _Unplaceable(_MovablePath):
             def transformMatrix(self):

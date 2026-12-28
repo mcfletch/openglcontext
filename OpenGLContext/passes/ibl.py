@@ -47,7 +47,7 @@ from OpenGLContext import renderoptions
 from OpenGLContext.passes.shaderpass import preprocess_shader
 from OpenGLContext.render import draws
 from OpenGLContext.render.backend import current_gl
-from OpenGLContext.strictfailures import release_or_log, reraise_if_strict
+from OpenGLContext.strictfailures import release_or_log
 
 log = logging.getLogger(__name__)
 
@@ -258,8 +258,8 @@ def resolve_equirect_source() -> Optional[np.ndarray]:
 
     A node-registered panorama (:func:`set_equirect_env`) wins; otherwise
     ``OPENGLCONTEXT_ENV_HDR`` is decoded. Returns an ``(H, W, 3)`` float32 array or
-    None when no equirect source is configured. Never raises -- a bad
-    ``OPENGLCONTEXT_ENV_HDR`` is logged and treated as unset.
+    None when no equirect source is configured. An ``OPENGLCONTEXT_ENV_HDR``
+    that cannot be fetched or decoded is logged and treated as unset.
     """
     arr = get_equirect_env()
     if arr is not None:
@@ -268,8 +268,7 @@ def resolve_equirect_source() -> Optional[np.ndarray]:
     if src:
         try:
             return load_equirect_hdr(src)
-        except Exception as err:  # noqa: BLE001 an application's file: the probe is built from the sky without it
-            reraise_if_strict()
+        except (OSError, ValueError, ImportError, RuntimeError) as err:
             log.error("failed to load OPENGLCONTEXT_ENV_HDR %r: %s", src, err)
     return None
 

@@ -8,6 +8,7 @@ accessors and the buffer-path early-outs. The GL-driven pick paths live in
 """
 import numpy as np
 
+from OpenGLContext.scenegraph.boundingvolume import UnboundedObject
 from OpenGLContext.arrays import identity
 from OpenGLContext.events import mouseevents
 from OpenGLContext.passes.selection import (
@@ -201,7 +202,7 @@ class _Vol:
 
 class _RaisingVol:
     def getPoints(self):
-        raise ValueError("no bounds")
+        raise UnboundedObject("no bounds")
 
 
 def _record(bvolume):

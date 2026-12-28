@@ -8,6 +8,7 @@ import logging
 
 import pytest
 
+from OpenGLContext.render import backend as render_backend
 from OpenGLContext.passes import _flat
 from OpenGLContext.render import immediate
 from OpenGLContext.scenegraph import basenodes
@@ -29,12 +30,12 @@ class TestDisableObjectIdBlendHelper:
         """A driver without indexed enables keeps its blend state; the
         failure is logged rather than raised into the pass."""
         def boom(_attachment):
-            raise RuntimeError("no indexed blend")
+            raise render_backend.current_gl().api_error(description="no indexed blend")
         monkeypatch.setattr(immediate, 'disable_attachment_blend', boom)
         caplog.set_level(logging.DEBUG, logger=_flat.log.name)
         assert _flat.disable_object_id_blend() is None
-        assert [r.getMessage() for r in caplog.records] == [
-            'indexed blend disable unavailable: no indexed blend']
+        [record] = caplog.records
+        assert record.getMessage().startswith('indexed blend disable unavailable: ')
 
 
 @pytest.mark.parametrize('surface', [{'transparency': 0.5}, {'transmission': 0.9}], ids=['blended', 'transmissive'])

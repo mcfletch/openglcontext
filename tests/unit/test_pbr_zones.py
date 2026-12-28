@@ -1038,6 +1038,7 @@ class TestCaptures:
         assert zoned.zoneStage.captureTarget.ended == [False, False, True]
         assert zoned._ibl_probe.convolved == [1]
 
+    @pytest.mark.tolerates_failures
     def test_a_failed_capture_is_not_drawn_again_and_the_others_are_kept(self, caplog):
         def broken(_records):
             raise RuntimeError('no program')
@@ -1064,6 +1065,7 @@ class TestCaptures:
         zoned.disposeResources()
         assert target.released and zoned.zoneStage.captureTarget is None
 
+    @pytest.mark.tolerates_failures
     def test_a_zone_given_up_is_captured_again_once_the_probes_are_lost(self):
         def broken(_records):
             raise RuntimeError('no program')

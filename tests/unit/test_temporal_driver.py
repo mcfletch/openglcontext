@@ -177,6 +177,7 @@ def test_a_frame_not_drawn_jittered_is_not_resolved(definition):
     assert driver.resolve('scene', 'depth') is None
 
 
+@pytest.mark.tolerates_failures
 def test_a_failed_resolve_switches_the_option_off_and_drops_the_history(definition, caplog):
     class Broken(Resolver):
         def resolve(self, *args):

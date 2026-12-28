@@ -105,6 +105,7 @@ class TestWithNoDevice:
         priming.prime(group)
         assert seen == [shape]
 
+    @pytest.mark.tolerates_failures
     def test_a_preparer_that_fails_leaves_the_priming_to_finish(self, monkeypatch, caplog):
         monkeypatch.setattr(priming, '_PREPARERS', [])
 
@@ -215,6 +216,7 @@ class TestAhead:
         assert ahead.ready(first, None) and ahead.ready(second, None)
         assert read == [texture]
 
+    @pytest.mark.tolerates_failures
     def test_a_picture_that_cannot_be_read_leaves_the_shape_to_the_frame(self, ahead, monkeypatch, caplog):
         def broken(node):
             raise ValueError('broken picture')

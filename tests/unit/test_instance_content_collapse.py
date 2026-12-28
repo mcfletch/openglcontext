@@ -2,6 +2,7 @@
 that carry identical vertex content batch together (glTF repeated meshes, or the
 same primitive authored several times), keyed by content rather than identity.
 """
+import pytest
 import numpy as np
 
 from OpenGLContext.passes.instancing import (
@@ -75,6 +76,7 @@ class TestContentKeyFollowsTheMesh:
 
 
 class TestAContentKeyThatRaises:
+    @pytest.mark.tolerates_failures
     def test_the_failure_is_logged_once_for_the_kind_of_geometry(self, caplog):
         import logging
 

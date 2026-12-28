@@ -13,6 +13,7 @@ import sys
 
 import pytest
 
+from OpenGLContext.render.device import DeviceUnavailable
 from OpenGLContext.passes import shaderpass as SP
 from OpenGLContext.passes.pbrpass import pbr_feature_defines, PBR_OPTIONAL_FEATURES
 
@@ -136,7 +137,7 @@ class TestResolveShadowConfig:
         propagate the error -- it returns the safe 1-light, no-cube-array baseline."""
 
         def boom(_ctx):
-            raise RuntimeError("no context")
+            raise DeviceUnavailable("no context")
 
         monkeypatch.setattr(shadowcaps.ShadowCapabilities, 'detect', boom)
         n, cube = SP.resolve_shadow_config()
