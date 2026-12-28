@@ -60,11 +60,11 @@ where :math:`p_{\mathrm{ns}}` is the period. A queue family writes ``timestampVa
 Both values are masked to the valid bits before they are subtracted, and the counter wraps at that width, so the ticks are the difference modulo :math:`2^{\mathrm{bits}}`
 (``timestamp_ticks`` in ``OpenGLContext/backends/vulkan/device.py``, used by the timers and by ``scripts/gpu_pass_profile.py``). The engine writes each stamp at ``BOTTOM_OF_PIPE``, the stage that completes after the earlier commands have finished:
 
-.. literalinclude:: ../../OpenGLContext/backends/vulkan/device.py
+.. literalinclude:: ../../OpenGLContext/backends/vulkan/frame.py
    :language: python
    :pyobject: _VulkanFrame.stamp
    :lineno-match:
-   :caption: OpenGLContext/backends/vulkan/device.py, _VulkanFrame.stamp
+   :caption: OpenGLContext/backends/vulkan/frame.py, _VulkanFrame.stamp
 
 A stamp between two passes ends the first and starts the second. The time of a pass is therefore the time between the stamps around it, and it holds any wait the pass
 makes for a barrier on the pass before. The profile's pass times add up to less than the frame's GPU time by the gaps between passes. A query result is read after the frame has run, so
@@ -79,11 +79,11 @@ A pass that needs the GPU time of a stretch asks the device for a ``GpuTimer`` (
 A frame stamps index 0 before the passes, stamps index 1 after them and resolves the timer with a ``tag`` that says what the frame was drawn with. The next frames ``poll`` the timer, which
 collects the measurement without waiting once the GPU has finished the frame:
 
-.. literalinclude:: ../../OpenGLContext/backends/vulkan/device.py
+.. literalinclude:: ../../OpenGLContext/backends/vulkan/queries.py
    :language: python
    :pyobject: _VulkanTimer._collect
    :lineno-match:
-   :caption: OpenGLContext/backends/vulkan/device.py, _VulkanTimer._collect
+   :caption: OpenGLContext/backends/vulkan/queries.py, _VulkanTimer._collect
 
 A timer holds one measurement at a time. While one is outstanding (``idle`` is false) the next frame is not timed. ``milliseconds`` holds the newest value, ``reading`` counts the values
 read, and ``tag`` is the tag of the frame that produced the newest. Two passes use it:
