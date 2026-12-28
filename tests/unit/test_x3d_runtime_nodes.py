@@ -11,6 +11,7 @@ from OpenGLContext.events import keyboardevents, systemtime
 from OpenGLContext.loaders.loader import Loader
 from OpenGLContext.loaders.x3d import prototypes
 from OpenGLContext.scenegraph import x3druntime
+from tests.helpers.doubles import QueueContext
 
 
 @pytest.mark.parametrize('name', ['BooleanFilter', 'BooleanToggle', 'BooleanTrigger',
@@ -119,18 +120,6 @@ def test_a_string_sensor_observes_its_contexts_typing():
     for name in ('H', 'i', 'x', '<backspace>', '<numlock>', '<return>'):
         function(keypress(name))
     assert sensor.finalText == 'Hi'
-
-
-class QueueContext:
-    """A context's render queue and redraw requests, with no window"""
-
-    def __init__(self):
-        from OpenGLContext.events.renderqueue import RenderQueue  # noqa: PLC0415 kept with its use
-        self.renderQueue = RenderQueue()
-        self.redraws = 0
-
-    def triggerRedraw(self, force=0):
-        self.redraws += 1
 
 
 @pytest.mark.parametrize('name', sorted(x3druntime.followers.FOLLOWERS))

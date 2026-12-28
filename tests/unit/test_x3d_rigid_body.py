@@ -11,6 +11,7 @@ import pytest
 from OpenGLContext.loaders.loader import Loader
 from OpenGLContext.loaders.x3d import prototypes
 from OpenGLContext.physics import x3drigid
+from tests.helpers.doubles import QueueContext
 
 FRAME = 1.0 / 60.0
 
@@ -756,18 +757,6 @@ def test_the_parameters_a_collection_applies():
     assert plain.restitution == 0.0
     assert plain.frictions == (pytest.approx(0.5), pytest.approx(0.5))
     assert plain.error_correction is None and plain.softness is None
-
-
-class QueueContext:
-    """A context's render queue and redraw requests, with no window"""
-
-    def __init__(self):
-        from OpenGLContext.events.renderqueue import RenderQueue  # noqa: PLC0415 kept with its use
-        self.renderQueue = RenderQueue()
-        self.redraws = 0
-
-    def triggerRedraw(self, force=0):
-        self.redraws += 1
 
 
 def test_a_collection_steps_through_its_contexts_queue_on_the_engines_clock(monkeypatch):

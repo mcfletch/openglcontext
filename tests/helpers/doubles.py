@@ -1,6 +1,8 @@
 """Stand-ins more than one test module takes."""
 from typing import Any
 
+from OpenGLContext.events.renderqueue import RenderQueue
+
 
 class FakeClock:
     """A time source the test moves by hand: call it for the time, ``advance`` it to pass some."""
@@ -52,3 +54,14 @@ class PickMode:
 
     def __init__(self) -> None:
         self.context = PickContext()
+
+
+class QueueContext:
+    """A context's render queue and redraw requests, with no window."""
+
+    def __init__(self) -> None:
+        self.renderQueue = RenderQueue()
+        self.redraws = 0
+
+    def triggerRedraw(self, force: int = 0) -> None:
+        self.redraws += 1

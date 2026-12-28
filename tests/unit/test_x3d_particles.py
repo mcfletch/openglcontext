@@ -18,6 +18,7 @@ from OpenGLContext.scenegraph.x3dparticles import (
 )
 from OpenGLContext.testing.memo import check_memo_inputs
 from OpenGLContext.video.clock import FixedStepClock
+from tests.helpers.doubles import QueueContext
 
 CUBE = [(-1, -1, -1), (1, -1, -1), (1, 1, -1), (-1, 1, -1),
         (-1, -1, 1), (1, -1, 1), (1, 1, 1), (-1, 1, 1)]
@@ -467,18 +468,6 @@ class TestLoading:
         assert isinstance(system.emitter, ConeEmitter)
         assert [type(model).__name__ for model in system.physics] == [
             'WindPhysicsModel', 'ForcePhysicsModel']
-
-
-class QueueContext:
-    """A context's render queue and redraw requests, with no window"""
-
-    def __init__(self):
-        from OpenGLContext.events.renderqueue import RenderQueue
-        self.renderQueue = RenderQueue()
-        self.redraws = 0
-
-    def triggerRedraw(self, force=0):
-        self.redraws += 1
 
 
 class TestTicking:
