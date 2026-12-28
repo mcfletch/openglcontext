@@ -204,6 +204,7 @@ def _failing_pass():
     return effects, planner
 
 
+@pytest.mark.tolerates_failures
 def test_a_failing_reflection_pass_switches_reflections_off_and_keeps_the_frame(caplog):
     """Every mirror reflects the probe from then on; the frame is drawn."""
     effects, planner = _failing_pass()

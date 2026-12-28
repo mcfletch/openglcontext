@@ -1,4 +1,5 @@
 """A context drawing a white floor beside a glowing red wall with gi.method='screen' (GL): the floor takes the wall's colour."""
+import pytest
 import numpy as np
 
 from OpenGLContext.passes.screenspacegi import NEW_FRAME, SETTLE_FRAMES, BounceSettling, ScreenSpaceGI
@@ -76,6 +77,7 @@ class TestFramesStillWanted:
             drawn_image(context)
             assert context.framesToConverge() == SETTLE_FRAMES
 
+    @pytest.mark.tolerates_failures
     def test_a_pass_that_fails_asks_for_no_frames(self, monkeypatch):
         with scene_context(room(), size=(SIZE, SIZE), gi={'method': 'screen'}) as context:
             drawn_image(context)

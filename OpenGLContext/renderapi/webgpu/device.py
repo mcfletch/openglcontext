@@ -527,7 +527,7 @@ class _Readback(Readback):
             try:
                 promise.sync_wait()
                 buffer.unmap()
-            except (_wgpu().GPUError, RuntimeError):
+            except (_wgpu().GPUError, RuntimeError):  # a map the driver refused
                 log.debug('unmapping a readback buffer failed', exc_info=True)
                 return
         self._device.pool_readback(buffer)
@@ -587,7 +587,7 @@ class _Timer(GpuTimer):
             promise.sync_wait()
             begin, end = np.frombuffer(bytes(self._staging.read_mapped()), dtype=np.uint64, count=2)
             self._staging.unmap()
-        except (_wgpu().GPUError, RuntimeError):
+        except (_wgpu().GPUError, RuntimeError):  # a map the driver refused
             log.debug('mapping the buffer of a GPU timer failed', exc_info=True)
             # The buffer may still be mapped, and wgpu ends the process at the submit of a frame that copies into one.
             if self._device.usable:

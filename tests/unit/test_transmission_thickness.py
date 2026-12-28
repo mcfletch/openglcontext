@@ -244,6 +244,7 @@ def test_a_solid_block_declared_thinner_keeps_its_declared_tint():
     assert np.abs(deep - shallow).max() < 6.0, (deep, shallow)
 
 
+@pytest.mark.tolerates_failures
 def test_a_failing_back_face_draw_keeps_the_declared_thickness(monkeypatch):
     """A geometry whose depth draw raises is reported, and its glass drawn as declared"""
     from OpenGLContext.passes import _flat

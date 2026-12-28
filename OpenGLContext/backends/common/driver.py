@@ -36,7 +36,7 @@ def extension_names(api: Any, api_error: type[Exception]) -> list[str]:
     try:
         count = int(api.glGetIntegerv(api.GL_NUM_EXTENSIONS))
         listed = [text(api.glGetStringi(api.GL_EXTENSIONS, i)) for i in range(count)]
-    except api_error:
+    except api_error:  # a context without indexed extension names lists them in one string
         listed = text(api.glGetString(api.GL_EXTENSIONS)).split()
     return [name for name in listed if name]
 
@@ -66,7 +66,7 @@ def video_memory_kb(api: Any, extensions: Any, api_error: type[Exception]) -> in
             kilobytes = int(values[0]) if hasattr(values, '__len__') else int(values)
             if kilobytes > 0:
                 return kilobytes
-    except api_error:
+    except api_error:  # a driver that lists the extension and fails the query reports no memory
         pass
     return 0
 
@@ -86,11 +86,11 @@ def read_report(api: Any, label: str, api_error: type[Exception]) -> DriverRepor
     for name, constant in LIMITS:
         try:
             limits[name] = int(api.glGetIntegerv(getattr(api, constant)))
-        except (api_error, AttributeError):
+        except (api_error, AttributeError):  # a limit the API does not define stays unreported
             continue
     try:
         glsl = api.glGetString(api.GL_SHADING_LANGUAGE_VERSION)
-    except api_error:
+    except api_error:  # older contexts do not answer; the version implies it
         glsl = None
     names = extension_names(api, api_error)
     memory = video_memory_kb(api, names, api_error)
@@ -107,5 +107,5 @@ def read_report(api: Any, label: str, api_error: type[Exception]) -> DriverRepor
 def _string(api: Any, name: str, api_error: type[Exception]) -> str:
     try:
         return text(api.glGetString(getattr(api, name)))
-    except api_error:
+    except api_error:  # a context that cannot name its driver reports an empty string
         return ''

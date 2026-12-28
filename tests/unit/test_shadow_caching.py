@@ -44,6 +44,9 @@ class FakeVolume:
     def getPoints(self):
         return self._points
 
+    def visible(self, frustum, matrix=None, occlusion=0, mode=None):
+        return 1
+
 
 def _unit_box(scale=1.0):
     return [(x, y, z, 1) for x in (-scale, scale)

@@ -51,6 +51,7 @@ class TestChoosing:
         assert choice.choose(paths, [viewer(15.0)], 2) is False, 'a new generation chooses again and finds the same level'
         assert choice.choose(paths, [viewer(25.0)], 2) is True
 
+    @pytest.mark.tolerates_failures
     def test_a_node_that_cannot_be_placed_is_reported_once_and_the_rest_chosen(self, caplog):
         class Broken(Path):
             def transformMatrix(self):

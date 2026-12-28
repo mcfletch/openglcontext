@@ -171,10 +171,10 @@ class TestDetectThroughTheBackend:
         assert (caps.api, caps.version) == ('gl', (3, 3))
         assert 'baseline' in caplog.text
 
-    def test_a_key_that_cannot_be_read_is_no_key(self):
+    def test_a_backend_with_no_key_is_read_every_time(self):
         class NoKey(FakeBackend):
             def context_key(self):
-                raise RuntimeError('no platform yet')
+                return None
 
         fake = NoKey()
         render_backend.activate(fake)

@@ -122,6 +122,7 @@ class TestRelease:
         b.release()
         assert b.tex is None
 
+    @pytest.mark.tolerates_failures
     def test_release_swallows_delete_errors(self):
         """A GL failure during teardown must not propagate out of release()."""
         class Doomed:

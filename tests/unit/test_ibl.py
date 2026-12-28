@@ -7,6 +7,7 @@ import pytest
 from PIL import Image
 
 from OpenGLContext.render.capabilities import RenderCapabilities
+from OpenGLContext.render.device import DeviceUnavailable
 from OpenGLContext.passes import ibl
 from OpenGLContext.loaders import hdr, resolver
 
@@ -168,7 +169,7 @@ class TestLoadEquirectHDR:
 class TestGLContextPresent:
     def test_absent_context_when_query_raises(self, monkeypatch):
         def boom(cls, *_args, **_named):
-            raise RuntimeError("no current context")
+            raise DeviceUnavailable("no current context")
 
         monkeypatch.setattr(RenderCapabilities, 'detect', classmethod(boom))
         assert ibl._gl_context_present() is False  # noqa: SLF001 the context check the capability probe defers on

@@ -197,6 +197,7 @@ class TestTheSurface:
         with pytest.raises(SurfaceOccluded):
             surface.acquire()
 
+    @pytest.mark.tolerates_failures
     def test_closing_unconfigures_the_context_and_survives_one_that_is_gone(self, device):
         surface, context = surface_over(device)
         surface.configure(TextureFormat.RGBA8_UNORM, (8, 8), 'fifo')

@@ -158,6 +158,7 @@ class TestShadowMapArray:
         assert arr.bind_layer(0) is False
         assert arr._initialized is False  # noqa: SLF001 ShadowMapArray has no public readiness query
 
+    @pytest.mark.tolerates_failures
     @pytest.mark.usefixtures('gl_context')
     def test_cleanup_swallows_delete_errors(self, monkeypatch):
         arr = ShadowMapArray(size=128, layers=2)
@@ -225,6 +226,7 @@ class TestShadowMapCubeArray:
         assert ca.bind_face(0, 0) is False
         assert ca._initialized is False  # noqa: SLF001 ShadowMapArray has no public readiness query
 
+    @pytest.mark.tolerates_failures
     @pytest.mark.usefixtures('gl_context')
     def test_cleanup_swallows_delete_errors(self, monkeypatch):
         if not _has_cube_array():
@@ -279,6 +281,7 @@ class TestShadowMapCube:
         assert cube.bind_face(0) is False
         assert cube._initialized is False  # noqa: SLF001 ShadowMapArray has no public readiness query
 
+    @pytest.mark.tolerates_failures
     @pytest.mark.usefixtures('gl_context')
     def test_cleanup_swallows_delete_errors(self, monkeypatch):
         cube = ShadowMapCube(size=64)

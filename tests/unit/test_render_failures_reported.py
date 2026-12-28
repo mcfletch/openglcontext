@@ -47,6 +47,7 @@ def shader_paths(monkeypatch):
     base_env(monkeypatch)
 
 
+@pytest.mark.tolerates_failures
 class TestTheFailureIsRecordedAndCountedOnce:
     def test_the_pass_holds_the_cause_it_could_not_draw(self, render_scene):
         render_scene(failing_scene(), frames=4)
@@ -118,6 +119,7 @@ def unlit_normals_scene():
             basenodes.PointLight(location=(0, 5, 5), intensity=1.0)]
 
 
+@pytest.mark.tolerates_failures
 class TestTheRunSaysWhatNeverDrew:
     def test_reporting_names_the_failure(self, render_scene, caplog):
         render_scene(failing_scene(), frames=2)

@@ -221,6 +221,7 @@ class TestOptimizedColourPick:
         fp.shaderSelectRenderOptimized(None, [], {})
         assert fp._selection_fbo is before  # noqa: SLF001 whether the pass made its pick FBO has no public query
 
+    @pytest.mark.tolerates_failures
     def test_framebuffer_restore_failure_does_not_break_the_pick(self, pick_context,
                                                                  monkeypatch):
         # The finally-block ends the pick pass again so a pass left open by a failure

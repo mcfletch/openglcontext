@@ -421,7 +421,7 @@ def points_of(owner: Any, volume: Any) -> Any:
     """
     try:
         source = volume.getPoints()
-    except UnboundedObject:
+    except UnboundedObject:  # an unbounded volume contributes no points, as in caster_local_points
         return volume
     held = _POINTS.get(owner)
     if held is None or held.volume() is not volume or held.source() is not source:

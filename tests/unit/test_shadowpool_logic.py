@@ -162,6 +162,7 @@ class TestShadowMaps:
         assert set(p.maps.cubes) == {0, 1}
         assert a.size == 512
 
+    @pytest.mark.tolerates_failures
     def test_dispose_swallows_pool_cleanup_errors(self):
         p = _pool()
         p.maps.array = _RaisingPool()

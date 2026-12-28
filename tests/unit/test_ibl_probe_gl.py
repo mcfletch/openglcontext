@@ -137,6 +137,7 @@ class TestBuildFailureFallback:
 
 
 class TestDefensiveTeardown:
+    @pytest.mark.tolerates_failures
     @pytest.mark.usefixtures('gl_context')
     def test_release_swallows_texture_delete_errors(self, monkeypatch):
         """A GL failure while freeing probe textures must not escape release()."""
@@ -194,6 +195,7 @@ class TestBuildDefensive:
         assert probe.ensure_built() is False
         assert probe._failed is True
 
+    @pytest.mark.tolerates_failures
     def test_program_teardown_errors_do_not_break_build(self, monkeypatch):
         """A GL failure while freeing the transient build programs is swallowed and
         the probe still builds successfully."""
@@ -208,6 +210,7 @@ class TestBuildDefensive:
         assert probe.ready is True
         probe.release()
 
+    @pytest.mark.tolerates_failures
     def test_equirect_teardown_errors_do_not_break_build(self, monkeypatch):
         """The equirect env path frees a temporary source texture + program in a
         finally; delete failures there must not escape the build."""

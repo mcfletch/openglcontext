@@ -293,6 +293,7 @@ class TestReplacingAPassLetsGoOfItsShadowMaps:
         assert only.disposed == 1
         assert renderpass._passes == {}
 
+    @pytest.mark.tolerates_failures
     @pytest.mark.usefixtures('gl_context')
     def test_a_pass_that_raises_does_not_stop_the_replacement(self):
         class Awkward(_StandInPass):

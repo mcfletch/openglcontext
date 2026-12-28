@@ -116,6 +116,7 @@ class TestSelectionFBO:
         assert fbo.bind(0, 0, 8, 8) is False
         assert fbo.readyFramebuffer is None
 
+    @pytest.mark.tolerates_failures
     @pytest.mark.usefixtures('gl_context')
     def test_cleanup_swallows_delete_errors(self, monkeypatch):
         fbo = SelectionFBO()
@@ -289,6 +290,7 @@ class TestSelectionBufferFBO:
         assert sb.ensure_size(16, 16) is False
         assert sb.readyFramebuffer is None
 
+    @pytest.mark.tolerates_failures
     @pytest.mark.usefixtures('gl_context')
     def test_cleanup_swallows_delete_errors(self, monkeypatch):
         sb = SelectionBufferFBO()
