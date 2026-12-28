@@ -14,7 +14,8 @@ from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E40
 from tests.helpers import scenes  # noqa: E402 after the skip
 from tests.helpers.webgpu_mesh_pool import triangle  # noqa: E402 after the skip
 
-pytestmark = pytest.mark.needs_api('vulkan', prefer='software')
+# The two pictures of a pair differ where the frame's build budget defers a shape's static, which a loaded machine makes it do.
+pytestmark = [pytest.mark.needs_api('vulkan', prefer='software'), pytest.mark.usefixtures('built_at_once')]
 
 SIZE = (64, 64)
 COUNT = 12

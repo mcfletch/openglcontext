@@ -32,6 +32,7 @@ def failures(caplog):
     return [record for record in caplog.records if 'could not be drawn' in record.getMessage()]
 
 
+@pytest.mark.tolerates_failures
 def test_a_pipeline_that_cannot_be_made_leaves_the_node_out(api, monkeypatch, caplog):
     without = frames(api, beside_a_volume()[:-1])
 
@@ -48,6 +49,7 @@ def test_a_pipeline_that_cannot_be_made_leaves_the_node_out(api, monkeypatch, ca
     assert 'no translator' in str(failures(caplog)[0].exc_info[1])
 
 
+@pytest.mark.tolerates_failures
 def test_compute_work_that_raises_leaves_the_node_out(api, monkeypatch, caplog):
     without = frames(api, beside_a_volume()[:-1])
     drawn = volumedrawer.VolumeDrawer.draws

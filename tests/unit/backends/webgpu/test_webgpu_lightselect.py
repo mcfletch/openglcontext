@@ -14,7 +14,7 @@ from OpenGLContext import renderoptions
 from OpenGLContext.contextdefinition import ContextDefinition
 from OpenGLContext.passes.device import lightbinning, lightselection, lighttiles, rayshadows, framescene
 
-SLANG = Path(lightselection.__file__).parents[1] / 'shaders' / 'slang'
+SLANG = Path(lightselection.__file__).parents[2] / 'shaders' / 'slang'
 
 
 class TestRecordArithmetic:

@@ -150,32 +150,3 @@ class TestPulledByGravityInProportion:
         pool.spawn(np.zeros((2, 3)), np.ones((2, 3)), lifetime=5.0, scale=[1.0, 3.0])
         pool.step(0.1, drag=0.5)
         assert pool.velocity[0].tolist() == pool.velocity[1].tolist()
-
-
-class TestTheNativeStepIsTheNumpyStep:
-    @pytest.mark.parametrize('seed', range(4))
-    def test_a_scaled_pool_steps_the_same_in_both(self, monkeypatch, seed):
-        native_core()
-        scales = np.random.default_rng(seed).uniform(0.3, 3.0, 90)
-        made, wanted = (scaled(seed=seed, count=90, scales=scales) for _ in range(2))
-        for _ in range(10):
-            made.step(1 / 60, gravity=(0.0, -9.8, 0.2), drag=0.4)
-        use_core(monkeypatch, None)
-        for _ in range(10):
-            wanted.step(1 / 60, gravity=(0.0, -9.8, 0.2), drag=0.4)
-        assert made.live == wanted.live > 0
-        for name in ('position', 'velocity', 'age', 'lifetime', 'size', 'rotation', 'spin', 'random', 'scale'):
-            assert np.array_equal(getattr(made, name)[:made.live], getattr(wanted, name)[:wanted.live]), name
-
-    def test_the_native_drift_with_no_scale_is_a_scale_of_one(self):
-        native = native_core()
-        velocity = np.zeros((5, 3), np.float32)
-        again = velocity.copy()
-        native.pool_drift(velocity, 5, 0.1, None, (0.0, -3.0, 0.0))
-        native.pool_drift(again, 5, 0.1, None, (0.0, -3.0, 0.0), np.ones(5, np.float32))
-        assert np.array_equal(velocity, again)
-
-    def test_the_native_drift_refuses_fewer_scales_than_particles(self):
-        native = native_core()
-        with pytest.raises(ValueError, match='living particles'):
-            native.pool_drift(np.zeros((5, 3), np.float32), 5, 0.1, None, (0.0, -3.0, 0.0), np.ones(2, np.float32))

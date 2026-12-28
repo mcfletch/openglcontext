@@ -3,6 +3,7 @@
 The device has the validation layer's synchronization checks on.
 """
 import math
+import pkgutil
 
 import numpy as np
 import pytest
@@ -11,6 +12,7 @@ pytest.importorskip('OpenGL.vk')
 
 from OpenGLContext.backends.vulkan.device import VALIDATION_FEATURES_VARIABLE  # noqa: E402 the import skips above
 from OpenGLContext.debug.passlog import PassLog  # noqa: E402 the import skips above
+from OpenGLContext.passes import device as device_passes  # noqa: E402 the import skips above
 from OpenGLContext.render.framelist import FrameList  # noqa: E402 the import skips above
 from OpenGLContext.scenegraph.basenodes import (  # noqa: E402 the import skips above
     Appearance, Box, DirectionalLight, NavigationInfo, Shape, Transform, Viewpoint,
@@ -76,7 +78,8 @@ def histories(device_pass):
 def test_the_list_is_what_the_device_records_and_each_pass_reads_what_was_written(drawn):
     device_pass, frame, recorded = drawn
     assert [(each.kind, each.recorder) for each in recorded] == [(each.kind, each.recorder) for each in frame.passes]
-    assert all(each.recorder.startswith(('webgpu', 'device')) for each in frame.passes)
+    modules = {name for _finder, name, _package in pkgutil.iter_modules(device_passes.__path__)}
+    assert {each.recorder.split('.')[0] for each in frame.passes} <= modules, 'a pass is not named by the module that records it'
     assert frame.carried() <= histories(device_pass), 'a pass reads a target that a later pass draws'
     lives = frame.lives()
     assert lives and all(first <= last for first, last in lives.values())
