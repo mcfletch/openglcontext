@@ -100,12 +100,12 @@ R-06. 3D Tiles. Two uploaders of the same files share one mutable scene.
 ### Medium
 
 R-07. OpenGL. The temporal resolve lets a NaN into the history.
-- Resolution: fixed 34569817e; `tests/unit/passes/test_taa_resolve.py`.
+- Resolution: fixed ff106dbb1 (the bounce and reflection rays), 34569817e; `tests/unit/passes/test_taa_resolve.py`.
 - Evidence: the missing guard is verified, the spread is inferred. `shaders/slang/_taa.slang:63` has `finite_colour`; `taa_resolve.frag` has none, and no `.frag`, `.vert` or `.glsl` file calls `isnan` or `isinf`.
 - Fix: port `finite_colour` for the scene and the history, with a test that draws a NaN texel. About 10 lines.
 
 R-08. OpenGL. Screen-space bounce light ignores occlusion, clear coat and translucency.
-- Resolution: fixed dbba201f3; `tests/unit/passes/test_gbuffer_diffuse.py`.
+- Resolution: fixed ff106dbb1 (vertex-lit surfaces), dbba201f3; `tests/unit/passes/test_gbuffer_diffuse.py`.
 - Evidence: verified. `pbr.frag:1874` writes `albedo * (1.0 - metallic)`; `_lit_shade.slang:758` writes `albedo * (1.0 - metallic) * occlusion * ambient_passed`.
 - Consequence: occlusion-mapped crevices and coated surfaces are brighter on GL.
 - Fix: write the Slang expression, under the parity test of R-23. About 15 lines.
@@ -149,7 +149,7 @@ R-15. Device pass. Watched ids are never removed.
 - Fix: rebuild the sets from live store entries when the walk's structure changes. About 40 lines.
 
 R-16. Particles. Swarms are never dropped.
-- Resolution: fixed 7d2b9798a; `tests/unit/backends/webgpu/test_webgpu_swarm_hold.py`.
+- Resolution: fixed ff106dbb1 (frames whose layer nodes are held), 7d2b9798a; `tests/unit/backends/webgpu/test_webgpu_swarm_hold.py`.
 - Evidence: read, and no removal from `_swarms` exists in `scenegraph/particleswarm.py`. An unused swarm holds its emitters and their paths, so the old scene stays in memory. Animating a look field makes a swarm per value.
 - Fix: drop swarms not formed for a set number of frames. About 15 lines.
 
@@ -245,7 +245,7 @@ R-25. `PBRPass` is 23 classes sharing one `self`.
 - A GL `ScreenPass` like the device pass's would remove the repeated target, draw, delete and `except Exception` code in the seven screen-space modules.
 
 R-26. The native core is a second implementation nothing checks.
-- Resolution: fixed f5a0766e6 and 2cfad1d7b (fixes 1 to 4), 24cec0bfe (five functions that did not pay for two copies removed) and 7b8b9633f (the command tape removed; the measurements are in [NATIVE-FRAME.md](NATIVE-FRAME.md)); `tests/unit/backends/test_nativecore.py`. The core is at interface 4, and a build of interface 3 is refused.
+- Resolution: fixed c613eed29 (the CI job), f5a0766e6 and 2cfad1d7b (fixes 1 to 4), 24cec0bfe (five functions that did not pay for two copies removed) and 7b8b9633f (the command tape removed; the measurements are in [NATIVE-FRAME.md](NATIVE-FRAME.md)); `tests/unit/backends/test_nativecore.py`. The core is at interface 4, and a build of interface 3 is refused.
 - Overlaps: V-94, A-6.
 - Evidence: verified. `native/render_core` is 2,443 lines of Rust. No workflow builds it and the wheel does not carry it. The build in the workspace virtualenv, dated 2026-12-10, declares no interface, so the engine refuses it and uses NumPy. `test_render_core.py` then skips with the reason "OPENGLCONTEXT_NATIVE is off", which is wrong. The other native tests skip, or call the refused build directly. Nothing in this container compares interface 2 with Python.
 - Correction, 2026-12-27. The refusal came from a stale build in this workspace's virtualenv, not from the core. A build of the current source loads, and since `3b1ce85c` the tests take the build the engine takes. The refusal began on 2026-12-20 with the interface check (`257ce233`), so a run from the virtualenv between then and 2026-12-26 23:56 used NumPy unless a rebuilt library was on its path. The figures of [RUST-SCENE-CORE.md](RUST-SCENE-CORE.md) and [NATIVE-FRAME.md](NATIVE-FRAME.md) report native recorder calls, so they had the core. The glisteel and twig-bb runs of 2026-12-26 put a rebuilt core on their path in most of the recorded commands.
@@ -284,7 +284,7 @@ R-30. `ContextCore` has 122 methods in 2,403 lines.
 - `Physics` (142 methods), `JoltEngine` (142) and `SceneViewerMixin` (82) are the next largest. The first two grew by under 90 lines in this range and can wait.
 
 R-31. Scenegraph nodes import render passes.
-- Resolution: fixed e9716547c and 21994784a; no scenegraph module imports a render pass, and `tests/unit/backends/test_backend_boundary.py` holds it.
+- Resolution: fixed c613eed29, e9716547c and 21994784a; no scenegraph module imports a render pass, and `tests/unit/backends/test_backend_boundary.py` holds it.
 - Evidence: read. `scenegraph/hdrbackground.py:290` calls `passes.webgpuibl`, `scenegraph/nurbs.py:213` takes bit flags from `passes.pbrpass`, and `character/webgpuskeleton.py:29` uses a global of `passes.webgpuskin`. The engine has 1,180 function-local imports of its own modules, 63 of them in `webgpupass.py`.
 - Fix: flags in a module with no API, and passes that register what a node needs.
 
@@ -313,7 +313,7 @@ R-34. Seven modules skip when the rendering child fails.
 - Fix: `tests/unit/viewcapture.run_child` or the plugin's `skip_if_child_had_no_context`, which skip only where there is no context. Treat as urgent, since these can hide a crash.
 
 R-35. Set-up code is copied; test bodies are not.
-- Resolution: fixed 1a48c8fbc, 08f174b11, 3865f4415, 1bb7ffe96, 7853f7229, 94c2f0ba6, 1537c6590, 8daa106b4, 3bfe99834 and 717ac01cb: every replacement of the table exists and its copies use it; [docs/testing.rst](../docs/testing.rst) describes them.
+- Resolution: fixed c613eed29, 1a48c8fbc, 08f174b11, 3865f4415, 1bb7ffe96, 7853f7229, 94c2f0ba6, 1537c6590, 8daa106b4, 3bfe99834 and 717ac01cb: every replacement of the table exists and its copies use it; [docs/testing.rst](../docs/testing.rst) describes them.
 - Evidence: counted by syntax tree over 1,546 modules in `tests/unit`. 233 groups of identical bodies hold 685 copies. Whole tests are copied in only 12 pairs. Savings are estimates.
 
 | Copied | Copies | Replacement | Lines saved |
@@ -331,7 +331,7 @@ R-35. Set-up code is copied; test bodies are not.
 - 79 of the modules with an API guard also use `scene_context`, which already skips where the API is missing. Many of those guards can be deleted.
 
 R-36. The suite is one flat directory whose modules import each other.
-- Resolution: fixed d0b46d095, 311a955b7 and 89a70301c (step 1), 99d8e0afa (step 2) and d72aa36d7 (step 3); `tests/unit/tooling/test_no_test_module_is_imported.py`. The directories are listed in [AGENTS.md](../AGENTS.md).
+- Resolution: fixed c613eed29, d0b46d095, 311a955b7 and 89a70301c (step 1), 99d8e0afa (step 2) and d72aa36d7 (step 3); `tests/unit/tooling/test_no_test_module_is_imported.py`. The directories are listed in [AGENTS.md](../AGENTS.md).
 - Evidence: counted. 122 files import from another test module, most from `test_webgpu_mesh_pool` (15), `test_depth_prepass` (14) and `test_webgpu_parity` (12). `webgpu_scenes.py` is 3,677 lines and 423 functions, and 72 files import it, 19 of them Vulkan tests.
 - Fix:
   1. Move shared parts to `tests/helpers`. Split `webgpu_scenes.py` along its 23 section comments into `tests/helpers/scenes/`.
@@ -384,7 +384,7 @@ R-39. `AGENTS.md` is 145 KB and is out of step with the packages.
 - Fix: one line per package in `AGENTS.md`. Generate the module list from the first line of each docstring into `docs/`, with a test that fails on a module that has none.
 
 R-40. Text that is wrong or hard to read.
-- Resolution: fixed 6454350b9, a9f011b78, 2cd6f9407 (the text) and d65d507db (E501 at 120 for `passes/`).
+- Resolution: fixed c613eed29, 6454350b9, a9f011b78, 2cd6f9407 (the text) and d65d507db (E501 at 120 for `passes/`).
 - Evidence: read.
   - `contextdefinition.py`, near line 177, calls compatibility the default profile. Core is the default.
   - `backends/__init__.py` calls WebGPU a stub and omits Vulkan.
@@ -395,7 +395,7 @@ R-40. Text that is wrong or hard to read.
 - 2,976 of the 28,603 lines in `webgpu*.py` are over 120 characters, against 90 lines in `pbrpass.py` and `_flat.py` together. `line-length` is 100 and E501 is ignored. Enable E501 at 120 for `passes/`, reflowing each file as R-22 moves it.
 
 R-41. Plans do not show what landed.
-- Resolution: fixed 6e30a5cc8; a change to plans only, with no test.
+- Resolution: fixed c613eed29, 6e30a5cc8; a change to plans only, with no test.
 - Evidence: verified. `PROJECT-PLAN.md` describes `VULKAN-BACKEND.md`, `TEMPORAL-AND-SCREEN-SPACE-LIGHTING.md`, `RT-REALTIME-PARITY.md` and `NATIVE-FRAME.md` as work on branches, "not merged" for the first two. All four are in `develop`. The review of 2026-12-21 has no resolution lines, so its state has to be found from the code.
 - Still true at `develop`, checked for this review: P-1 (no device cache of pipelines or layouts), P-4 (NumPy arrays made per allocation), V-90, V-98 (`TRIMMED_DEPTH` in two files) and V-99. S-2 and A-2 are partly done by `PassState`.
 - Fix: set the statuses, and give the 26 findings resolution lines.
