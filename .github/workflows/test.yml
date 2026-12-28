@@ -520,7 +520,8 @@ jobs:
           tests/unit/backends/test_nativecore.py tests/unit/backends/test_render_core*.py
           tests/unit/passes/test_levelchoice.py tests/unit/backends/webgpu/test_webgpu_emitters.py
           tests/unit/backends/webgpu/test_webgpu_lights.py tests/unit/backends/vulkan/test_vulkan_light_grid.py
-          tests/unit/backends/vulkan/test_vulkan_run_rows.py
+          tests/unit/backends/vulkan/test_vulkan_run_rows.py tests/unit/backends/vulkan/test_vulkan_frame_commands.py
           tests/unit/backends/vulkan/test_vulkan_mesh_plans.py tests/unit/backends/vulkan/test_vulkan_caster_sets.py
           tests/unit/backends/vulkan/test_vulkan_stored_figures.py tests/unit/backends/webgpu/test_webgpu_static_store.py
-          tests/unit/scenegraph/test_particle_scale.py
+          tests/unit/scenegraph/test_particle_scale.py tests/unit/tooling/test_guide_geometry.py
+          tests/unit/tooling/test_guide_lighting.py tests/unit/tooling/test_guide_performance.py

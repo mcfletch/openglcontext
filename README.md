@@ -229,7 +229,7 @@ carries no environment, and a publisher that names one will not match.
   `zonePlanner`, `zoneStage`); the probe capture calls are on `zoneStage`.
 - The Khronos sample models are read at one commit,
   `loaders.gltf.SAMPLE_MODELS_REVISION`.
-- The native core (`native/render_core`) is interface 3: a core built before is
+- The native core (`native/render_core`) is interface 4: a core built before is
   not used until it is built again. `renderoptions.set_env` switches it on and
   off in a running process.
 - Fixed on Vulkan: closing a window after the device timed out leaves what a

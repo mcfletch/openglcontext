@@ -1,5 +1,5 @@
 // The display and fog of a layer node in WGSL, for the volume shaders: the frame's exposure, tone curve and
-// fog as the node's own uniform block holds them (passes/webgpunodes.display_block), and the order the GL
+// fog as the node's own uniform block holds them (passes/device/nodedrawers.display_block), and the order the GL
 // layer shaders finish a colour in.  _layer_display.slang is the same for the Slang modules, and the tone
 // curves are those of pbr_lit.slang's.
 struct LayerDisplay {

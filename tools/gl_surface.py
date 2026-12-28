@@ -115,10 +115,10 @@ BACKEND_IMPORTERS: dict[str, str] = {
 
 
 def _is_render_pass(module: str) -> bool:
-    """Whether ``module`` is a module of ``OpenGLContext/passes/`` that draws: a ``*pass`` module or one of ``passes/device``."""
+    """Whether ``module`` is a module of ``OpenGLContext/passes/`` that draws: ``_flat``, a ``*pass`` module or one of ``passes/device``."""
     parts = module.split('.')
     return (parts[:2] == ['OpenGLContext', 'passes'] and len(parts) > 2
-            and (parts[2].endswith('pass') or parts[2] == 'device'))
+            and (parts[2].endswith('pass') or parts[2] in ('_flat', 'device')))
 
 
 def _render_pass(module: str) -> str:

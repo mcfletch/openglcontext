@@ -104,6 +104,7 @@ __all__ = (
 
 
 from OpenGLContext.passes.pathobserver import SGObserver
+from OpenGLContext.passes.pickids import OBJECT_ID_ATTACHMENT, disable_object_id_blend
 from OpenGLContext.passes.renderset import RecordSets, RenderSet, frustum_survivors, opaqueDrawOrder
 from OpenGLContext.passes.scenewalk import GatheredPaths, SceneWalk
 from OpenGLContext.passes.selection import (
@@ -123,27 +124,6 @@ from OpenGLContext.passes.lightclusterpass import ClusteredLightsMixin, shading_
 from OpenGLContext.passes.layerguard import LayerGuard
 from OpenGLContext.strictfailures import reraise_if_strict
 from OpenGLContext.render.backend import current_gl
-
-# MRT draw-buffer index carrying the packed object id (attachment 1).
-OBJECT_ID_ATTACHMENT = 1
-
-
-def disable_object_id_blend() -> None:
-    """Keep the object-id MRT attachment out of alpha blending.
-
-    The transparent / transmissive passes enable blending for the colour
-    attachment; the same enable would blend the packed object id in attachment 1,
-    so a pick behind transparent geometry reads a corrupted (averaged) id. Indexed
-    blend enables (core GL 3.3) switch blending off for just that attachment. A
-    later ``glEnable(GL_BLEND)`` re-enables all attachments, so this must be issued
-    after each pass turns blending on. Best-effort: drivers without indexed enables
-    simply keep the prior (harmless in the single-attachment case) behaviour.
-    """
-    try:
-        immediate.disable_attachment_blend(OBJECT_ID_ATTACHMENT)
-    except current_gl().api_error as err:
-        log.debug("indexed blend disable unavailable: %s", err)
-
 
 #: The state a frame's opaque shapes are drawn in.
 FRAME_STATE = PipelineState(

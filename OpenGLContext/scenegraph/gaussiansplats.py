@@ -52,6 +52,7 @@ from vrml.x3d import nodes as x3d
 
 from OpenGLContext import contextresources
 from OpenGLContext.passes import tonemapping
+from OpenGLContext.passes.pickids import OBJECT_ID_ATTACHMENT, disable_object_id_blend
 from OpenGLContext.render import blocks, programs, resources, uniforms
 from OpenGLContext.render import state as render_state
 from OpenGLContext.render.device import BlendFactor, BlendState, FrontFace, PrimitiveTopology
@@ -98,9 +99,6 @@ _RING_RECORDS = 16
 #: The texture unit each sampler of the program reads.
 _SAMPLER_UNITS = {'uGeometry': 0, 'uHarmonics': 1}
 
-#: The object-id attachment of the picking framebuffer
-#: (OpenGLContext.passes._flat.OBJECT_ID_ATTACHMENT).
-_ID_ATTACHMENT = 1
 
 
 def _first(entry: Any) -> tuple[Any]:
@@ -433,9 +431,8 @@ class GaussianSplats(nodetypes.Rendering, x3d.GaussianSplats):
         pipeline.set_depth_write(False)
         pipeline.set_blend(PREMULTIPLIED)
         if picking:
-            from OpenGLContext.passes._flat import disable_object_id_blend  # noqa: PLC0415 passes import scenegraph
             disable_object_id_blend()
-            pipeline.set_color_mask(ColorMask.NONE, _ID_ATTACHMENT)
+            pipeline.set_color_mask(ColorMask.NONE, OBJECT_ID_ATTACHMENT)
         try:
             block.set('uShadeColour', 1)
             block.commit()
@@ -443,7 +440,7 @@ class GaussianSplats(nodetypes.Rendering, x3d.GaussianSplats):
             if count >= SEND_AT:
                 resources.flush()
             if picking:
-                pipeline.set_color_mask(ColorMask.ALL, _ID_ATTACHMENT)
+                pipeline.set_color_mask(ColorMask.ALL, OBJECT_ID_ATTACHMENT)
                 pipeline.set_color_mask(ColorMask.NONE, 0)
                 pipeline.set_depth_write(True)
                 block.set('uShadeColour', 0)
@@ -452,7 +449,7 @@ class GaussianSplats(nodetypes.Rendering, x3d.GaussianSplats):
         finally:
             if picking:
                 pipeline.set_color_mask(ColorMask.ALL, 0)
-                pipeline.set_color_mask(ColorMask.ALL, _ID_ATTACHMENT)
+                pipeline.set_color_mask(ColorMask.ALL, OBJECT_ID_ATTACHMENT)
             pipeline.set_depth_write(False)
             pipeline.set_blend(BLEND_ALPHA)
 

@@ -29,6 +29,7 @@ import logging
 from typing import Any, Optional
 
 from OpenGLContext.render import state as render_state
+from OpenGLContext.passes.pickids import OBJECT_ID_ATTACHMENT
 from OpenGLContext.render.device import BlendFactor, BlendOperation, BlendState, PrimitiveTopology
 from OpenGLContext.render.state import ColorMask
 from OpenGLContext.render import blocks, programs, resources, targets, uniforms
@@ -157,7 +158,6 @@ class OITTargets:
 
     def compose(self) -> None:
         """Lay the targets over the view in the framebuffer :meth:`begin` found bound"""
-        from OpenGLContext.passes._flat import OBJECT_ID_ATTACHMENT  # noqa: PLC0415 the pass imports this module
         x, y, width, height = self._viewport
         drawing, self._pass = self._pass, None
         if drawing is not None:

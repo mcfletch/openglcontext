@@ -103,7 +103,7 @@ import glfw
 from OpenGLContext.contextdefinition import ContextDefinition
 from OpenGLContext.render.device import DeviceUnavailable
 from OpenGLContext.windowsystem import webgpuwindow
-from tests.unit.backends.webgpu.test_webgpu_window import StubContext
+from tests.helpers.webgpu_window import StubContext
 
 context = StubContext()
 system = webgpuwindow.WebGPUGLFWWindowSystem(context)
@@ -151,7 +151,7 @@ import time
 import glfw
 from OpenGLContext.contextdefinition import ContextDefinition
 from OpenGLContext.windowsystem import webgpuwindow
-from tests.unit.backends.webgpu.test_webgpu_window import LoopContext
+from tests.helpers.webgpu_window import LoopContext
 
 for cycle in range(int(sys.argv[1])):
     context = LoopContext()

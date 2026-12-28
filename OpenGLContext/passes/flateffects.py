@@ -20,6 +20,7 @@ import numpy as np
 from vrml.x3d import nodes as x3dnodes
 
 from OpenGLContext.render import state as render_state
+from OpenGLContext.passes.pickids import disable_object_id_blend
 from OpenGLContext.render.state import BLEND_ALPHA
 from OpenGLContext import renderoptions
 from OpenGLContext.passes.disposal import PassResources, let_go
@@ -484,7 +485,6 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         else:  # blend fallback
             self.pipeline.set_blend(BLEND_ALPHA)
             if id_map is not None:
-                from OpenGLContext.passes._flat import disable_object_id_blend
                 disable_object_id_blend()   # don't blend the picking id
             self.pipeline.set_depth_write(False)
 

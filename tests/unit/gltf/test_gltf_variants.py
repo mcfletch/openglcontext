@@ -10,6 +10,7 @@ import pytest
 from OpenGLContext.loaders.gltf import GLTFWriter, SceneNode, load_gltf, load_gltf_url
 from OpenGLContext.loaders.gltf.writer import _pack_glb
 from OpenGLContext.testing.network import unreachable
+from tests.helpers.scenegraphs import shapes_in
 
 RED, GREEN, BLUE = (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)
 TRIANGLE = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0]], np.float32)
@@ -51,16 +52,6 @@ def _variant_document(names=('Green', 'Blue', 'Unmapped'), nodes=1, scale=(1, 1,
     return _pack_glb(doc, blob)
 
 
-def _shapes(scene):
-    found, stack = [], [scene.group]
-    while stack:
-        node = stack.pop()
-        if getattr(node, 'geometry', None) is not None:
-            found.append(node)
-        stack.extend(getattr(node, 'children', None) or [])
-    return found
-
-
 def _colour(shape):
     material = shape.appearance.material         # an UnlitMaterial
     return tuple(round(float(v), 3) for v in material.emissiveColor)
@@ -73,12 +64,12 @@ class TestSelecting:
         assert scene.variant is None
 
     def test_default_material_before_any_selection(self):
-        (shape,) = _shapes(load_gltf(_variant_document()))
+        (shape,) = shapes_in(load_gltf(_variant_document()).group)
         assert _colour(shape) == RED
 
     def test_selecting_a_variant_dresses_the_primitive(self):
         scene = load_gltf(_variant_document())
-        (shape,) = _shapes(scene)
+        (shape,) = shapes_in(scene.group)
         scene.select_variant('Green')
         assert scene.variant == 'Green'
         assert _colour(shape) == GREEN
@@ -86,14 +77,14 @@ class TestSelecting:
 
     def test_a_variant_the_primitive_does_not_map_falls_back(self):
         scene = load_gltf(_variant_document())
-        (shape,) = _shapes(scene)
+        (shape,) = shapes_in(scene.group)
         scene.select_variant('Blue')
         scene.select_variant('Unmapped')
         assert _colour(shape) == RED
 
     def test_selecting_none_restores_the_default(self):
         scene = load_gltf(_variant_document())
-        (shape,) = _shapes(scene)
+        (shape,) = shapes_in(scene.group)
         scene.select_variant('Blue')
         scene.select_variant(None)
         assert scene.variant is None
@@ -101,13 +92,13 @@ class TestSelecting:
 
     def test_selecting_by_index(self):
         scene = load_gltf(_variant_document())
-        (shape,) = _shapes(scene)
+        (shape,) = shapes_in(scene.group)
         scene.select_variant(1)
         assert scene.variant == 'Blue' and _colour(shape) == BLUE
 
     def test_double_sidedness_follows_the_variant(self):
         scene = load_gltf(_variant_document())
-        (shape,) = _shapes(scene)
+        (shape,) = shapes_in(scene.group)
         assert shape.geometry.solid
         scene.select_variant('Blue')
         assert not shape.geometry.solid
@@ -124,7 +115,7 @@ class TestSelecting:
     def test_every_node_drawing_the_mesh_changes(self):
         scene = load_gltf(_variant_document(nodes=3))
         scene.select_variant('Green')
-        assert {_colour(shape) for shape in _shapes(scene)} == {GREEN}
+        assert {_colour(shape) for shape in shapes_in(scene.group)} == {GREEN}
 
     def test_a_document_without_variants(self):
         doc = _variant_document(names=())
@@ -143,7 +134,7 @@ class TestSelecting:
             'mappings'] = [{'material': 9, 'variants': [0]},
                            {'material': 1, 'variants': [7, 2]}]
         scene = load_gltf(_pack_glb(doc, blob))
-        (shape,) = _shapes(scene)
+        (shape,) = shapes_in(scene.group)
         scene.select_variant('Green')
         assert _colour(shape) == RED
         scene.select_variant('Unmapped')
@@ -166,7 +157,7 @@ def test_the_drawn_frame_follows_the_selection(gl_context):
 
 class TestWriting:
     def test_variants_round_trip_through_the_writer(self):
-        (shape,) = _shapes(load_gltf(_variant_document()))
+        (shape,) = shapes_in(load_gltf(_variant_document()).group)
         writer = GLTFWriter()
         writer.add_node(SceneNode(mesh=shape.geometry))
         document = writer.document()
@@ -175,23 +166,23 @@ class TestWriting:
                 document['extensions']['KHR_materials_variants']['variants']] == [
             'Green', 'Blue']
         again = load_gltf(writer.to_glb())
-        (written,) = _shapes(again)
+        (written,) = shapes_in(again.group)
         assert _colour(written) == RED
         again.select_variant('Blue')
         assert _colour(written) == BLUE and not written.geometry.solid
 
     def test_the_default_is_written_whichever_variant_is_selected(self):
         scene = load_gltf(_variant_document())
-        (shape,) = _shapes(scene)
+        (shape,) = shapes_in(scene.group)
         scene.select_variant('Green')
         writer = GLTFWriter()
         writer.add_node(SceneNode(mesh=shape.geometry))
         again = load_gltf(writer.to_glb())
-        assert _colour(_shapes(again)[0]) == RED
+        assert _colour(shapes_in(again.group)[0]) == RED
 
     def test_a_mesh_without_variants_writes_no_extension(self):
         doc = _variant_document(names=())
-        (shape,) = _shapes(load_gltf(doc))
+        (shape,) = shapes_in(load_gltf(doc).group)
         writer = GLTFWriter()
         writer.add_node(SceneNode(mesh=shape.geometry))
         assert 'KHR_materials_variants' not in writer.document().get('extensionsUsed', [])
@@ -206,7 +197,7 @@ def test_khronos_materials_variants_shoe(tmp_path):
         pytest.skip(reason)
     scene = load_gltf_url(url, str(tmp_path))
     assert scene.variants == ('midnight', 'beach', 'street')
-    shapes = _shapes(scene)
+    shapes = shapes_in(scene.group)
     dressed = []
     for name in scene.variants:
         scene.select_variant(name)

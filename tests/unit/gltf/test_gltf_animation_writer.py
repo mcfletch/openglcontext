@@ -20,6 +20,7 @@ from OpenGLContext.scenegraph.appearance import Appearance
 from OpenGLContext.scenegraph.imagedata import ImageDataTexture
 from OpenGLContext.scenegraph.pbrmesh import PBRMesh
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
+from tests.helpers.scenegraphs import shapes_in
 
 TIMES = (0.0, 0.4, 1.3, 2.9, 4.4, 5.9)
 
@@ -225,7 +226,7 @@ class TestLightsAndMaterials:
                     for c in writer.document()['animations'][0]['channels']]
         assert pointers == ['/materials/0/emissiveFactor']
         scene, player = _play(writer)
-        shape = _shapes(scene)[0]
+        shape = shapes_in(scene.group)[0]
         player.evaluate(0.5)
         expected = np.array([0.6, 0.3, 0.08]) * (1 + 0.5 * math.sin(2 * math.pi * 0.5 / 2.0))
         assert np.allclose(shape.appearance.material.emissiveColor, expected, atol=0.02)
@@ -242,16 +243,6 @@ class TestLightsAndMaterials:
         writer.add_node(SceneNode(mesh=_triangle(), name='x'))
         with pytest.raises(ValueError, match='not in this document'):
             writer.add_animation(Animation('x', [pulse(PhysicalMaterial(), 'emissiveFactor', (1, 1, 1), 0.2, 2.0)]))
-
-
-def _shapes(scene):
-    found, stack = [], [scene.group]
-    while stack:
-        node = stack.pop()
-        if hasattr(node, 'appearance') and hasattr(node, 'geometry'):
-            found.append(node)
-        stack.extend(getattr(node, 'children', None) or [])
-    return found
 
 
 class TestScroll:
@@ -280,7 +271,7 @@ class TestScroll:
         scene, player = _play(writer)
         assert len(scene.animations[0].pointer_channels) == 1
         player.evaluate(5.0)
-        appearance = _shapes(scene)[0].appearance
+        appearance = shapes_in(scene.group)[0].appearance
         transform, = appearance.textureTransform.textureTransform
         assert khr_transform_params(transform.matrix)['offset'] == pytest.approx([0.0, 0.5], abs=1e-6)
 

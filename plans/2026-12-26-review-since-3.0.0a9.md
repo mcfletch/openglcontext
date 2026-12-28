@@ -289,7 +289,7 @@ R-31. Scenegraph nodes import render passes.
 - Fix: flags in a module with no API, and passes that register what a node needs.
 
 R-32. Showcase scenery ships in the engine wheel.
-- Resolution: fixed 0796b0c7e and 5c3224e1d; `tests/unit/tooling/test_demoshell.py`. The demos arrive in b862649 on branch `review/demos` of `openglcontext-raytrace-demo`, which merges with this.
+- Resolution: fixed 0796b0c7e and 5c3224e1d; `tests/unit/tooling/test_demoshell.py`. The demos are in b862649 on `develop` of `openglcontext-raytrace-demo`.
 - Evidence: read. `weather_demo`, `forecourt`, `harbour` with `water_demo`, `gi_alley` with `gi_demo`, and `fog_demo` are about 1,800 lines, each used by its own command. `openglcontext-raytrace-demo` exists for this content.
 - These five and `lighting_lab` also repeat the parser, `--size` parsing, `help()` and a `main()` of about 28 lines, and choose their API in three different ways.
 - Fix: a `bin/demoshell.py` of about 60 lines, which saves about 180. Then move the five to the demo project, with their commands, tests and docs references. `fog_demo` and `lighting_lab` need `mirrorhall`, which stays.

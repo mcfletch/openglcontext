@@ -43,6 +43,7 @@ from vrml.vrml97 import nodetypes
 from vrml.x3d import nodes as x3dnodes
 
 from OpenGLContext.multiview import layers
+from OpenGLContext.passes.pickids import OBJECT_ID_ATTACHMENT
 from OpenGLContext.render.state import ColorMask
 from OpenGLContext.scenegraph import billboard, layout
 from OpenGLContext.scenegraph.layering import Placed
@@ -55,9 +56,6 @@ __all__ = ['LayeringPassMixin', 'NOTHING']
 
 #: The layer of a view whose stack draws no layer at all: no path is in it.
 NOTHING = layers.LayerPlan(-1, object())
-
-#: The draw buffer object ids are written to (``passes._flat``).
-OBJECT_ID_ATTACHMENT = 1
 
 #: A drawing layer the frame has not named: the layer navigation drives.
 _UNSET: tuple[Any, ...] = ()

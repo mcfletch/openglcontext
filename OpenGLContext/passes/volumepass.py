@@ -23,6 +23,7 @@ import numpy as np
 
 from OpenGLContext import renderoptions
 from OpenGLContext.passes import frameblocks, frameplan, tonemapping
+from OpenGLContext.passes.pickids import OBJECT_ID_ATTACHMENT, disable_object_id_blend
 from OpenGLContext.passes.volumemath import (
     CUBE as _CUBE, MAX_LIGHTS, MAX_STEPS, STEP, block_fields, box_corners, box_size)
 from OpenGLContext.passes.disposal import PassResources, let_go
@@ -350,8 +351,6 @@ def _fog(mode: Any) -> tuple[int, float, Sequence[float]]:
 
 def _draw_picked(block: uniforms.BlockState) -> None:
     """The colour draw with the object id masked, then the id and depth draw"""
-    from OpenGLContext.passes._flat import (  # noqa: PLC0415 _flat imports this module
-        OBJECT_ID_ATTACHMENT, disable_object_id_blend)
     pipeline = render_state.cache()
     # Blending was switched on for every draw buffer; an id is written, not blended.
     disable_object_id_blend()

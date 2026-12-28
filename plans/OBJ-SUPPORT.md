@@ -1,6 +1,6 @@
 # OBJ support
 
-Status: landed on branch `obj-modern`, 2026-10-26. Not merged. preflight not run.
+Status: on `develop`; landed 2026-10-26.
 
 ## What it is
 

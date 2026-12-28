@@ -12,9 +12,10 @@ Each API is registered by name in :mod:`OpenGLContext.render.api`, which
 :func:`for_api` answers: the one backend object of an API, made at its first use.
 A package outside the engine registers its own API there and needs nothing from this one.
 Code outside this package reaches a backend through
-:func:`OpenGLContext.render.backend.current`; it does not import the ``gl``, ``gles`` or
-``webgpu`` package.  The WebGPU pass modules are the listed exception (``BACKEND_IMPORTERS``
-in ``tools/gl_surface.py``), and ``tests/unit/backends/test_backend_boundary.py`` holds the rule.
+:func:`OpenGLContext.render.backend.current`; it does not import the ``gl``, ``gles``,
+``vulkan`` or ``webgpu`` package.  The window systems that make a device and
+``testing/glcontext.py`` are the listed exceptions (``BACKEND_IMPORTERS`` in
+``tools/gl_surface.py``), and ``tests/unit/backends/test_backend_boundary.py`` holds the rule.
 """
 from __future__ import annotations
 

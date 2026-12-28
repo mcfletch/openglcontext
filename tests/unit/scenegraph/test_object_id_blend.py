@@ -9,7 +9,7 @@ import logging
 import pytest
 
 from OpenGLContext.render import backend as render_backend
-from OpenGLContext.passes import _flat
+from OpenGLContext.passes import pickids
 from OpenGLContext.render import immediate
 from OpenGLContext.scenegraph import basenodes
 from tests.helpers import scenes
@@ -22,9 +22,9 @@ class TestDisableObjectIdBlendHelper:
     def test_targets_attachment_one(self, monkeypatch):
         calls = []
         monkeypatch.setattr(immediate, 'disable_attachment_blend', calls.append)
-        _flat.disable_object_id_blend()
-        assert calls == [_flat.OBJECT_ID_ATTACHMENT]
-        assert _flat.OBJECT_ID_ATTACHMENT == 1
+        pickids.disable_object_id_blend()
+        assert calls == [pickids.OBJECT_ID_ATTACHMENT]
+        assert pickids.OBJECT_ID_ATTACHMENT == 1
 
     def test_swallows_driver_error(self, monkeypatch, caplog):
         """A driver without indexed enables keeps its blend state; the
@@ -32,8 +32,8 @@ class TestDisableObjectIdBlendHelper:
         def boom(_attachment):
             raise render_backend.current_gl().api_error(description="no indexed blend")
         monkeypatch.setattr(immediate, 'disable_attachment_blend', boom)
-        caplog.set_level(logging.DEBUG, logger=_flat.log.name)
-        assert _flat.disable_object_id_blend() is None
+        caplog.set_level(logging.DEBUG, logger=pickids.log.name)
+        assert pickids.disable_object_id_blend() is None
         [record] = caplog.records
         assert record.getMessage().startswith('indexed blend disable unavailable: ')
 

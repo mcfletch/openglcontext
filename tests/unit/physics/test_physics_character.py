@@ -13,6 +13,7 @@ from OpenGLContext.physics.service import Physics
 from OpenGLContext.physics.settings import PhysicsDefinition
 from OpenGLContext.scenegraph import surfaces
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
+from OpenGLContext.testing.physics import run_for
 
 
 LOOK = PhysicalMaterial(baseColor=(0.5, 0.5, 0.5))
@@ -26,15 +27,6 @@ def make(mode='inline') -> Physics:
     service = Physics(PhysicsDefinition(mode=mode, maxCatchUp=2.0, tickHz=120.0))
     service.add_static(block((60, 1, 60), at=(0, -0.5, 0)), proxy='box')
     return service
-
-
-def run_for(physics, seconds, frame=1 / 60, setup=None):
-    for _ in range(int(round(seconds / frame))):
-        if setup is not None:
-            setup()
-        physics.frame(frame)
-        if physics.definition.mode == 'thread':
-            time.sleep(frame)
 
 
 @pytest.fixture(params=['inline', 'thread'])

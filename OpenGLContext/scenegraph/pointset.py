@@ -1,6 +1,7 @@
 """Geometry type for "point-arrays" w/ colour support"""
 
 from OpenGLContext.render import compat as render_compat
+from OpenGLContext.passes.pickids import disable_object_id_blend
 from OpenGLContext.scenegraph.appearancecolor import appearance_solid_color
 from OpenGLContext import lighting
 from OpenGLContext.passes.drawingsize import pixel_scale
@@ -30,9 +31,6 @@ log = logging.getLogger(__name__)
 
 #: The distance attenuation that leaves a point's size as it is set.
 RESET_ATTENUATION = array([1, 0, 0], "f")
-
-# MRT draw-buffer index carrying the packed object id (mirrors _flat.py).
-_OBJECT_ID_ATTACHMENT = 1
 
 
 class PointSet(coordinatebounded.CoordinateBounded, basenodes.PointSet):
@@ -195,16 +193,8 @@ class PointSet(coordinatebounded.CoordinateBounded, basenodes.PointSet):
         try:
             if not pass_blends:
                 pipeline.set_blend(BLEND_ALPHA)
-                # Keep the packed object-id MRT attachment out of the blend (finding
-                # 4.6): blending it uses the id's own alpha byte as the factor, which
-                # is 0 for most ids, so the id would be multiplied to zero and the
-                # point would be unpickable. Drivers without indexed blend enables (or
-                # a single-attachment target) skip it. The transparent phase has done
-                # this for the targets it draws into.
-                try:
-                    immediate.disable_attachment_blend(_OBJECT_ID_ATTACHMENT)
-                except Exception as err:
-                    log.debug('the object id attachment keeps its blend: %s', err)
+                # The transparent phase has done this for the targets it draws into.
+                disable_object_id_blend()
 
             vao.bind()
             try:

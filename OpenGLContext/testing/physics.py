@@ -47,11 +47,16 @@ def inline_physics(**settings: Any) -> Physics:
 
 def run_for(physics: Physics, seconds: float, frame: float = 1.0 / 60.0,
             setup: Callable[[], object] | None = None) -> None:
-    """Pass ``seconds`` of frames of ``frame`` seconds each to ``physics``, calling ``setup`` before each."""
+    """Pass ``seconds`` of frames of ``frame`` seconds each to ``physics``, calling ``setup`` before each.
+
+    A world that steps on a thread of its own is given the time as well.
+    """
     for _frame in range(int(round(seconds / frame))):
         if setup is not None:
             setup()
         physics.frame(frame)
+        if physics.definition.mode == 'thread':
+            time.sleep(frame)
 
 
 def settle(physics: Physics) -> None:

@@ -173,9 +173,9 @@ def test_no_reader_states_a_default_of_its_own():
 
 
 def test_an_option_the_device_pass_reads_names_a_device_api():
-    wrong = {name for path, _, name in _reads() if path.startswith('passes/webgpu')
-             and not set(OPTIONS[name].apis) & set(renderoptions.DEVICE_APIS)}
-    assert not wrong
+    read = {name for path, _, name in _reads() if path.startswith('passes/device/')}
+    assert read
+    assert not {name for name in read if not set(OPTIONS[name].apis) & set(renderoptions.DEVICE_APIS)}
 
 
 @pytest.mark.skipif(not PAGE.is_file(), reason='docs/ not in this checkout')

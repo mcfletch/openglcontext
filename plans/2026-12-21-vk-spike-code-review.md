@@ -1,6 +1,6 @@
 # Vulkan spike code review: simplicity, cleanliness and performance, 2026-12-21
 
-Status: review only; the findings are open, each with a resolution line checked against `develop` on 2026-12-27. Reviewed commit: `openglcontext` `53040ae8c` on branch `vk-spike` ("frame_bench docs: the grass cards and line ends of the hero town bake"). Line numbers are at that commit.
+Status: review only; the findings but S-4 are open, each with a resolution line checked on 2026-12-27, and S-1 to S-5 and A-1 on 2026-12-28. Reviewed commit: `openglcontext` `53040ae8c` on branch `vk-spike` ("frame_bench docs: the grass cards and line ends of the hero town bake"). Line numbers are at that commit.
 
 Correctness and picture quality at an earlier commit were reviewed in [2026-12-09-vulkan-raytracing-review.md](2026-12-09-vulkan-raytracing-review.md), and backend structure in [2026-11-24-rendering-backends-review.md](2026-11-24-rendering-backends-review.md). Whole passes that may be removable are listed in [FRAME-SIMPLIFICATION.md](FRAME-SIMPLIFICATION.md). This review does not repeat those items. It covers the shape of the code on the current `vk-spike` head, the Python and host-side frame path, and the boundaries between the render interface, the passes and the Vulkan backend.
 
@@ -25,15 +25,15 @@ Correctness and picture quality at an earlier commit were reviewed in [2026-12-0
 <!-- status-board:start -->
 | status | findings |
 |---|---|
-| open | 26 |
+| open | 25 |
 | in-progress | 0 |
-| fixed | 0 |
+| fixed | 1 |
 | deferred | 0 |
 | not-reproduced | 0 |
 | declined | 0 |
 | total | 26 |
 
-Not yet fixed or settled: S-1, S-2, S-3, S-4, S-5, S-6, S-7, C-1, C-2, C-3, C-4, C-5, C-6, P-1, P-2, P-3, P-4, P-5, P-6, P-7, A-1, A-2, A-3, A-4, A-5, A-6.
+Not yet fixed or settled: S-1, S-2, S-3, S-5, S-6, S-7, C-1, C-2, C-3, C-4, C-5, C-6, P-1, P-2, P-3, P-4, P-5, P-6, P-7, A-1, A-2, A-3, A-4, A-5, A-6.
 <!-- status-board:end -->
 
 ## Summary
@@ -71,7 +71,7 @@ Not yet fixed or settled: S-1, S-2, S-3, S-4, S-5, S-6, S-7, C-1, C-2, C-3, C-4,
 
 S-1. `WebGPUPass` keeps device state in a 231-attribute bag
 
-- Resolution: open, `_reset_device_state` is 384 lines and stores 236 attributes
+- Resolution: open, partly: `DevicePass` stores 87 attributes and `_reset_device_state` (`passes/device/devicepass.py`) is 158 lines; the stages and drawers it was split into own the rest
 - Evidence - `_reset_device_state` (`OpenGLContext/passes/webgpupass.py:1692-2058`, 367 lines) assigns 231 attributes on `self`. `PERSISTENT` (`:1671`) names the nine attributes that survive a device change. GPU objects, tables, buffers, plans, scene walk state, temporal state and screen-space passes all share one namespace.
 - Impact - Every method can read or write any state. Checking what a new device clears means reading a 367-line method, and adding a cached field means remembering whether it belongs in `PERSISTENT` and whether `_reset_device_state` resets it. Logic that only plans draws or picks a pipeline still needs most of `self` to be populated.
 - Change - Group the fields into a small number of owned objects: a `DeviceResources` dataclass holding GPU objects and per-device tables that a device change discards wholesale, a `FrameState` object for the per-frame mode and scratch values, and named objects for slow-changing scene/history state. A mechanical first step is to collect fields into dataclasses without changing logic. `_begin_encoding` then resets or replaces `FrameState` rather than assigning 20 attributes.
@@ -79,7 +79,7 @@ S-1. `WebGPUPass` keeps device state in a 231-attribute bag
 
 S-2. Pass mode is 14 mutable flags with three hand-maintained keys
 
-- Resolution: open, partly: `PassState` and `PassReads` (`passes/webgpupassstate.py`) hold what a pass is and reads; the pipeline key and `draw_kind()` still list their terms by hand
+- Resolution: open, partly: `PassState` and `PassReads` (`passes/device/passstates.py`) hold what a pass is and reads, and a pipeline is keyed by `DrawTraits` and `PassState`; `draw_kind()` lists its terms by hand
 - Evidence - `_begin_encoding` (`webgpupass.py:2274-2285`) resets thirteen of the mode flags and the read slots. `_sighting` is set around the sighting pass and reset in `_reset_device_state` (`:1813`, `:1843`). The full set appears in the pipeline key (`:6726-6732`, 34 elements), `draw_kind()` (`:7921-7926`, 22 elements) and `run_flags()` (`:7928-7932`, 17 elements), with slightly different projections in each (`self._hdr and draw.kind != 'shadow'`, `self._over_prepass and draw.prepassed and (1 + (self._masking and self.traced_past_mask))`, and so on).
 - Impact - A new pass mode or draw-dependent term must be added to three keys and to the branch chain in `pipeline()`. A term missing from one key reuses a pipeline or bind group made for other state. Because `draw_frame` mutates individual flags around blocks of code, one missed restore leaks a mode into later passes.
 - Change - Define an immutable `PassMode` value (frozen dataclass or NamedTuple of booleans and small enums) and set one `self._mode` per pass. Generate the pipeline key, group key and pipeline specification from that one value and the draw. The three key builders then share a definition instead of restating flags.
@@ -87,7 +87,7 @@ S-2. Pass mode is 14 mutable flags with three hand-maintained keys
 
 S-3. `draw_frame` is 239 lines of orchestration with manual state save and restore
 
-- Resolution: open, `draw_frame` is 212 lines; `encode_step` holds one part of it
+- Resolution: open, `draw_frame` is 249 lines, with the state of each pass a `PassState` value and nothing to restore
 - Evidence - `draw_frame` (`webgpupass.py:2287-2525`) has a branch complexity of about 121. It resets encoding state and then manually changes and restores pass state around blocks, for example `self._hdr = False`, `self._reading_backdrop = None`, `self._reading_scatter = None`, `self._shadow_slot = self._shadow_off_slot` at `:2330-2333`, with similar resets before layer draws, mirror views and the main part. The body nests loops over generated plans, layer draws, stack parts, captures, mirror views and centres, and conditionally encodes many optional passes.
 - Impact - Pass order and the state each pass expects are held in local variables and mutable attributes across 240 lines. A change to one stage requires understanding the surrounding branches and the effect of early exits on state.
 - Change - Split the body into named methods that take the frame plan and device and record one group of work (`encode_shadow_layers`, `encode_mirrors_and_captures`, `encode_parts`, `encode_screen_space`, `encode_overlay_and_resolve`), and hold temporary mode/read-slot changes in a small context manager or in a fresh `PassMode` per stage so restore is not manual. Extract first without changing the order of recorded commands; the existing parity and frame tests then guard the split.
@@ -95,7 +95,7 @@ S-3. `draw_frame` is 239 lines of orchestration with manual state save and resto
 
 S-4. `pipeline()` is a 197-line kind switch behind a 34-element key
 
-- Resolution: open, `pipeline()` is 210 lines with a hand-listed key
+- Resolution: fixed 11b013da2: `DevicePipelines.pipeline` is 15 lines keyed by `(DrawTraits, PassState)`, and `describe` (`passes/device/drawpipelines.py`) is a pure function from the two to a pipeline description
 - Evidence - `pipeline()` (`webgpupass.py:6721-6917`) builds a 34-element tuple from draw fields and mode flags, then selects program entries, vertex layouts, bind-group layouts, pipeline state, color/depth formats and shader constants through an `if`/`elif` chain over `draw.kind` and mode combinations. `draw_kind()` repeats a 22-element subset for bind-group keys.
 - Impact - Adding a draw kind or a mode variant touches the key, the branch chain and possibly `draw_kind()`, `shared_groups()` and `bind_object()`. The keys are unlabelled tuples, and expressions such as `draw.kind != 'shadow'` and `draw.prepassed` recur in several places with no shared definition.
 - Change - Give each draw kind a builder that returns a `PipelineSpec` (program, layouts, groups, topology, depth, formats, constants, fixed pipeline state), composed with the few mode flags that actually change variants. Build the cache key from the same inputs the spec reads. Put the builders in a module that imports no device so kinds and modes can be tested without a window. Keep the current cache as the fast path.
@@ -103,7 +103,7 @@ S-4. `pipeline()` is a 197-line kind switch behind a 34-element key
 
 S-5. `shape_draws` and `_prepare_part` mix several stages in one function
 
-- Resolution: open, `shape_draws` is 263 lines and `_prepare_part` 237
+- Resolution: open, `shape_draws` (`passes/device/shapestage.py`) is 279 lines and `_prepare_part` 280
 - Evidence - `shape_draws` (`webgpupass.py:4583-4819`, 237 lines) updates held worlds, walks or patches retained scene data, groups crowd shapes, prepares static-store entries and constructs draws. `_prepare_part` (`:3216-3433`, 218 lines) reads frame options and environment, builds per-part state and frame blocks, prepares draws and stores plans. `prepare` (`:2854-2930`, 77 lines) sets up frame-wide options and coordinates the parts.
 - Impact - Each function needs a context and much of the pass state to exercise, so changes to tracking, batching or draw construction cannot be tested separately. The long functions also hide which locals are inputs and which are cached on `self`.
 - Change - Split along the existing stages: update the held walk/store, build draw rows from entries (including instancing and crowd batching), attach materials/resources/motion, and build the frame block. Keep a short orchestrator in the pass. The stage functions that take arrays and entries can be tested directly.
@@ -238,7 +238,7 @@ P-7. Per-draw encoder path allocates keys, closures and container entries
 
 A-1. Split `WebGPUPass` into planning, device resources and encoding
 
-- Resolution: open, `webgpupass.py` is 8,985 lines
+- Resolution: open, partly: the pass is `passes/device/`, whose `devicepass.py` is 2,309 lines ([SHARED-PASS-STRUCTURE.md](SHARED-PASS-STRUCTURE.md)); planning and encoding are still both called from it
 - Evidence - `webgpupass.py` is 8,138 lines and 31% of the 60 `webgpu*.py` pass modules. One class holds scene/history state, device resources, frame planning (`prepare`, `shape_draws`, `_prepare_part`), pipeline and bind-group management, encoding (`upload`, `encode`, `encode_*` methods), temporal/quality control, mirror/capture planning, picking (`queue_picks`, `deliver_ready_picks`, `resolve_pick`) and screen-space/ray orchestration (`encode_screen_space`). S-1 to S-5 are its internal symptoms.
 - Impact - Most rendering changes edit one 8k-line file and share a mutable 231-attribute namespace. Pure planning logic cannot be tested or reviewed without a context and device. Cache ownership and reset rules are distributed across methods rather than belonging to one object.
 - Change - A staged split into owned components with explicit interfaces: device resources and caches (`_DeviceResources`); scene tracking and draw planning (`PassPlanner` or `FramePlanner`); frame upload and command encoding (`FrameEncoder`); screen-space/ray features; capture, pick and overlay helpers. `WebGPUPass` becomes a short facade that owns the components and keeps the existing public entry points. Start by moving pure planning/key and block-packing code into new modules with unit tests, then move state in groups. Keep the existing render tests passing at each step.

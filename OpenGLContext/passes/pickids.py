@@ -1,4 +1,4 @@
-"""The object ids of a pass's id buffers, and the paths they name -- no GL.
+"""The object ids of a pass's id buffers, the paths they name, and the draw buffer they are written to.
 
 A pass draws an id into the buffer for each shape and resolves a pick by
 looking the id under the pointer up here.  The buffer is read a frame after it
@@ -11,9 +11,15 @@ still on that shape, as it was on screen.
 """
 from __future__ import annotations
 
+import logging
 from typing import Any, Optional
 
-__all__ = ['PickIds']
+from OpenGLContext.render import immediate
+from OpenGLContext.render.backend import current_gl
+
+__all__ = ['OBJECT_ID_ATTACHMENT', 'PickIds', 'disable_object_id_blend']
+
+log = logging.getLogger(__name__)
 
 
 class PickIds(dict[int, Any]):
@@ -54,3 +60,20 @@ class PickIds(dict[int, Any]):
                  if self._frame - frame >= self.RETAIN_FRAMES]
         for object_id in stale:
             del self._retired[object_id]
+
+
+#: The draw buffer a pass writes the packed object id to.
+OBJECT_ID_ATTACHMENT = 1
+
+
+def disable_object_id_blend() -> None:
+    """Keep the object id out of alpha blending; to be called after each switch of blending on.
+
+    Blending the id uses the id's own alpha byte as the factor, so a pick behind a see-through surface would read the
+    average of two ids, and a point's id would be multiplied to zero.  A driver without indexed blend enables keeps the
+    blend, which is logged.
+    """
+    try:
+        immediate.disable_attachment_blend(OBJECT_ID_ATTACHMENT)
+    except current_gl().api_error as err:
+        log.debug('indexed blend disable unavailable: %s', err)

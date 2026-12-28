@@ -20,15 +20,13 @@ from collections.abc import Callable, Hashable, Sequence
 from typing import Any, Optional
 
 from OpenGLContext.passes.drawingsize import output_viewport, pixel_scale
+from OpenGLContext.passes.pickids import disable_object_id_blend
 from OpenGLContext.render import immediate, resources
 from OpenGLContext.render import state as render_state
 from OpenGLContext.render.state import BLEND_ALPHA
 
-__all__ = ['ArrayDraw', 'COVERAGE', 'NO_STATE', 'OBJECT_ID_ATTACHMENT', 'OwnDraw', 'OwnState', 'POINTS', 'WideLineDraw',
+__all__ = ['ArrayDraw', 'COVERAGE', 'NO_STATE', 'OwnDraw', 'OwnState', 'POINTS', 'WideLineDraw',
            'own_state']
-
-#: The draw buffer a pass writes the packed object id to, which a blended point must not be mixed into.
-OBJECT_ID_ATTACHMENT = 1
 
 #: A uniform a draw sets: its name, its value and the kind of setter that uploads it (``'float'``, ``'int'``,
 #: ``'vec3'``, ``'vec4'``).
@@ -93,7 +91,7 @@ class _Points(Phase):
         pipeline = render_state.cache()
         if not blended:
             pipeline.set_blend(BLEND_ALPHA)
-            immediate.disable_attachment_blend(OBJECT_ID_ATTACHMENT)
+            disable_object_id_blend()
         return functools.partial(_Points.leave, pipeline, blended)
 
     @staticmethod

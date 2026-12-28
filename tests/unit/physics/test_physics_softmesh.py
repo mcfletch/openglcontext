@@ -8,17 +8,13 @@ from OpenGLContext.physics.settings import PhysicsDefinition
 from OpenGLContext.physics.softbodies import SoftBodySpec
 from OpenGLContext.physics.softmesh import transport_tangents, weld
 from OpenGLContext.scenegraph.pbrmesh import PBRMesh
+from OpenGLContext.testing.physics import run_for
 
 
 def make() -> Physics:
     physics = Physics(PhysicsDefinition(mode='inline', engine='jolt', tickHz=60.0))
     physics.add_static(None, proxy=Proxy.box((40.0, 1.0, 40.0)), translation=(0.0, -0.5, 0.0))
     return physics
-
-
-def run_for(physics: Physics, seconds: float) -> None:
-    for _ in range(int(round(seconds * 60))):
-        physics.frame(1.0 / 60.0)
 
 
 def seamed_cloth(size: float = 1.0, side: int = 9) -> PBRMesh:

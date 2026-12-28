@@ -7,6 +7,7 @@ from OpenGLContext.physics.settings import PhysicsDefinition
 from OpenGLContext.scenegraph import surfaces
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.scenegraph.roadcourse import RoadCourse
+from OpenGLContext.testing.physics import run_for
 
 LOOK = PhysicalMaterial(baseColor=(0.5, 0.5, 0.5))
 FRAME = 1 / 60
@@ -20,11 +21,6 @@ def physics():
                        proxy='box')
     yield service
     service.close()
-
-
-def run_for(physics, seconds):
-    for _ in range(int(round(seconds / FRAME))):
-        physics.frame(FRAME)
 
 
 class Ears:

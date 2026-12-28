@@ -1,6 +1,6 @@
 # Swappable rendering backends
 
-**Status:** 🟡 Built on branch `rendering-backends` (2026-11-24), not merged to `develop`. Desktop OpenGL,
+**Status:** 🟡 On `develop`; built 2026-11-24. Desktop OpenGL,
 OpenGL ES and WebGPU are independent backends behind the `render/` protocols, and every
 import of an API binding is inside `backends/` apart from two listed modules.
 
