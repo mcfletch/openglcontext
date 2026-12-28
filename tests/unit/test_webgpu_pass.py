@@ -750,9 +750,9 @@ class TestBloom:
     def test_the_bloom_targets_are_kept_between_frames(self):
         with scene_context(scenes.glowing(), size=(48, 48), api='webgpu', ibl='off', bloom=True) as context:
             drawn_image(context)
-            first = context._webgpuPass._bloom
+            first = context._webgpuPass.bloom.chain
             drawn_image(context)
-            assert context._webgpuPass._bloom is first
+            assert context._webgpuPass.bloom.chain is first
 
 
 class TestShadowCasters:

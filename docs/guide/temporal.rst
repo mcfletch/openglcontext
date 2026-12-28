@@ -781,7 +781,7 @@ Source, tests, debugging
    * - Python
      - ``passes/temporalaa.py`` (``TemporalPlan``, ``ProjectionJitter``, ``halton``, ``FramePlan``), ``passes/temporaldriver.py`` (``TemporalDriver``), ``passes/webgputemporal.py``
        (``WebGPUTemporal``, ``WebGPUResolve``, ``ResolveSettings``, ``SceneTarget``), ``passes/taapass.py`` (the GL resolve and the shared functions), ``passes/dynamicresolution.py``,
-       ``passes/webgpurayfilter.py`` (``RayFilter``), ``passes/webgpupass.py`` (``begin_temporal``, ``ask_for_convergence``).
+       ``passes/webgpurayfilter.py`` (``RayFilter``), ``passes/devicescreen.py`` (``begin_temporal``), ``passes/webgpupass.py`` (``ask_for_convergence``).
    * - Shaders
      - ``shaders/slang/_taa.slang`` (the resolve's arithmetic), ``taa_resolve.slang`` (entries ``screen_vertex`` and ``resolve_fragment``) and ``taa_compute.slang`` (``resolve_compute``, the Vulkan device's pass, which also writes the bloom's bright pass); ``shaders/taa_resolve.frag`` and ``taa_resolve.vert`` for GL.
    * - Tests

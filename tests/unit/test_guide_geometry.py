@@ -286,9 +286,9 @@ def test_a_box_that_stands_still_leaves_no_motion_pass() -> None:
     gbuffer = load('geometry_gbuffer')
     still = gbuffer.draw(SIZE, software=True, rays=False, step=0.0)
     assert still.motion is None and 'motion' not in still.targets
-    assert not [each for each in still.passes if each[0] == 'webgpupass.encode_motion']
+    assert not [each for each in still.passes if each[0] == 'devicemotion.encode_motion']
 
 
 def test_the_motion_pass_and_its_texture_exist_only_where_something_moved(screen_space: Any) -> None:
     native_core()
-    assert [each for each in screen_space.passes if each[0] == 'webgpupass.encode_motion']
+    assert [each for each in screen_space.passes if each[0] == 'devicemotion.encode_motion']

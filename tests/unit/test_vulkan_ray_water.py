@@ -242,7 +242,7 @@ def test_the_bind_groups_of_the_sheet_are_kept_by_the_pipeline_they_were_made_fo
     """An address is reused once its object is collected, so a group made for a pipeline that is gone must not answer for the next."""
     with opened(scene(depth=1.0)) as context:
         settled(context)
-        water = webgpu_pass(context)._water
+        water = webgpu_pass(context).screen.water
         pipelines = list(water._pipelines.values())
         assert pipelines and all(any(key[0] is each for key in water._groups) for each in pipelines)
 
@@ -254,7 +254,7 @@ def flags_of(children, **definition):
         if not (device.ray_queries and device.texture_table_size):
             pytest.skip('%s offers no ray queries over a texture table' % (device.description,))
         settled(context)
-        return {key[4] for key in webgpu_pass(context)._water._pipelines}
+        return {key[4] for key in webgpu_pass(context).screen.water._pipelines}
 
 
 def covered_bed(caustics):
@@ -440,7 +440,7 @@ def corrected_frame(children, **definition):
         if not (device.ray_queries and device.texture_table_size):
             pytest.skip('%s offers no ray queries over a texture table' % (device.description,))
         picture = settled(context)
-        textures = webgpu_pass(context).gbuffer_textures
+        textures = webgpu_pass(context).screen.gbuffer_textures
         if textures is None:
             return picture, None
         return picture, np.rint(device.read_texture(textures.surface)[..., 2].astype(float)).astype(int)

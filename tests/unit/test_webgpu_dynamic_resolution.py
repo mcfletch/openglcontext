@@ -17,7 +17,7 @@ from OpenGLContext.rendersettings import merged
 SPHERE = b"""<X3D version='4.0'><Scene><Shape><Appearance><Material emissiveColor='1 1 1'/></Appearance>
 <Sphere radius='1.2'/></Shape></Scene></X3D>"""
 WINDOW = (160, 96)
-LOGGER = 'OpenGLContext.passes.webgpupass'
+LOGGER = 'OpenGLContext.passes'
 
 
 @pytest.fixture(autouse=True)
@@ -71,7 +71,7 @@ def test_the_render_scale_settles_where_the_frame_fits_the_target(monkeypatch):
 def test_no_timer_is_made_where_the_scale_is_the_definitions():
     with context_of(quality={'renderScale': 0.5}) as context:
         drawn_image(context)
-        assert webgpu_pass(context)._temporal._timer is None
+        assert webgpu_pass(context).screen.temporal._timer is None
 
 
 def test_the_adapter_s_timestamps_are_read_and_given_to_the_controller(monkeypatch):
@@ -90,7 +90,7 @@ def test_the_adapter_s_timestamps_are_read_and_given_to_the_controller(monkeypat
         if webgpu_pass(context).frame_state.device.create_timer() is None:
             pytest.skip('this adapter has no timestamp queries')
         for _ in range(8):
-            timer = webgpu_pass(context)._temporal._timer
+            timer = webgpu_pass(context).screen.temporal._timer
             if timer is not None:
                 timer.wait()
             drawn_image(context)
@@ -104,6 +104,6 @@ def test_a_device_with_no_timestamp_queries_leaves_the_scale_at_render_scale_and
         with caplog.at_level(logging.INFO, logger=LOGGER):
             for _ in range(6):
                 drawn_image(context)
-        assert webgpu_pass(context)._temporal.driver.plan.effective_scale == pytest.approx(0.667)
+        assert webgpu_pass(context).screen.temporal.driver.plan.effective_scale == pytest.approx(0.667)
     said = [record for record in caplog.records if 'quality.adapt is off: the device has no timestamp queries' in record.getMessage()]
     assert len(said) == 1

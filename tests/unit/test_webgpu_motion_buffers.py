@@ -1,4 +1,5 @@
 """The buffers of the motion pass are written once for the spans of instances that follow one another."""
+from OpenGLContext.passes.devicemotion import DeviceMotion  # noqa: E402 after the skip
 from OpenGLContext.passes import webgpumotion
 
 
@@ -50,7 +51,7 @@ def test_the_motion_draw_of_an_instanced_draw_names_the_static_its_colour_draw_d
     group = Draw(None, b'', None, 'none', 'ccw', False, 0.0)
     group.instanced, group.instances, group.token = True, 2, object()
     group.movers = webgpumotion.Movers([object(), object()], np.tile(np.eye(4), (2, 1, 1)), [None, None])
-    made = WebGPUPass.instanced_motion_draw(group, np.tile(np.eye(4), (2, 1, 1)), np.eye(4))
+    made = DeviceMotion.instanced_motion_draw(group, np.tile(np.eye(4), (2, 1, 1)), np.eye(4))
     assert made.token is group.token
 
 
@@ -66,6 +67,6 @@ def test_the_records_of_a_motion_draw_worked_out_with_those_of_other_groups_are_
     group = Draw(None, b'', None, 'none', 'ccw', False, 0.0)
     group.instanced, group.instances, group.token = True, 3, object()
     group.movers = webgpumotion.Movers([object()] * 3, np.eye(4)[None].repeat(3, 0), [None] * 3)
-    alone = WebGPUPass.instanced_motion_draw(group, then[1:4], camera)
+    alone = DeviceMotion.instanced_motion_draw(group, then[1:4], camera)
     together = np.ascontiguousarray(np.matmul(then, camera), dtype=np.float32)
-    assert WebGPUPass.instanced_motion_draw(group, then[1:4], camera, together[1:4].tobytes()).before == alone.before
+    assert DeviceMotion.instanced_motion_draw(group, then[1:4], camera, together[1:4].tobytes()).before == alone.before

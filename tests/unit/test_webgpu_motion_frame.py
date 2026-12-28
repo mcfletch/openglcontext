@@ -6,6 +6,7 @@ only the draws that moved, and the resolve follows what it wrote.
 import numpy as np
 import pytest
 
+from OpenGLContext.passes.devicemotion import DeviceMotion  # noqa: E402 after the skip
 from OpenGLContext.loaders import gltf
 from OpenGLContext.passes.renderpass import webgpu_pass
 from OpenGLContext.scenegraph import basenodes
@@ -36,7 +37,7 @@ def ball():
 
 def motion_image(context):
     """The motion texture of the last frame, top row first, or None where the frame drew no motion pass."""
-    held = webgpu_pass(context)._motion
+    held = webgpu_pass(context).motion.texture
     if held is None:
         return None
     return context.windowsystem.liveDevice().read_texture(held.texture).astype('d')
@@ -93,7 +94,7 @@ def test_a_moving_shape_is_resolved_closer_to_the_frame_it_is_when_the_resolve_f
     from OpenGLContext.passes.webgpupass import WebGPUPass  # noqa: PLC0415 kept with its use
     plain = picture(12)
     with_motion = picture(12, quality={'temporalAA': 'taa'})
-    monkeypatch.setattr(WebGPUPass, 'encode_motion', lambda self, *arguments: None)
+    monkeypatch.setattr(DeviceMotion, 'encode_motion', lambda self, *arguments: None)
     camera_only = picture(12, quality={'temporalAA': 'taa'})
     assert np.abs(with_motion - plain).mean() < np.abs(camera_only - plain).mean()
 
@@ -203,13 +204,13 @@ def test_a_skinned_figure_whose_pose_changes_on_a_still_transform_is_drawn_in_th
     from OpenGLContext.passes.webgpupass import WebGPUPass  # noqa: PLC0415 kept with its use
 
     planned = []
-    plan_motion = WebGPUPass.plan_motion
+    plan_motion = DeviceMotion.plan_motion
 
     def counting(self, plan, *arguments):
         plan_motion(self, plan, *arguments)
         planned.append(len(plan.motion_draws))
 
-    monkeypatch.setattr(WebGPUPass, 'plan_motion', counting)
+    monkeypatch.setattr(DeviceMotion, 'plan_motion', counting)
     model = gltf.load_gltf(skinned_bar_glb(degrees=90.0))
     player = model.player(0, loop=False)
     look = basenodes.Viewpoint(position=(0, 1, 3.5))
@@ -457,13 +458,13 @@ def test_a_wire_draw_whose_pose_changes_on_a_still_transform_is_drawn_in_the_mot
     from OpenGLContext.passes.webgpupass import WebGPUPass  # noqa: PLC0415 kept with its use
 
     planned = []
-    plan_motion = WebGPUPass.plan_motion
+    plan_motion = DeviceMotion.plan_motion
 
     def counting(self, plan, *arguments):
         plan_motion(self, plan, *arguments)
         planned.append([each.wire for each in plan.motion_draws])
 
-    monkeypatch.setattr(WebGPUPass, 'plan_motion', counting)
+    monkeypatch.setattr(DeviceMotion, 'plan_motion', counting)
     model = gltf.load_gltf(skinned_bar_glb(degrees=90.0))
     player = model.player(0, loop=False)
     look = basenodes.Viewpoint(position=(0, 1, 3.5))
@@ -480,6 +481,6 @@ def test_a_moving_wireframe_is_resolved_closer_to_the_frame_it_is_when_the_resol
     from OpenGLContext.passes.webgpupass import WebGPUPass  # noqa: PLC0415 kept with its use
     plain = picture(12, shading='wireframe')
     with_motion = picture(12, quality={'temporalAA': 'taa'}, shading='wireframe')
-    monkeypatch.setattr(WebGPUPass, 'encode_motion', lambda self, *arguments: None)
+    monkeypatch.setattr(DeviceMotion, 'encode_motion', lambda self, *arguments: None)
     camera_only = picture(12, quality={'temporalAA': 'taa'}, shading='wireframe')
     assert np.abs(with_motion - plain).mean() < np.abs(camera_only - plain).mean()

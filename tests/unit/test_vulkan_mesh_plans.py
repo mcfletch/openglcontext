@@ -7,6 +7,7 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
+from OpenGLContext.passes.devicemotion import DeviceMotion  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan import encoders as vulkan_encoders  # noqa: E402 after the skip
 from OpenGLContext.passes.devicepipelines import GROUP_FRAMES, DevicePipelines  # noqa: E402 after the skip
 from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
@@ -191,13 +192,13 @@ def moved_picture():
 def test_the_draws_of_shapes_that_moved_are_recorded_with_the_plans_of_their_statics(monkeypatch):
     """A moving shape's draw of the motion pass names its static's token, so that it is recorded together with the others and not by a call of its own."""
     seen = []
-    original = WebGPUPass.plan_motion
+    original = DeviceMotion.plan_motion
 
     def spy(self, planned, draws, model_view, projection):
         original(self, planned, draws, model_view, projection)
         seen.extend(planned.motion_draws)
 
-    monkeypatch.setattr(WebGPUPass, 'plan_motion', spy)
+    monkeypatch.setattr(DeviceMotion, 'plan_motion', spy)
     together = moved_picture()
     singles = [draw for draw in seen if not draw.instanced and draw.run_key is None and draw.wire is None]
     assert singles and all(draw.token is not None for draw in singles)

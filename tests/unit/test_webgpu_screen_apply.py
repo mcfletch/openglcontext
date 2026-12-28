@@ -24,7 +24,7 @@ def frames(count, fuse, monkeypatch, scene=room, **definition):
     monkeypatch.setattr(webgpuscreenapply, 'FUSE', fuse)
     with scene_context(scene(), size=(SIZE, SIZE), api='webgpu', **definition) as context:
         images = [drawn_image(context).astype(int) for _ in range(count)]
-        return images, webgpu_pass(context)._screen_apply
+        return images, webgpu_pass(context).screen.screen_apply
 
 
 def test_one_draw_applies_both_where_the_frame_has_reflections_and_occlusion(monkeypatch):
@@ -57,10 +57,10 @@ def test_a_frame_that_applies_the_bounce_light_in_the_one_draw_has_no_targets_fo
     monkeypatch.setattr(webgpuscreenapply, 'FUSE', True)
     with scene_context(room(), size=(SIZE, SIZE), api='webgpu', **merged({'gi': {'method': 'screen'}}, OPTIONS)) as context:
         drawn_image(context)
-        assert 'corrected' not in webgpu_pass(context)._bounce.debug_textures()
+        assert 'corrected' not in webgpu_pass(context).screen.bounce.debug_textures()
         context.contextDefinition.occlusion.method = 'off'
         drawn_image(context)
-        assert 'corrected' in webgpu_pass(context)._bounce.debug_textures()
+        assert 'corrected' in webgpu_pass(context).screen.bounce.debug_textures()
 
 
 def test_occlusion_alone_and_reflections_alone_draw_with_the_passes_of_their_own(monkeypatch):

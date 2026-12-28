@@ -671,12 +671,11 @@ How the pass finds them
 
 ``WebGPUPass.debug_targets()`` gathers the textures. Each part of the frame that keeps a texture across passes has a ``debug_textures()`` method that returns its textures by short name, and the pass prefixes them:
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpupass.py
+.. literalinclude:: ../../OpenGLContext/passes/devicescreen.py
    :language: python
-   :start-at: for prefix, held in (('reflections.', self._reflections)
-   :end-at: found.update({'oit.accumulated': self._oit.accumulated, 'oit.weights': self._oit.weights})
+   :pyobject: DeviceScreen.debug_textures
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpupass.py, WebGPUPass.debug_targets
+   :caption: OpenGLContext/passes/devicescreen.py, DeviceScreen.debug_textures
 
 The holder of the shadow mask shows the smallest case:
 
@@ -997,7 +996,8 @@ A pass that keeps a texture across passes makes it readable in four steps (the p
 
 #. Create the texture with ``TextureUsage.COPY_SRC`` among its usage flags.
 #. Give the holder of the texture a ``debug_textures()`` method that returns ``{short name: texture}``, and nothing before the texture holds a frame.
-#. Add the holder to ``WebGPUPass.debug_targets`` with the prefix of its target names (a new tuple in the loop above, or one ``add`` call).
+#. Add the holder to ``DeviceScreen.debug_textures``, or to ``WebGPUPass.debug_targets`` for one outside the screen stage, with the prefix of its
+   target names (a new tuple in the loop above, or one ``add`` call).
 #. Add a line to ``TARGETS`` in the place of the frame order: ``_t(name, holds, size, view, owner)``. ``holds`` names each channel and its units. ``view`` is one of the views above. A texture whose
    channels no view draws needs a new branch in ``draw``, with a legend.
 

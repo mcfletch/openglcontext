@@ -87,9 +87,9 @@ def test_the_option_stopping_gives_the_history_back_and_the_frame_is_the_plain_o
 def test_a_device_that_cannot_render_to_a_32_bit_float_says_so_once_and_draws_without_reflections(caplog):
     with scene_context(room(), size=(SIZE, SIZE), api='webgpu', reflections={'method': 'screen'}, occlusion={'method': 'screen'}) as context:
         context.windowsystem.liveDevice()._renderable[TextureFormat.R32_FLOAT] = False
-        with caplog.at_level(logging.INFO, logger='OpenGLContext.passes.webgpupass'):
+        with caplog.at_level(logging.INFO, logger='OpenGLContext.passes'):
             sequence = [drawn_image(context).astype(int) for _ in range(4)]
-        assert webgpu_pass(context).gbuffer_textures is not None
+        assert webgpu_pass(context).screen.gbuffer_textures is not None
     said = [record for record in caplog.records if 'reflections.method is off: the device cannot render to r32float' in record.getMessage()]
     assert len(said) == 1
     assert abs(redness(sequence[-1]) - redness(frames(1)[0])) < 3

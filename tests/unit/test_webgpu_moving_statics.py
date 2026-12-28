@@ -90,7 +90,7 @@ def test_the_motion_of_shapes_the_store_holds_is_the_motion_the_shapes_drawn_one
             for frame in range(3):
                 step(places, frame)
                 drawn_image(context)
-            texture = webgpu_pass(context)._motion
+            texture = webgpu_pass(context).motion.texture
             assert texture is not None
             return context.windowsystem.device.read_texture(texture.texture).astype('d')
 

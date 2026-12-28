@@ -121,11 +121,11 @@ The data flow of ``encode_bloom`` is four passes for a glow target of 160 texels
 All of them are full-screen triangles from ``screen_vertex`` in ``shaders/slang/bloom.slang``, with a ``Post`` uniform block of 48 bytes plus the blur's rows of taps. The block is one buffer
 written once a frame with a dynamic offset for each pass. The half-size targets and the HDR scene target are the ``_Bloom`` object:
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpupass.py
+.. literalinclude:: ../../OpenGLContext/passes/devicebloom.py
    :language: python
    :pyobject: _Bloom
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpupass.py, _Bloom
+   :caption: OpenGLContext/passes/devicebloom.py, _Bloom
 
 The bright pass takes the colour's luminance :math:`l = 0.2126\,r + 0.7152\,g + 0.0722\,b` (the Rec. 709 weights of linear light) and keeps a share of the colour that rises
 from 0 at the threshold :math:`t` to 1 at :math:`2t`:
@@ -209,12 +209,12 @@ two. The image is read at the window's size with a linear filter, the glow at ha
 
 The Python that records the passes is short:
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpupass.py
+.. literalinclude:: ../../OpenGLContext/passes/devicebloom.py
    :language: python
    :start-at: composite = self.post_pipeline(device, 'composite'
    :end-at: chain.glow = glow if planned.glow else None
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpupass.py, WebGPUPass.encode_bloom
+   :caption: OpenGLContext/passes/devicebloom.py, DeviceBloom.encode_bloom
 
 ``chain.glow`` is what the debug target ``bloom.glow`` reads. In a frame with no glow it is None and the target is absent.
 

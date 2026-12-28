@@ -712,11 +712,11 @@ A frame without a prepass has a G-buffer where an option needs one: ``occlusion.
 and particles share the colour pass and their pipelines have one colour attachment. ``encode_gbuffer`` draws the opaque lit draws again
 after the colour passes into the attachments alone:
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpupass.py
+.. literalinclude:: ../../OpenGLContext/passes/devicescreen.py
    :language: python
-   :pyobject: WebGPUPass.encode_gbuffer
+   :pyobject: DeviceScreen.encode_gbuffer
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpupass.py, WebGPUPass.encode_gbuffer
+   :caption: OpenGLContext/passes/devicescreen.py, DeviceScreen.encode_gbuffer
 
 The pass reads the depth the colour passes left, held read-only, and tests ``EQUAL``. The entries ``fragment_gbuffer`` run ``shade`` with
 the pipeline constant ``GBUFFER_ONLY`` set, which skips the lights. Several surfaces may have the same depth, so the draws go in reverse
@@ -751,8 +751,8 @@ Source, tests, debugging
    :widths: 20 80
 
    * - Python
-     - ``passes/webgpugbuffer.py`` (formats, entries, depth state, ``GBufferTextures``), ``passes/webgpupass.py`` (``encode_lit_gbuffer``,
-       ``encode_gbuffer``, ``gbuffer_for``), ``passes/normalcoding.py`` (the NumPy codes).
+     - ``passes/webgpugbuffer.py`` (formats, entries, depth state, ``GBufferTextures``), ``passes/webgpupass.py`` (``encode_lit_gbuffer``),
+       ``passes/devicescreen.py`` (``encode_gbuffer``, ``gbuffer_for``), ``passes/normalcoding.py`` (the NumPy codes).
    * - Slang
      - ``shaders/slang/pbr_lit.slang`` (the entries), ``_lit_shade.slang`` (the terms), ``_octahedral.slang``, ``_layer_gbuffer.slang``,
        ``_gbuffer_view.slang`` (how later passes read it).
@@ -792,11 +792,11 @@ changed. A shape moved when its transform or its pose changed; a shape first see
 
 The pass draws only the draws that moved, against the depth the colour passes left, held read-only and tested for equality:
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpupass.py
+.. literalinclude:: ../../OpenGLContext/passes/devicemotion.py
    :language: python
-   :pyobject: WebGPUPass.encode_motion
+   :pyobject: DeviceMotion.encode_motion
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpupass.py, WebGPUPass.encode_motion
+   :caption: OpenGLContext/passes/devicemotion.py, DeviceMotion.encode_motion
 
 The kinds of draw it takes:
 
@@ -861,7 +861,7 @@ Source, tests, debugging
    :widths: 20 80
 
    * - Python
-     - ``passes/webgpumotion.py`` (``ShapeHistory``, ``MotionBuffers``, ``MotionTexture``, ``Movers``), ``passes/webgpupass.py``
+     - ``passes/webgpumotion.py`` (``ShapeHistory``, ``MotionBuffers``, ``MotionTexture``, ``Movers``), ``passes/devicemotion.py``
        (``plan_motion``, ``encode_motion``, ``stored_motion_draw``, ``instanced_motion_draw``).
    * - Slang
      - ``shaders/slang/_lit_motion.slang``, ``pbr_lit.slang`` (``fragment_motion``, which shades a draw that may discard so as to discard where the
@@ -870,7 +870,7 @@ Source, tests, debugging
      - ``tests/unit/test_webgpu_motion.py`` (the history, no device), ``tests/unit/test_webgpu_motion_frame.py`` (a moving ball on a device),
        ``tests/unit/test_webgpu_store_moves.py``, ``tests/unit/test_guide_geometry.py``.
    * - Debug
-     - ``webgpudebug.read(context, 'motion')``; the pass log shows ``webgpupass.encode_motion``, which draws plans of its own and so names no program.
+     - ``webgpudebug.read(context, 'motion')``; the pass log shows ``devicemotion.encode_motion``, which draws plans of its own and so names no program.
    * - Switches
      - ``quality.temporalAA`` (``taa`` or ``taau``); the device must render to RGBA16F (``webgpumotion.unsupported_reason``).
 
@@ -983,7 +983,7 @@ Try it
 4. In a context of your own, set ``OPENGLCONTEXT_DEBUG_TARGETS=1`` and ``quality.temporalAA='taau'``, draw a few frames, and read
    ``webgpudebug.read(context, 'scene-depth')``. Apply :math:`d(z)` from ``geometry_depth.distance_of_depth`` to a pixel and compare with where the
    shape stands.
-5. Call ``geometry_gbuffer.draw(step=0.0)``. The box stands still, ``Capture.motion`` is None and the pass log has no ``webgpupass.encode_motion``.
+5. Call ``geometry_gbuffer.draw(step=0.0)``. The box stands still, ``Capture.motion`` is None and the pass log has no ``devicemotion.encode_motion``.
 6. Run ``python docs/guide/examples/geometry_overdraw.py --count 200`` and compare it with the 40 of the table. The farthest-first case
    rises from 6.90 to 28.77 shaded fragments for each covered pixel (seed 0, 128 by 128), and the prepass stays at 1.00.
 

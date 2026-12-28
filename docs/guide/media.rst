@@ -621,11 +621,11 @@ Data flow
 With ``water.traced`` on (env ``OPENGLCONTEXT_RAY_WATER``, off by default) on a device that traces reflections (ray queries, a table of 1,024 textures), reads depth texel by texel and renders to ``r32float``, a sheet is not a blended surface. Its draw is not among
 the blended steps, and the pass shades it once, after the opaque surfaces are lit and before the screen-space passes:
 
-.. literalinclude:: ../../OpenGLContext/passes/webgpupass.py
+.. literalinclude:: ../../OpenGLContext/passes/devicescreen.py
    :language: python
-   :pyobject: WebGPUPass.encode_water
+   :pyobject: DeviceScreen.encode_water
    :lineno-match:
-   :caption: OpenGLContext/passes/webgpupass.py, WebGPUPass.encode_water
+   :caption: OpenGLContext/passes/devicescreen.py, DeviceScreen.encode_water
 
 .. literalinclude:: ../../OpenGLContext/passes/webgpuwater.py
    :language: python

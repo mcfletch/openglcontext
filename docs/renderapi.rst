@@ -2585,7 +2585,7 @@ The G-buffer pass
     attachment would take the sample over the guarantee, so the shapes' own motion is drawn by a pass of its own (:ref:`webgpu-motion`). A pixel no opaque lit draw owns,
     because nothing drew it, glass or a draw with a renderer of its own is nearer, or the fragment is unlit or a document's
     Phong material, is zero: surface class 0, which the passes leave as it was. The textures are the size of the scene
-    target, the window's or ``quality.renderScale`` of it, and ``WebGPUPass.gbuffer_textures`` answers them for a frame that wrote them.
+    target, the window's or ``quality.renderScale`` of it, and ``DeviceScreen.gbuffer_textures`` answers them for a frame that wrote them.
 
 Ambient occlusion
     :mod:`OpenGLContext.passes.webgpuambientocclusion` records two draws, ``shaders/slang/gtao.slang`` at half size and

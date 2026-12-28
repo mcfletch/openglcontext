@@ -11,6 +11,7 @@ import pytest
 from OpenGLContext.passes.deviceenvironment import AdaptedIbl  # noqa: E402 after the skip
 from OpenGLContext.passes import webgpupass
 from OpenGLContext.passes.devicestate import FrameState
+from OpenGLContext.passes.webgpuquality import QualityPacer
 from OpenGLContext.passes.renderstats import RenderStats
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
@@ -33,7 +34,7 @@ def differences(held, fresh, path, depth=0):
         return []
     if inspect.ismethod(held):
         return []  # a request of the pass that a part holds
-    if depth and isinstance(held, (webgpupass.WebGPUPass, FrameState, RenderStats, AdaptedIbl)):
+    if depth and isinstance(held, (webgpupass.WebGPUPass, FrameState, RenderStats, AdaptedIbl, QualityPacer)):
         return []  # what the parts share: the pass, whose attributes are compared from the top, and the state it keeps between devices
     if type(held) is not type(fresh):
         return ['%s is a %s, a new pass has a %s' % (path, type(held).__name__, type(fresh).__name__)]

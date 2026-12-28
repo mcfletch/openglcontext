@@ -75,7 +75,7 @@
    0.226,
    5.97
   ],
-  "webgpupass.encode_motion | :fragment_motion F16320 GBUFFER_ONLY=1 WEATHER=1 zequal vs=vertex_motion_skinned 1920x1080 rgba16float +0 clear d": [
+  "devicemotion.encode_motion | :fragment_motion F16320 GBUFFER_ONLY=1 WEATHER=1 zequal vs=vertex_motion_skinned 1920x1080 rgba16float +0 clear d": [
    0.2,
    1.0
   ],

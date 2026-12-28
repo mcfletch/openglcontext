@@ -50,7 +50,7 @@ def test_the_bounce_and_the_reflections_share_one_frame_before():
         for _ in range(3):
             drawn_image(context)
         held = webgpu_pass(context)
-        assert held._bounce.history is held._reflections.history is held._frame_history
+        assert held.screen.bounce.history is held.screen.reflections.history is held.screen.frame_history
 
 
 def test_the_option_stopping_gives_the_targets_back_and_the_frame_is_the_plain_one_again():

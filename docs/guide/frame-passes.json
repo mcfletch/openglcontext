@@ -482,7 +482,7 @@
   },
   {
    "kind": "render",
-   "recorder": "webgpupass.encode_motion",
+   "recorder": "devicemotion.encode_motion",
    "program": "",
    "size": [
     320,

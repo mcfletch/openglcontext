@@ -289,7 +289,7 @@ def test_the_frame_the_rays_read_back_is_the_light_before_the_medium(option):
     fog = Fog(extinction=0.05, ambientIntensity=0.0)
     with opened(scene(wall(20.0), fog=fog), **merged({'shadowing': {'method': 'rays'}}, option)) as context:
         settled(context, 14)
-        kept = context.windowsystem.device.read_texture(webgpu_pass(context)._frame_history.texture)    # noqa: SLF001 the frame before is the pass's own
+        kept = context.windowsystem.device.read_texture(webgpu_pass(context).screen.frame_history.texture)    # noqa: SLF001 the frame before is the pass's own
     assert kept[28:36, 28:36, :3].mean() == pytest.approx(1.0, rel=0.1)
 
 

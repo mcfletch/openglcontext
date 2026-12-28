@@ -66,17 +66,17 @@ def drawn(request, monkeypatch):
 def histories(device_pass):
     """The textures a frame reads as the frame before left them: the finished colour, and which probes of the bounce light see each other."""
     held = set()
-    if device_pass._frame_history is not None:
-        held.add(device_pass._frame_history._texture)
-    if device_pass._traced_bounce is not None:
-        held.add(device_pass._traced_bounce._links)
+    if device_pass.screen.frame_history is not None:
+        held.add(device_pass.screen.frame_history._texture)
+    if device_pass.screen.traced_bounce is not None:
+        held.add(device_pass.screen.traced_bounce._links)
     return held
 
 
 def test_the_list_is_what_the_device_records_and_each_pass_reads_what_was_written(drawn):
     device_pass, frame, recorded = drawn
     assert [(each.kind, each.recorder) for each in recorded] == [(each.kind, each.recorder) for each in frame.passes]
-    assert all(each.recorder.startswith('webgpu') for each in frame.passes)
+    assert all(each.recorder.startswith(('webgpu', 'device')) for each in frame.passes)
     assert frame.carried() <= histories(device_pass), 'a pass reads a target that a later pass draws'
     lives = frame.lives()
     assert lives and all(first <= last for first, last in lives.values())

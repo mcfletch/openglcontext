@@ -39,7 +39,7 @@ def attachments(**material):
                        gi={'method': 'rays'}, shadowing={'method': 'rays'}) as context:
         for _ in range(4):
             drawn_image(context)
-        gbuffer = webgpu_pass(context)._gbuffer    # noqa: SLF001 the pass's own G-buffer
+        gbuffer = webgpu_pass(context).screen.gbuffer    # noqa: SLF001 the pass's own G-buffer
         device = context.windowsystem.device
         colour = device.read_texture(gbuffer.diffuse_colour)[32, 32, :3].astype(float) / 255.0
         diffuse = device.read_texture(gbuffer.ambient_diffuse)[32, 32].astype(float)

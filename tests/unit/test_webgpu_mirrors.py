@@ -288,7 +288,7 @@ class TestAMirrorWithAProbe:
         assert found == 1 and atlas is not None
 
     def test_the_pass_says_once_that_the_probe_is_not_read(self, caplog):
-        with caplog.at_level('WARNING', logger='OpenGLContext.passes.webgpupass'):
+        with caplog.at_level('WARNING', logger='OpenGLContext.passes'):
             drawn(self.probed(), count=4)
         said = [record for record in caplog.records if 'probe' in record.getMessage()]
         assert len(said) == 1
