@@ -64,7 +64,7 @@ import contextlib
 import functools
 import logging
 import weakref
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from typing import Any, Optional, cast
 
 import numpy as np
@@ -1162,6 +1162,7 @@ class DevicePass:
             navigation = self.bind_cameras(context, scene, walked)
             walked = self.level_walk(walked, None, window)
             self.face_billboards(walked, None, window)
+            walked = self.sense(walked, None, window)
             self.place_layouts(walked, None, window)
             mirror_views = self._mirrors.plan_views(self.mirror_frame(context), scene, walked, None, window)
             planned = self.prepare_part(context, scene, walked, ViewRequest(window, navigation, main=True))
@@ -1351,7 +1352,7 @@ class DevicePass:
                 part.camera = self._part_state.cameras.camera(
                     part.node, [p for p in walked.viewpoints if frameparts.layers.layer_of(p) is part.node])
         self.face_billboards(walked, parts, window)
-        return walked, bound
+        return self.sense(walked, parts, window), bound
 
     def prepare_stack(self, context: Any, scene: Any, walked: Any, parts: list[frameparts.Part],
                       window: tuple[int, int], bound: Any) -> 'Planned':
@@ -1399,9 +1400,7 @@ class DevicePass:
         from OpenGLContext.scenegraph import lod  # noqa: PLC0415 kept with its use
 
         viewers = []
-        for part in ([None] if parts is None else parts):
-            with (contextlib.nullcontext() if part is None else frameparts.camera_context(part, window)):
-                projection, model_view = self.camera(self.context, None, None if part is None else part.camera)
+        for part, projection, model_view in self.part_cameras(parts, window):
             platform = self.context.getViewPlatform() if part is None or part.camera is None else part.camera
             viewers.append(lod.viewer_for(platform, model_view, projection))
         if len(self._levelled) != len(walked.levelled) or any(
@@ -1420,6 +1419,43 @@ class DevicePass:
                                    motion=self._level_stamp.count):
             return walked
         return self._scene_walk.walked(self._nodes)
+
+    def part_cameras(self, parts: Optional[list[frameparts.Part]], window: tuple[int, int]
+                     ) -> Iterator[tuple[Optional[frameparts.Part], Any, Any]]:
+        """``(part, projection, model_view)`` of each part of the frame; of the context's camera, with a part of None,
+        where the frame is one part.
+        """
+        for part in ([None] if parts is None else parts):
+            with (contextlib.nullcontext() if part is None else frameparts.camera_context(part, window)):
+                projection, model_view = self.camera(self.context, None, None if part is None else part.camera)
+            yield part, projection, model_view
+
+    def sense(self, walked: Any, parts: Optional[list[frameparts.Part]], window: tuple[int, int]) -> Any:
+        """Tell the scene's environmental sensors and pick sensors what they sense from this frame's cameras, as the GL
+        pass does; ``walked``, or the walk again where what they set off changed it.
+
+        The viewer is the camera navigation drives, and a box is in view where it is within any part's frustum.
+        """
+        if walked.environment_sensors:
+            from OpenGLContext import frustum  # noqa: PLC0415 kept with its use
+            from OpenGLContext.scenegraph import x3dsensors  # noqa: PLC0415 kept with its use
+
+            cameras = list(self.part_cameras(parts, window))
+            active = next((model_view for part, _projection, model_view in cameras
+                           if part is None or part.navigated), cameras[0][2])
+            with contextlib.suppress(np.linalg.LinAlgError):  # a view scaled to nothing has no pose to sense
+                x3dsensors.sense(
+                    walked.environment_sensors, self._scene_walk.node_paths(),
+                    np.linalg.inv(np.asarray(active, dtype=np.float64)),
+                    [frustum.Frustum.fromViewingMatrix(np.dot(model_view, projection).astype('f'), normalize=1).planes
+                     for _part, projection, model_view in cameras])
+        if walked.pick_sensors:
+            from OpenGLContext.scenegraph import x3dpicking  # noqa: PLC0415 kept with its use
+
+            x3dpicking.sense(walked.pick_sensors, self._scene_walk.node_paths())
+        if walked.environment_sensors or walked.pick_sensors:
+            return self._scene_walk.walked(self._nodes)
+        return walked
 
     def face_billboards(self, walked: Any, parts: Optional[list[frameparts.Part]], window: tuple[int, int]) -> None:
         """Turn the scene's Billboards toward the camera, as the GL pass turns them once a frame.

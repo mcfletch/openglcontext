@@ -1959,6 +1959,8 @@ drew for that long is made again.
 The nodes a route runs through are polled and bound as the GL pass does it: a ``TimeSensor`` or a ``KeySensor`` in the
 scene is bound to the context when the walk of the scene finds it, so a ``TimeSensor`` routed through a
 ``PositionInterpolator`` into a transform's ``set_translation`` drives the shapes under that transform.
+X3D's environmental sensors (``ProximitySensor``, ``VisibilitySensor``, ``TransformSensor``, ``GeoProximitySensor``) and
+its pick sensors are told what they sense once a frame, after the cameras are placed.
 
 .. _vulkan-quality-ladder:
 

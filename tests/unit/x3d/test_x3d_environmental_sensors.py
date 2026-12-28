@@ -14,6 +14,7 @@ from vrml.x3d import sensors
 
 from OpenGLContext.loaders.x3d import prototypes
 from OpenGLContext.scenegraph import x3dsensors
+from tests.helpers import drawn_on_each_api
 
 
 def placed(translation=(0, 0, 0), rotation=(0, 0, 1, 0)):
@@ -54,14 +55,10 @@ def document(body):
     return Loader.loads(b'<X3D version="4.0"><Scene>' + body + b'</Scene></X3D>', 'scene.x3d')
 
 
-def drawn(scene, frames=2):
-    from OpenGLContext.testing.scenes import scene_context  # noqa: PLC0415 GL
-    with scene_context(scene) as context:
-        for _ in range(frames):
-            context.OnDraw(force=1)
+drawn = drawn_on_each_api.drawn
 
 
-def test_a_proximity_sensor_sees_the_viewer(gl_context):
+def test_a_proximity_sensor_sees_the_viewer(drawn):
     scene = document(b'''<Viewpoint position="0 1 3"/>
       <Transform translation="0 0 -2"><ProximitySensor DEF="P" size="20 20 20"/></Transform>
       <ProximitySensor DEF="FAR" center="100 0 0" size="1 1 1"/>''')
@@ -72,7 +69,7 @@ def test_a_proximity_sensor_sees_the_viewer(gl_context):
     assert 'isActive' not in scene.getDEF('FAR').__dict__
 
 
-def test_a_visibility_sensor_sees_what_is_in_front(gl_context):
+def test_a_visibility_sensor_sees_what_is_in_front(drawn):
     scene = document(b'''<Viewpoint position="0 0 10"/>
       <VisibilitySensor DEF="AHEAD" size="1 1 1"/>
       <VisibilitySensor DEF="BEHIND" center="0 0 30" size="1 1 1"/>''')
@@ -81,7 +78,7 @@ def test_a_visibility_sensor_sees_what_is_in_front(gl_context):
     assert 'isActive' not in scene.getDEF('BEHIND').__dict__
 
 
-def test_a_transform_sensor_sees_its_target(gl_context):
+def test_a_transform_sensor_sees_its_target(drawn):
     scene = document(b'''<Viewpoint position="0 0 10"/>
       <Transform DEF="T" translation="1 0 0"><Shape><Box/></Shape></Transform>
       <TransformSensor DEF="S" size="4 4 4"><Transform USE="T" containerField="targetObject"/>
@@ -96,7 +93,7 @@ def test_a_transform_sensor_sees_its_target(gl_context):
     assert sensor.isActive is False
 
 
-def test_a_proximity_sensors_route_moves_a_transform(gl_context):
+def test_a_proximity_sensors_route_moves_a_transform(drawn):
     scene = document(b'''<Viewpoint position="0 0 3"/>
       <ProximitySensor DEF="P" size="20 20 20"/>
       <Transform DEF="FOLLOW"/>
@@ -105,7 +102,7 @@ def test_a_proximity_sensors_route_moves_a_transform(gl_context):
     assert tuple(scene.getDEF('FOLLOW').translation) == pytest.approx((0, 0, 3))
 
 
-def test_a_geo_proximity_sensor_sees_the_viewer(gl_context):
+def test_a_geo_proximity_sensor_sees_the_viewer(drawn):
     scene = document(b'''<GeoViewpoint position="0 0 100"><GeoOrigin DEF="O"
         containerField="geoOrigin" geoCoords="0 0 0"/></GeoViewpoint>
       <GeoProximitySensor DEF="P" geoCenter="0 0 98" size="10 10 10"><GeoOrigin USE="O"

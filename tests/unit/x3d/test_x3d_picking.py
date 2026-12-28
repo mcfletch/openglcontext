@@ -13,6 +13,7 @@ from OpenGLContext.scenegraph import x3dpicking
 from OpenGLContext.scenegraph.basenodes import (
     Box, Coordinate, IndexedLineSet, LineSet, PointSet, Sphere,
 )
+from tests.helpers import drawn_on_each_api
 
 
 @pytest.mark.parametrize('name', ['LinePickSensor', 'PointPickSensor',
@@ -60,11 +61,7 @@ def document(body):
     return Loader.loads(b'<X3D version="4.0"><Scene>' + body + b'</Scene></X3D>', 'scene.x3d')
 
 
-def drawn(scene, frames=2):
-    from OpenGLContext.testing.scenes import scene_context  # noqa: PLC0415 GL
-    with scene_context(scene) as context:
-        for _ in range(frames):
-            context.OnDraw(force=1)
+drawn = drawn_on_each_api.drawn
 
 
 TARGETS = b'''<Viewpoint position="0 0 20"/>
@@ -82,7 +79,7 @@ def line_sensor(attributes=b''):
     </LinePickSensor>''')
 
 
-def test_a_line_picks_the_closest_surface_and_where_it_crossed(gl_context):
+def test_a_line_picks_the_closest_surface_and_where_it_crossed(drawn):
     scene = document(TARGETS + line_sensor(b'intersectionType="GEOMETRY"'))
     drawn(scene)
     sensor = scene.getDEF('S')
@@ -94,7 +91,7 @@ def test_a_line_picks_the_closest_surface_and_where_it_crossed(gl_context):
     assert np.allclose(sensor.pickedTextureCoordinate[0], (0.625, 0.75, 0))
 
 
-def test_a_line_picks_all_sorted_nearest_first(gl_context):
+def test_a_line_picks_all_sorted_nearest_first(drawn):
     scene = document(TARGETS + line_sensor(
         b'intersectionType="GEOMETRY" sortOrder="ALL_SORTED"'))
     drawn(scene)
@@ -104,7 +101,7 @@ def test_a_line_picks_all_sorted_nearest_first(gl_context):
     assert sensor.pickedPoint[2][2] < sensor.pickedPoint[1][2]
 
 
-def test_a_line_picking_bounds_enters_the_box(gl_context):
+def test_a_line_picking_bounds_enters_the_box(drawn):
     scene = document(TARGETS + line_sensor(b'sortOrder="ALL"'))
     drawn(scene)
     sensor = scene.getDEF('S')
@@ -114,7 +111,7 @@ def test_a_line_picking_bounds_enters_the_box(gl_context):
     assert np.allclose(sensor.pickedTextureCoordinate, [(0.625, 0.75, 1), (0.625, 0.75, 1)])
 
 
-def test_the_sensors_points_are_in_its_own_coordinates(gl_context):
+def test_the_sensors_points_are_in_its_own_coordinates(drawn):
     scene = document(TARGETS + b'<Transform translation="0 0 3">' + line_sensor(
         b'intersectionType="GEOMETRY"') + b'</Transform>')
     drawn(scene)
@@ -127,7 +124,7 @@ def point_sensor(attributes, points):
       </PointSet><Shape USE="FAR" containerField="pickTarget"/></PointPickSensor>''')
 
 
-def test_a_point_in_the_spheres_bounds_but_not_the_sphere(gl_context):
+def test_a_point_in_the_spheres_bounds_but_not_the_sphere(drawn):
     corner = b'0.8 0.8 -5.2  0 0 -6  5 5 5'
     scene = document(TARGETS + point_sensor(b'', corner))
     drawn(scene)
@@ -143,7 +140,7 @@ def primitive_sensor(attributes=b'', where=b'0 0 0'):
       <Group USE="TARGETS" containerField="pickTarget"/></PrimitivePickSensor></Transform>''')
 
 
-def test_a_sphere_touching_a_box_picks_it_and_leaving_releases_it(gl_context):
+def test_a_sphere_touching_a_box_picks_it_and_leaving_releases_it(drawn):
     scene = document(TARGETS + primitive_sensor(b'intersectionType="GEOMETRY"', b'1.4 0 -2'))
     drawn(scene)
     sensor = scene.getDEF('S')
@@ -155,13 +152,13 @@ def test_a_sphere_touching_a_box_picks_it_and_leaving_releases_it(gl_context):
     assert list(sensor.pickedGeometry) == []
 
 
-def test_a_sphere_near_the_corner_meets_the_bounds(gl_context):
+def test_a_sphere_near_the_corner_meets_the_bounds(drawn):
     scene = document(TARGETS + primitive_sensor(b'', b'1.4 1.4 -2'))
     drawn(scene)
     assert scene.getDEF('S').isActive is True
 
 
-def test_a_volume_inside_a_target_picks_it(gl_context):
+def test_a_volume_inside_a_target_picks_it(drawn):
     scene = document(TARGETS + b'''<Transform translation="0 0 -6">
       <VolumePickSensor DEF="S" intersectionType="GEOMETRY">
         <Box containerField="pickingGeometry" size="0.2 0.2 0.2"/>
@@ -170,7 +167,7 @@ def test_a_volume_inside_a_target_picks_it(gl_context):
     assert list(scene.getDEF('S').pickedGeometry) == [scene.getDEF('FAR')]
 
 
-def test_a_group_that_is_not_pickable_hides_its_shapes(gl_context):
+def test_a_group_that_is_not_pickable_hides_its_shapes(drawn):
     scene = document(b'''<PickableGroup DEF="G" pickable="false">
       <Shape DEF="IN"><Box/></Shape></PickableGroup>
       <PrimitivePickSensor DEF="S"><Box containerField="pickingGeometry"/>
@@ -182,7 +179,7 @@ def test_a_group_that_is_not_pickable_hides_its_shapes(gl_context):
     assert scene.getDEF('S').isActive is True
 
 
-def test_object_types_choose_which_groups_are_picked(gl_context):
+def test_object_types_choose_which_groups_are_picked(drawn):
     scene = document(b'''<Group DEF="ALLOF">
         <PickableGroup objectType='"DOOR"'><Shape DEF="DOOR"><Box/></Shape></PickableGroup>
         <PickableGroup objectType='"WALL"'><Shape DEF="WALL"><Box/></Shape></PickableGroup>
@@ -194,7 +191,7 @@ def test_object_types_choose_which_groups_are_picked(gl_context):
     assert list(scene.getDEF('S').pickedGeometry) == [scene.getDEF('WALL')]
 
 
-def test_a_target_the_scene_does_not_draw_is_not_picked(gl_context):
+def test_a_target_the_scene_does_not_draw_is_not_picked(drawn):
     scene = document(b'''<Switch whichChoice="-1"><Shape DEF="HIDDEN"><Box/></Shape></Switch>
       <PrimitivePickSensor DEF="S"><Box containerField="pickingGeometry"/>
         <Shape USE="HIDDEN" containerField="pickTarget"/></PrimitivePickSensor>''')
@@ -202,7 +199,7 @@ def test_a_target_the_scene_does_not_draw_is_not_picked(gl_context):
     assert 'isActive' not in scene.getDEF('S').__dict__
 
 
-def test_a_disabled_sensor_releases_what_it_picked(gl_context):
+def test_a_disabled_sensor_releases_what_it_picked(drawn):
     scene = document(TARGETS + primitive_sensor(b'', b'0 0 -2'))
     drawn(scene)
     sensor = scene.getDEF('S')
@@ -212,7 +209,7 @@ def test_a_disabled_sensor_releases_what_it_picked(gl_context):
     assert sensor.isActive is False
 
 
-def test_a_picked_routes_on(gl_context):
+def test_a_picked_routes_on(drawn):
     scene = document(TARGETS + primitive_sensor(b'', b'0 0 -2') + b'''
       <BooleanFilter DEF="F"/>
       <ROUTE fromNode="S" fromField="isActive" toNode="F" toField="set_boolean"/>''')

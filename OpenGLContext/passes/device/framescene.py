@@ -1420,6 +1420,9 @@ class Walked:
     zones: list[Any] = field(default_factory=list)
     #: The paths of the scene's ``LightProbeGrid`` nodes.
     probe_grids: list[Any] = field(default_factory=list)
+    #: The paths of the scene's environmental sensors and pick sensors, which are told each frame what they sense.
+    environment_sensors: list[Any] = field(default_factory=list)
+    pick_sensors: list[Any] = field(default_factory=list)
     #: The paths of the scene's LOD nodes, whose levels a frame chooses before it gathers what to draw.
     levelled: list[Any] = field(default_factory=list)
     #: The paths of the scene's ``RayProxy`` nodes, whose shapes the ray scene holds and the frame does not draw.
@@ -1589,6 +1592,8 @@ def _kind_of(cls: type) -> Optional[str]:
     from OpenGLContext.scenegraph import fog as fognode
 
     for name, kind in (
+            ('environment_sensors', x3dnodes.X3DEnvironmentalSensorNode),
+            ('pick_sensors', x3dnodes.X3DPickSensorNode),
             ('levelled', lod.Levelled), ('ray_proxies', rayproxy.RayProxy), ('local_fogs', x3dnodes.LocalFog),
             ('clip_planes', x3dnodes.ClipPlane), ('light_grids', lightgrid.LightGrid),
             ('probe_grids', lightprobegrid.LightProbeGrid),
@@ -2104,6 +2109,7 @@ class SceneWalk:
         self._rebuilds = 0
         self._subtrees = _Subtrees()
         self._elsewhere = -1
+        self._by_node: Optional[tuple[tuple[int, int], dict[Any, list[Any]]]] = None
 
     @property
     def generation(self) -> tuple[int, int]:
@@ -2116,6 +2122,18 @@ class SceneWalk:
     def bindable(self) -> list[Any]:
         """The nodes of the last walk that are bound to the context that draws them."""
         return [] if self._structure is None else self._structure.bindable
+
+    def node_paths(self) -> dict[Any, list[Any]]:
+        """The paths the last walk's scene has to each of its nodes, held until the scene's structure changes."""
+        held = self._by_node
+        if held is None or held[0] != self.generation:
+            found: dict[Any, list[Any]] = {}
+            root = self._paths.get('root')
+            if root is not None:
+                for node, path, _streamed in _children(self._nodes, root, self._paths, {}, [], False):
+                    found.setdefault(node, []).append(path)
+            held = self._by_node = (self.generation, found)
+        return held[1]
 
     def walked(self, nodes: Iterable[Any]) -> Walked:
         """The :class:`Walked` of ``nodes``, a set of lists of its own for the caller to change."""
