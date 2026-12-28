@@ -1058,7 +1058,8 @@ suite and the command both read, so a view has one standing under both:
   and compares it under a strict ``xfail``, so a view that matches its baseline
   fails the run until its waiver is removed. The command compares them and
   reports the difference as ``WAIVED`` without failing the run.
-* ``GL_WAIVERS`` - scenes waived on desktop GL only, in the same way.
+* ``GL_WAIVERS`` - scenes waived against desktop GL's baselines, in the same way:
+  on desktop GL, OpenGL ES and WebGPU.
 * ``VULKAN_WAIVERS`` - scenes Vulkan's raster pass draws short of what they show,
   waived on Vulkan only and given no Vulkan baseline; a Vulkan run reports each as
   ``WAIVED`` and shows it beside desktop GL's baseline. The ray-traced view of such
@@ -1111,19 +1112,19 @@ every graphics API:
 
    * - ``--check``
      - Views
-     - ``--api``
    * - ``gltf``
      - The glTF scenes of ``oglc-gltf-regression``
-     - ``gl``, ``gles``, ``webgpu``, ``vulkan``, and ``rays``, the ray-traced view on Vulkan
    * - ``samples``
      - The X3D node samples, as ``oglc-x3d-regression --samples`` draws them
-     - ``gl``, ``gles``, ``webgpu``, ``vulkan``
    * - ``x3d``
      - Web3D's X3D examples, as ``oglc-x3d-regression`` draws them
-     - ``gl``, ``gles``, ``webgpu``, ``vulkan``
    * - ``scripts``
      - The scripts and tutorials of ``tests/test_all_scripts.py``
-     - ``gl``, ``gles``, ``webgpu``, ``vulkan``
+
+Each check is drawn with every ``--api``: ``gl``, ``gles``, ``webgpu``, ``vulkan``, and
+``rays``, which is Vulkan with traced shadows, reflections and bounce light. The glTF
+scenes ray traced are those whose ``SceneSpec`` sets ``rays``. The ray-traced view has
+baselines of its own, in the ``vulkan_rays`` folder of each check's reference images.
 
 The table at the top of the page counts the verdicts of each check on each API,
 with the time they were drawn, and the revision where it is not the present one.

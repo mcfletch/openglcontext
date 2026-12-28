@@ -58,6 +58,10 @@ class TestStanding:
         assert standing.waiver('ScatteringSkull', 'gl') == standing.waiver('ScatteringSkull')
         assert standing.waiver('ScatteringSkull', 'vulkan') is None
 
+    def test_a_desktop_gl_waiver_waives_the_apis_held_to_the_same_baselines(self):
+        for api in ('gles', 'webgpu'):
+            assert standing.waiver('ScatteringSkull', api) == standing.waiver('ScatteringSkull')
+
     @pytest.fixture
     def waived_on_vulkan(self, monkeypatch):
         """MeshPrimitiveModes waived on Vulkan for the test"""

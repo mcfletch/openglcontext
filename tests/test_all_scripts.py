@@ -53,6 +53,7 @@ from tests.helpers.script_suite import (
     record_script,
     should_skip_script,
     tolerance_for,
+    use_rays,
     use_results,
     verdict_of,
 )
@@ -60,8 +61,10 @@ from tests.helpers.script_suite import (
 
 @pytest.fixture(scope='session', autouse=True)
 def script_results(request):
-    """The directory ``--script-results`` names, for the session"""
+    """Where ``--script-results`` leaves the frames, and ``--script-rays``, for the session"""
     use_results(request.config.getoption('--script-results'))
+    if request.config.getoption('--script-rays'):
+        use_rays()
 
 
 @pytest.mark.visual

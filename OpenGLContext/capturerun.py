@@ -29,6 +29,8 @@ class CaptureRun:
     frames: Optional[int] = None
     #: The frames counted so far: those drawn with no load still arriving.
     count = 0
+    #: The frames drawn after those with the clock standing still, for light that settles over many frames.
+    settle = 0
     #: Where the last frame is written; None writes none.
     directory: Optional[str] = None
     #: Whether this run's frames are read back.  Set for a bounded run and for a settle capture, and not cleared
@@ -48,6 +50,7 @@ class CaptureRun:
                 log.info("Auto-exit enabled: will exit after %s frames", self.frames)
             except ValueError:
                 log.warning("Invalid OPENGLCONTEXT_AUTO_EXIT_FRAMES value: %s", frames)
+        self.settle = max(0, int(renderoptions.env_number('OPENGLCONTEXT_AUTO_EXIT_SETTLE', 0)))
         directory = renderoptions.env_text('OPENGLCONTEXT_AUTO_EXIT_CAPTURE_DIR')
         if directory:
             self.directory = directory
@@ -78,20 +81,21 @@ class CaptureRun:
         """Count one call to draw, and return whether it ends a bounded run.
 
         A frame drawn while a load is still arriving is not one of the scene that is to be captured: the clock
-        stands still and the count does not move.
+        stands still and the count does not move. The clock also stands still for the ``settle`` frames that
+        follow the ones asked for, so the picture is of the moment it would be of without them.
         """
         if loads_pending:
             return False
-        if self.clock is not None:
+        if self.clock is not None and (self.frames is None or self.count < self.frames):
             self.clock.advance()
         if self.frames is None:
             return False
         self.count += 1
-        return self.count >= self.frames
+        return self.count >= self.frames + self.settle
 
     def wants_frames(self) -> bool:
         """Whether a bounded run has frames still to count."""
-        return self.frames is not None and self.count < self.frames
+        return self.frames is not None and self.count < self.frames + self.settle
 
     def disarm(self) -> None:
         """Stop counting, so that the frame drawn for the capture does not end the run again."""

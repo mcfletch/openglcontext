@@ -46,6 +46,9 @@ AUTO_EXIT_FRAMES = 5
 # Visual regression directories
 REFERENCE_IMAGES_DIR = TESTS_DIR / "reference_images"
 RESULT_IMAGES_DIR = TESTS_DIR / "result_images"
+
+#: Whether the scripts are drawn with Vulkan's traced shadows, reflections and bounce light.
+RAY_TRACED = False
 REPORT_PATH = TESTS_DIR / "report.html"
 
 #: Seeds the engine's randomness for every capture, so that what a script
@@ -316,6 +319,13 @@ def _subprocess_env(auto_exit_frames: int = AUTO_EXIT_FRAMES) -> dict:
     return env
 
 
+def use_rays() -> None:
+    """Have the session's scripts drawn ray traced and compared with references of their own (``--script-rays``)"""
+    global RAY_TRACED, REFERENCE_IMAGES_DIR
+    RAY_TRACED = True
+    REFERENCE_IMAGES_DIR = TESTS_DIR / 'reference_images' / renderregression.RAYS_BASELINES
+
+
 def use_results(directory: Optional[str]) -> None:
     """Have the frames and verdicts of the session's scripts left in ``directory`` (``--script-results``)"""
     global RESULT_IMAGES_DIR
@@ -417,7 +427,6 @@ def _run_visual_test(
     start_time = time.time()
 
     # Ensure output directories exist
-    REFERENCE_IMAGES_DIR.mkdir(parents=True, exist_ok=True)
     RESULT_IMAGES_DIR.mkdir(parents=True, exist_ok=True)
 
     # Build command - most scripts don't support --record flag
@@ -425,6 +434,8 @@ def _run_visual_test(
     cmd = _build_coverage_command(script_path)
 
     env = _subprocess_env(AUTO_EXIT_FRAMES)
+    if RAY_TRACED:
+        env.update(renderregression.RAY_OPTIONS, OPENGLCONTEXT_AUTO_EXIT_SETTLE=str(renderregression.RAY_FRAMES))
     # Enable screenshot capture on auto-exit
     if capture_image:
         env['OPENGLCONTEXT_AUTO_EXIT_CAPTURE_DIR'] = str(RESULT_IMAGES_DIR)

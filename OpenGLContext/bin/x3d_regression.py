@@ -20,6 +20,7 @@ fails no run.
     oglc-x3d-regression --only Geometry/Box --jobs 8
     oglc-x3d-regression --samples        # the node samples in docs/samples/nodes, against their own baselines
     oglc-x3d-regression --api vulkan     # drawn on Vulkan, against Vulkan's baselines
+    oglc-x3d-regression --rays           # ray traced on Vulkan, against baselines of its own
 
 Each document is drawn in a process of its own, and ``--jobs`` runs that
 many at a time. ``--samples`` draws the documents of a directory of node samples
@@ -49,12 +50,16 @@ from OpenGLContext.video.clock import CAPTURE_FPS
 __all__ = [
     'Scene', 'find_scenes', 'upstream_render', 'render_scene', 'parse_render_report',
     'build_report', 'run', 'main', 'capture_time', 'WORLD_START', 'CAPTURE_FPS',
-    'find_samples', 'SAMPLE_FRAMES', 'SAMPLE_API', 'APIS', 'baseline_root_for',
+    'find_samples', 'SAMPLE_FRAMES', 'SAMPLE_API', 'APIS', 'RAYS', 'drawn_api', 'baseline_root_for',
 ]
 
 #: The graphics APIs documents are drawn on. Vulkan has baselines of its own, in the ``vulkan`` folder of
 #: the baseline directory; the others are compared with desktop GL's, which are the directory's.
 APIS = ('gl', 'gles', 'webgpu', 'vulkan')
+
+#: The view ``--rays`` draws, wherever a function takes an API: Vulkan with
+#: :data:`OpenGLContext.testing.renderregression.RAY_OPTIONS`, with baselines of its own.
+RAYS = 'rays'
 
 #: The size of the renders Web3D publishes, so each sits beside its own.
 DEFAULT_SIZE = (792, 465)
@@ -140,10 +145,15 @@ def default_baseline_root(samples: bool = False) -> str:
                         'x3d_samples' if samples else 'x3d_baseline')
 
 
+def drawn_api(api: str) -> str:
+    """The graphics API the view `api` names is drawn on: Vulkan for :data:`RAYS`"""
+    return 'vulkan' if api == RAYS else api
+
+
 def baseline_root_for(root: str, api: str) -> str:
     """The baselines a run drawn on `api` is compared with: `root`, desktop GL's, or the folder in it of
     an API with baselines of its own"""
-    folder = renderregression.API_BASELINES.get(api)
+    folder = renderregression.RAYS_BASELINES if api == RAYS else renderregression.API_BASELINES.get(api)
     return os.path.join(root, folder) if folder else root
 
 
@@ -209,7 +219,7 @@ def find_samples(directory: str, only: Optional[Sequence[str]] = None, api: str 
             continue
         path = os.path.join(directory, name)
         meta = {item.name: item.content for item in files.load(path).meta}
-        if api not in (meta.get(SAMPLE_API) or api).split():
+        if drawn_api(api) not in (meta.get(SAMPLE_API) or drawn_api(api)).split():
             continue
         wanted = meta.get(SAMPLE_FRAMES)
         scene = Scene('Samples/%s' % name[:-len('.x3d')], path, directory,
@@ -256,7 +266,7 @@ def render_outcome(returncode: int, stdout: Optional[str], stderr: Optional[str]
     report = parse_render_report(stdout)
     report['returncode'] = returncode
     error = (renderregression.render_failure(returncode, stderr, written)
-             or renderregression.api_failure(api, report.get('api')))
+             or renderregression.api_failure(drawn_api(api), report.get('api')))
     if error is not None:
         report['error'] = error
     return error is None, report
@@ -289,10 +299,15 @@ def _render_environment(out: str, frames: int, backend: str = 'glfw', multisampl
 
     Vulkan and WebGPU have window systems of their own, which open no window, and are drawn with the
     weather option on, so a document's ``Weather`` node is drawn. The GL family does not draw one.
+    The ray-traced view settles for :data:`~OpenGLContext.testing.renderregression.RAY_FRAMES` frames more,
+    with the document's clock standing still.
     """
-    settings = {'OPENGLCONTEXT_API': api}
-    if api in renderregression.DEVICE_APIS:
-        settings.update(OPENGLCONTEXT_BACKEND=api, OPENGLCONTEXT_WEATHER='1')
+    drawing = drawn_api(api)
+    settings = {'OPENGLCONTEXT_API': drawing}
+    if drawing in renderregression.DEVICE_APIS:
+        settings.update(OPENGLCONTEXT_BACKEND=drawing, OPENGLCONTEXT_WEATHER='1')
+    if api == RAYS:
+        settings.update(renderregression.RAY_OPTIONS, OPENGLCONTEXT_AUTO_EXIT_SETTLE=str(renderregression.RAY_FRAMES))
     env = renderregression.capture_environment(
         backend, OPENGLCONTEXT_MULTISAMPLING=str(int(multisampling)),
         OPENGLCONTEXT_RENDERER='pbr', OPENGLCONTEXT_BLOOM='0',
@@ -401,7 +416,8 @@ def _view_metadata(scene: Scene, report: dict[str, Any], args: argparse.Namespac
         'size': list(args.size),
         'git': provenance['git'],
         'rendered_at': provenance['rendered_at'],
-        'api': args.api,
+        'api': drawn_api(args.api),
+        'rays': args.api == RAYS,
         **{key: provenance[key] for key in ('gl_renderer', 'gl_version', 'vulkan_device') if key in provenance},
     }
 
@@ -501,7 +517,7 @@ def run(args: argparse.Namespace) -> int:
                   'No X3D documents in %s; --fetch downloads the corpus' % root)
             return 2
         provenance = renderregression.provenance(
-            renderregression.vulkan_device if args.api == 'vulkan'
+            renderregression.vulkan_device if drawn_api(args.api) == 'vulkan'
             else lambda: renderregression.gl_renderer(args.backend))
         print('%s %s (%d documents)' % ('Samples:    ' if samples else 'Corpus:     ', root, len(scenes)))
         print('Baselines:  %s' % baseline_root)
@@ -536,7 +552,7 @@ def bless(out_dir: str, baseline_root: str, parts: Sequence[str],
     def chosen(slug: str, record: dict[str, Any]) -> bool:
         if parts and not any(part in record.get('scene', '') for part in parts):
             return False
-        drawn = record.get('api', 'gl')
+        drawn = RAYS if record.get('rays') else record.get('api', 'gl')
         if drawn != api:
             others.append('%s (drawn on %s)' % (slug, drawn))
             return False
@@ -579,6 +595,9 @@ def build_parser(prog: str = 'oglc-x3d-regression') -> argparse.ArgumentParser:
                         help='the graphics API drawn on (default %(default)s); vulkan has baselines of its '
                              "own, in the baselines' vulkan folder, and --bless with it writes those; gles and "
                              "webgpu are compared with desktop GL's, which --bless does not write from them")
+    parser.add_argument('--rays', dest='api', action='store_const', const=RAYS,
+                        help='draw on Vulkan with traced shadows, reflections and bounce light, against '
+                             "the baselines' vulkan_rays folder")
     parser.add_argument('--jobs', type=int, default=default_jobs(), metavar='N',
                         help='documents drawn at a time (default: the processor count, '
                         'at most %d)' % MAX_DEFAULT_JOBS)

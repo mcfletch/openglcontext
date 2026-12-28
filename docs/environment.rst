@@ -831,6 +831,13 @@ The window, capture and the interface
        context's ``sceneLoader`` still has a scene loading or waiting to be
        delivered are not counted, and the capture clock below does not
        advance, so the frames counted are of the scene that was loaded.
+   * - ``OPENGLCONTEXT_AUTO_EXIT_SETTLE``
+     - integer
+     - ``0``
+     - Frames drawn after ``OPENGLCONTEXT_AUTO_EXIT_FRAMES`` and before the
+       capture, with the capture clock standing still. Traced bounce light
+       takes about 400 frames to settle; the capture shows the same moment of
+       an animation as one without them.
    * - ``OPENGLCONTEXT_AUTO_EXIT_CAPTURE_DIR``
      - path
      - unset

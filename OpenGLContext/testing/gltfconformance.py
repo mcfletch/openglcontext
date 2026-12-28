@@ -25,7 +25,8 @@ __all__ = ['WAIVERS', 'GL_WAIVERS', 'TOLERANCES', 'VULKAN_TOLERANCES', 'VULKAN_W
 #: fails when it passes. Keyed by scene name, valued by the reason.
 WAIVERS: dict[str, str] = {}
 
-#: Scenes waived on desktop GL alone, as ``WAIVERS`` are on every API. Keyed by scene name, valued by the reason.
+#: Scenes waived against desktop GL's baselines, as ``WAIVERS`` are against every one: on desktop GL, and on OpenGL ES and
+#: WebGPU, which are compared with the same baselines. Keyed by scene name, valued by the reason.
 GL_WAIVERS: dict[str, str] = {
     'ScatteringSkull':
         'desktop GL\'s baseline has none of the subsurface scatter KHR_materials_volume_scatter asks for; '
@@ -98,7 +99,7 @@ def waiver(scene: str, api: Optional[str] = None, rays: bool = False) -> Optiona
     if found is None and not rays:
         if api == 'vulkan':
             found = VULKAN_WAIVERS.get(scene)
-        elif api in (None, 'gl'):
+        else:
             found = GL_WAIVERS.get(scene)
     return found
 

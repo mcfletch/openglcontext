@@ -170,7 +170,7 @@ ENVIRONMENT: tuple[str, ...] = (
     # See OpenGLContext.multiview.strategy.
     'OPENGLCONTEXT_MULTIVIEW',
     'OPENGLCONTEXT_AUTO_EXIT_FRAMES', 'OPENGLCONTEXT_AUTO_EXIT_CAPTURE_DIR',
-    'OPENGLCONTEXT_AUTO_EXIT_CAPTURE_NAME', 'OPENGLCONTEXT_CAPTURE_DELAY',
+    'OPENGLCONTEXT_AUTO_EXIT_CAPTURE_NAME', 'OPENGLCONTEXT_AUTO_EXIT_SETTLE', 'OPENGLCONTEXT_CAPTURE_DELAY',
     # What a capture's world clock advances by per frame decides where every
     # animation in the scene has got to by the frame that is read back. See
     # OpenGLContext.video.clock.capture_clock.

@@ -2,8 +2,8 @@
 """Every regression check on every graphics API, on one page (``oglc-regression-status``)
 
 The page holds the glTF scenes, the X3D node samples, Web3D's X3D examples and the
-scripts and tutorials, each drawn on OpenGL, OpenGL ES, WebGPU and Vulkan, and the glTF
-research scenes ray traced on Vulkan. A grid at the top counts the verdicts of each check on
+scripts and tutorials, each drawn on OpenGL, OpenGL ES, WebGPU and Vulkan, and ray traced
+on Vulkan. A grid at the top counts the verdicts of each check on
 each API. Below it every view is a row with its renders side by side; a click compares a
 render with its baseline.
 
@@ -46,6 +46,7 @@ def command_for(check: str, api: str, directory: str, only: Sequence[str] = (), 
     if check == 'scripts':
         found = [sys.executable, '-m', 'pytest', '-q', os.path.join('tests', 'test_all_scripts.py'),
                  '--script-results', directory, '-n', str(jobs or 8)]
+        found += ['--script-rays'] if api == 'rays' else []
         return found + (['-k', ' or '.join(only)] if only else [])
     args = ['--out-dir', directory, '--report', os.path.join(directory, 'report.html'), '--first-run']
     args += ['--rays'] if api == 'rays' else ['--api', api]
@@ -64,7 +65,7 @@ def draw(root: str, check: str, api: str, only: Sequence[str] = (), jobs: Option
     """Draw `check` on `api`, its output in ``run.log`` beside the renders; whether it left a verdict"""
     directory = statuspage.run_directory(root, check, api)
     os.makedirs(directory, exist_ok=True)
-    pinned = {'OPENGLCONTEXT_API': api} if check == 'scripts' else {}
+    pinned = {'OPENGLCONTEXT_API': 'vulkan' if api == 'rays' else api} if check == 'scripts' else {}
     with open(os.path.join(directory, 'run.log'), 'w', encoding='utf-8') as log:  # noqa: OGC121 a log read while the run writes it
         subprocess.run(command_for(check, api, directory, only, jobs), cwd=_checkout(), stdout=log,
                        stderr=subprocess.STDOUT, check=False, env={**renderoptions.environment(), **pinned})
@@ -78,7 +79,7 @@ def summary(runs: Sequence[statuspage.Run]) -> list[str]:
         counts = run.counts
         words = ', '.join('%d %s' % (counts[verdict], verdict.lower())
                           for verdict in verdicts.VERDICTS if counts[verdict]) or 'not run'
-        lines.append('  %-22s %-13s %s' % (statuspage.CHECKS[run.check].title, statuspage.APIS[run.api], words))
+        lines.append('  %-22s %-13s %s' % (statuspage.CHECKS[run.check], statuspage.APIS[run.api], words))
     return lines
 
 
@@ -105,10 +106,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     root = os.path.abspath(args.root or default_root())
     silent = []
     if args.run:
-        for check, about in statuspage.CHECKS.items():
-            for api in about.apis:
+        for check, title in statuspage.CHECKS.items():
+            for api in statuspage.APIS:
                 if check in (args.check or statuspage.CHECKS) and api in (args.api or statuspage.APIS):
-                    print('Drawing %s on %s' % (about.title, statuspage.APIS[api]), flush=True)
+                    print('Drawing %s on %s' % (title, statuspage.APIS[api]), flush=True)
                     if not draw(root, check, api, args.only, args.jobs):
                         silent.append(os.path.join(statuspage.run_directory(root, check, api), 'run.log'))
     page = os.path.abspath(args.page or os.path.join(root, 'index.html'))

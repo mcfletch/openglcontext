@@ -14,7 +14,8 @@ demo_sweep = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(demo_sweep)
 
 #: The commands with nothing to sweep: they take a file, compare pictures or draw no window; ``oglc-x3d-sound-stress`` measures the audio engine.
-NOT_DEMOS = {'oglc-x3d-sound-stress', 'oglc-test', 'oglc-view', 'oglc-gltf-regression', 'oglc-x3d-regression', 'oglc-character-sheet', 'oglc-gait', 'oglc-deb'}
+NOT_DEMOS = {'oglc-x3d-sound-stress', 'oglc-test', 'oglc-view', 'oglc-gltf-regression', 'oglc-x3d-regression', 'oglc-regression-status',
+             'oglc-character-sheet', 'oglc-gait', 'oglc-deb'}
 
 
 def test_every_demo_command_of_the_engine_is_swept():

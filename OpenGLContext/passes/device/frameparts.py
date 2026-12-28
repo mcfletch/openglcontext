@@ -11,14 +11,14 @@ viewpoints and paths of its layer (:meth:`PartState.restrict`).  The same arrang
 """
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Iterable, Sequence
 from contextlib import ExitStack
-from typing import Any, Optional
+from typing import Any, NamedTuple, Optional
 
 from OpenGLContext.multiview import layers
 from OpenGLContext.multiview.views import Rect, covers, tile_of
 
-__all__ = ['Part', 'PartState', 'area_of', 'camera_context', 'frame_parts', 'is_stacked']
+__all__ = ['Part', 'PartCamera', 'PartState', 'area_of', 'camera_context', 'cameras', 'frame_parts', 'is_stacked']
 
 
 class Part:
@@ -180,6 +180,29 @@ def camera_context(part: Part, window: tuple[int, int]) -> ExitStack:
         if part.layer is not None:
             stack.enter_context(layers.sized(part.camera, part.rect[2:]))
     return stack
+
+
+class PartCamera(NamedTuple):
+    """The row-vector matrices a part of the frame is seen through; ``part`` is None for a frame that is one part."""
+
+    part: Optional[Part]
+    projection: Any
+    model_view: Any
+
+
+def cameras(parts: Optional[Iterable[Part]], window: tuple[int, int],
+            matrices: Callable[[Any], tuple[Any, Any]]) -> list[PartCamera]:
+    """The camera of each of ``parts``, or of the frame that is one part where that is None.
+
+    ``matrices`` answers the projection and model-view of a camera, and of the context's own for None.
+    """
+    if parts is None:
+        return [PartCamera(None, *matrices(None))]
+    found = []
+    for part in parts:
+        with camera_context(part, window):
+            found.append(PartCamera(part, *matrices(part.camera)))
+    return found
 
 
 def area_of(part: Part, target_height: int) -> tuple[int, int, int, int]:

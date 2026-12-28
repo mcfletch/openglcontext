@@ -21,12 +21,12 @@ from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, NamedTuple, Optional
+from typing import Any, Optional
 
 from OpenGLContext import atomicfiles
 from OpenGLContext.testing import verdicts
 
-__all__ = ['Check', 'CHECKS', 'APIS', 'Run', 'run_directory', 'read_runs', 'write_page']
+__all__ = ['CHECKS', 'APIS', 'Run', 'run_directory', 'read_runs', 'write_page']
 
 #: What a view is drawn with, in the order of the page's columns, and each one's heading. ``rays`` is
 #: Vulkan with its ray-traced shadows, reflections and bounce light.
@@ -35,21 +35,12 @@ APIS: dict[str, str] = {
 }
 
 
-class Check(NamedTuple):
-    """One regression check: a set of views drawn and compared by one command"""
-
-    title: str
-    apis: tuple[str, ...]
-    """The keys of :data:`APIS` it draws with."""
-
-
-_EVERY = ('gl', 'gles', 'webgpu', 'vulkan')
-
-CHECKS: dict[str, Check] = {
-    'gltf': Check('glTF scenes', (*_EVERY, 'rays')),
-    'samples': Check('X3D node samples', _EVERY),
-    'x3d': Check('X3D examples', _EVERY),
-    'scripts': Check('Scripts and tutorials', _EVERY),
+#: The checks, each a set of views drawn and compared by one command on every one of :data:`APIS`, and its title.
+CHECKS: dict[str, str] = {
+    'gltf': 'glTF scenes',
+    'samples': 'X3D node samples',
+    'x3d': 'X3D examples',
+    'scripts': 'Scripts and tutorials',
 }
 
 
@@ -79,7 +70,7 @@ def run_directory(root: str, check: str, api: str) -> str:
 def read_runs(root: str) -> list[Run]:
     """Each check on each of its APIs, in the page's order; one that has not been drawn has no views"""
     return [Run(check, api, verdicts.read(run_directory(root, check, api)))
-            for check, about in CHECKS.items() for api in about.apis]
+            for check in CHECKS for api in APIS]
 
 
 def _link(path: Optional[str], base: str) -> Optional[str]:
@@ -96,9 +87,8 @@ def page_data(runs: Sequence[Run], base: str) -> list[dict[str, Any]]:
     """What the page shows, by check: its APIs, and each view's cells by API with links from `base`"""
     found: dict[str, dict[str, Any]] = {}
     for run in runs:
-        about = CHECKS[run.check]
         check = found.setdefault(run.check, {
-            'key': run.check, 'title': about.title, 'apis': list(about.apis), 'runs': {}, 'views': {}})
+            'key': run.check, 'title': CHECKS[run.check], 'apis': list(APIS), 'runs': {}, 'views': {}})
         if not run.views:
             continue
         check['runs'][run.api] = {
@@ -214,7 +204,6 @@ grid.append(make('tr', {}, make('th', {}, 'Check'), ...Object.values(data.apis).
 for (const check of checks) {
   const row = make('tr', {}, make('th', {}, check.title));
   for (const api of Object.keys(data.apis)) {
-    if (!check.apis.includes(api)) { row.append(make('td', {class: 'none'}, 'does not apply')); continue; }
     const run = check.runs[api];
     if (!run) { row.append(make('td', {class: 'none'}, 'not run')); continue; }
     const cell = make('td');

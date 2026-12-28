@@ -9,7 +9,7 @@ from OpenGLContext.events import systemtime
 @pytest.fixture(autouse=True)
 def environment(monkeypatch):
     for name in ('OPENGLCONTEXT_AUTO_EXIT_FRAMES', 'OPENGLCONTEXT_AUTO_EXIT_CAPTURE_DIR',
-                 'OPENGLCONTEXT_AUTO_EXIT_CAPTURE_NAME', 'OPENGLCONTEXT_CAPTURE_FPS', 'OPENGLCONTEXT_CAPTURE_START'):
+                 'OPENGLCONTEXT_AUTO_EXIT_CAPTURE_NAME', 'OPENGLCONTEXT_AUTO_EXIT_SETTLE', 'OPENGLCONTEXT_CAPTURE_FPS', 'OPENGLCONTEXT_CAPTURE_START'):
         monkeypatch.delenv(name, raising=False)
 
 
@@ -39,6 +39,18 @@ class TestTheBound:
         assert run.count == 0 and run.wants_frames()
         assert run.frame(loads_pending=False)
         assert not run.wants_frames()
+
+    def test_settle_frames_are_drawn_with_the_clock_standing_still(self, monkeypatch):
+        run = run_of(monkeypatch, AUTO_EXIT_FRAMES='2', AUTO_EXIT_SETTLE='3')
+        clock = run.install_clock()
+        try:
+            ended = [run.frame(loads_pending=False) for _ in range(4)]
+            assert run.wants_frames()
+            ended.append(run.frame(loads_pending=False))
+            assert ended == [False] * 4 + [True]
+            assert clock.frames == 2
+        finally:
+            run.restore_clock()
 
     def test_a_count_that_is_not_a_number_is_ignored(self, monkeypatch):
         run = run_of(monkeypatch, AUTO_EXIT_FRAMES='soon')

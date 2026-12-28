@@ -2129,10 +2129,11 @@ count, and 0 draws without.
    oglc-x3d-regression --bless          # the renders reviewed in the report become baselines
    oglc-x3d-regression --only Geometry/Box --jobs 8
    oglc-x3d-regression --api vulkan     # drawn on Vulkan, against Vulkan's baselines
+   oglc-x3d-regression --rays           # ray traced on Vulkan, against baselines of its own
 
 - Documents are drawn on desktop OpenGL unless ``--api`` names ``gles``, ``webgpu`` or ``vulkan``. OpenGL ES and
   WebGPU are compared with desktop OpenGL's baselines. Vulkan has baselines of its own, in the
-  ``vulkan`` folder of the baseline directory, which ``--bless --api vulkan`` writes, and the report shows desktop
+  ``vulkan`` folder of the baseline directory, which ``--bless --api vulkan`` writes, and the ray-traced view (``--rays``) in ``vulkan_rays``; the report shows desktop
   OpenGL's baseline beside each of its renders with how much the two differ. ``OPENGLCONTEXT_API`` does not change
   what the command draws on. A render whose process reports drawing on another API has failed.
 - The archives are ConformanceNist and Vrml2Sourcebook unless ``--archive``
@@ -2210,7 +2211,12 @@ count, and 0 draws without.
      - the window system the documents are drawn on: a hidden GLFW window
        (``glfw``), or none, for a machine with no display
    * - ``--api gl|gles|webgpu|vulkan``
-     - the graphics API drawn on (``gl``), and whose baselines the renders are compared with
+     - the graphics API drawn on (``gl``); ``vulkan`` is compared with baselines of its own and the others with
+       desktop OpenGL's
+   * - ``--rays``
+     - draw on Vulkan with traced shadows, reflections and bounce light, against the ``vulkan_rays`` folder of the
+       baseline directory. Each document is drawn for 600 frames more, with its clock standing still, so the light
+       has settled and the picture is of the same moment as the other views
    * - ``--reference x_ite|web3d``
      - the reference each render is shown beside (``x_ite``)
    * - ``--reference-root DIR``

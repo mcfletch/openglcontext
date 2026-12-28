@@ -56,6 +56,9 @@ def pytest_addoption(parser):
     parser.addoption('--script-results', metavar='DIR',
                      help='where tests/test_all_scripts.py leaves the frames and verdicts of its scripts '
                           '(tests/result_images)')
+    parser.addoption('--script-rays', action='store_true',
+                     help='have tests/test_all_scripts.py draw with traced shadows, reflections and bounce '
+                          'light, with OPENGLCONTEXT_API=vulkan, against reference_images/vulkan_rays')
 
 
 # OpenGL profiles for parametrized tests

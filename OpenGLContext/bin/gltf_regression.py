@@ -94,22 +94,9 @@ def default_baseline_root() -> str:
 API_BASELINES = renderregression.API_BASELINES
 DEVICE_APIS = renderregression.DEVICE_APIS
 
-#: The folder beside desktop GL's holding the baselines of the ray-traced view (``--rays``).
-RAYS_BASELINES = 'vulkan_rays'
-
-#: What the ray-traced view is drawn with on Vulkan: the raster pass, with shadows, reflections and bounce
-#: light traced and glowing surfaces made into lights (docs/vulkan.rst).  It is a still, so the bounce light is traced at every
-#: pixel, with no distance past which the irradiance cache stands in (its cells show on a flat wall), and with the most rays a
-#: pixel takes, one ray's grain being more than the frames average away.
-RAY_OPTIONS: dict[str, str] = {
-    'OPENGLCONTEXT_SHADOW_METHOD': 'rays', 'OPENGLCONTEXT_REFLECTIONS': 'rays',
-    'OPENGLCONTEXT_GI': 'rays', 'OPENGLCONTEXT_EMISSIVE_LIGHTS': '1',
-    'OPENGLCONTEXT_RAY_GI_FAR': '0', 'OPENGLCONTEXT_RAY_GI_RAYS': '16',
-}
-#: The frames the ray-traced view is drawn before it is captured, at least.  Its rays are chosen by frame number and its bounce
-#: light takes 400 frames to settle after the ray scene is built, so the count is above both together: every run then reads the
-#: same frame, however many the build took.
-RAY_FRAMES = 600
+RAYS_BASELINES = renderregression.RAYS_BASELINES
+RAY_OPTIONS = renderregression.RAY_OPTIONS
+RAY_FRAMES = renderregression.RAY_FRAMES
 
 
 def baseline_root_for(root: str, api: str | None, rays: bool = False) -> str:

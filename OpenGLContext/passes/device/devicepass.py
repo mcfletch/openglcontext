@@ -64,7 +64,7 @@ import contextlib
 import functools
 import logging
 import weakref
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from typing import Any, Optional, cast
 
 import numpy as np
@@ -78,7 +78,7 @@ from OpenGLContext.passes.device import (
     generatedtargets, nodedrawers, frameparts, scattertargets, framescene, shadowlayers, jointpalette, statetable,
     framezones, mirroratlas, gbuffertargets, motionbuffers, lighttiles, lightbinning, emitterlights, weatherblock,
 )
-from OpenGLContext.passes.device import qualitypacer
+from OpenGLContext.passes.device import layoutplacing, qualitypacer, scenesensors
 from OpenGLContext.passes.device import mirrorstage, rayscene
 from OpenGLContext.passes.device.framedraws import (lets_through, CasterRun, Draw, Planned,
     Step, oit_enabled, emits, placed_worlds)
@@ -1163,7 +1163,7 @@ class DevicePass:
             walked = self.level_walk(walked, None, window)
             self.face_billboards(walked, None, window)
             walked = self.sense(walked, None, window)
-            self.place_layouts(walked, None, window)
+            layoutplacing.place(walked.placed, None, functools.partial(self.part_cameras, None, window), window)
             mirror_views = self._mirrors.plan_views(self.mirror_frame(context), scene, walked, None, window)
             planned = self.prepare_part(context, scene, walked, ViewRequest(window, navigation, main=True))
             self._mirrors.shade(planned, mirror_views)
@@ -1370,7 +1370,8 @@ class DevicePass:
             if part.view is not placed_for:
                 # The layout nodes are placed for each view, before the parts that draw them are planned.
                 placed_for = part.view
-                self.place_layouts(walked, [each for each in parts if each.view is part.view], window)
+                beside = [each for each in parts if each.view is part.view]
+                layoutplacing.place(walked.placed, beside, functools.partial(self.part_cameras, beside, window), window)
             visible = self._part_state.restrict(walked, part)
             node = bound if part.driven else None
             if not part.driven:
@@ -1420,40 +1421,14 @@ class DevicePass:
             return walked
         return self._scene_walk.walked(self._nodes)
 
-    def part_cameras(self, parts: Optional[list[frameparts.Part]], window: tuple[int, int]
-                     ) -> Iterator[tuple[Optional[frameparts.Part], Any, Any]]:
-        """``(part, projection, model_view)`` of each part of the frame; of the context's camera, with a part of None,
-        where the frame is one part.
-        """
-        for part in ([None] if parts is None else parts):
-            with (contextlib.nullcontext() if part is None else frameparts.camera_context(part, window)):
-                projection, model_view = self.camera(self.context, None, None if part is None else part.camera)
-            yield part, projection, model_view
+    def part_cameras(self, parts: Optional[list[frameparts.Part]],
+                     window: tuple[int, int]) -> list[frameparts.PartCamera]:
+        """The camera of each part of the frame, or the context's, with a part of None, where it is one part."""
+        return frameparts.cameras(parts, window, functools.partial(self.camera, self.context, None))
 
     def sense(self, walked: Any, parts: Optional[list[frameparts.Part]], window: tuple[int, int]) -> Any:
-        """Tell the scene's environmental sensors and pick sensors what they sense from this frame's cameras, as the GL
-        pass does; ``walked``, or the walk again where what they set off changed it.
-
-        The viewer is the camera navigation drives, and a box is in view where it is within any part's frustum.
-        """
-        if walked.environment_sensors:
-            from OpenGLContext import frustum  # noqa: PLC0415 kept with its use
-            from OpenGLContext.scenegraph import x3dsensors  # noqa: PLC0415 kept with its use
-
-            cameras = list(self.part_cameras(parts, window))
-            active = next((model_view for part, _projection, model_view in cameras
-                           if part is None or part.navigated), cameras[0][2])
-            with contextlib.suppress(np.linalg.LinAlgError):  # a view scaled to nothing has no pose to sense
-                x3dsensors.sense(
-                    walked.environment_sensors, self._scene_walk.node_paths(),
-                    np.linalg.inv(np.asarray(active, dtype=np.float64)),
-                    [frustum.Frustum.fromViewingMatrix(np.dot(model_view, projection).astype('f'), normalize=1).planes
-                     for _part, projection, model_view in cameras])
-        if walked.pick_sensors:
-            from OpenGLContext.scenegraph import x3dpicking  # noqa: PLC0415 kept with its use
-
-            x3dpicking.sense(walked.pick_sensors, self._scene_walk.node_paths())
-        if walked.environment_sensors or walked.pick_sensors:
+        """``walked``, or the walk again where what the scene's sensors sense from this frame's cameras changed it."""
+        if scenesensors.sense(walked, self._scene_walk.node_paths, functools.partial(self.part_cameras, parts, window)):
             return self._scene_walk.walked(self._nodes)
         return walked
 
@@ -1498,43 +1473,6 @@ class DevicePass:
         navigated layer of one.
         """
         return part.layer is None or part.node is navigated.node
-
-    def place_layouts(self, walked: Any, parts: Optional[list[frameparts.Part]], window: tuple[int, int]) -> None:
-        """Place the ``LayoutLayer``, ``LayoutGroup`` and ``ScreenGroup`` nodes for the camera and rectangle of the part
-        that draws each.
-
-        A frame of one part (``parts`` None) places them all for the context's camera and the whole target.
-        """
-        if not walked.placed:
-            return
-        from OpenGLContext.multiview import layers
-        from OpenGLContext.scenegraph import layout
-        from vrml.x3d import nodes as x3dnodes
-
-        if parts is None:
-            projection, model_view = self.camera(self.context)
-            whole = layout.LayoutEye(model_view, projection, (int(window[0]), int(window[1])))
-            layout.place_layouts(walked.placed, lambda path: whole)
-            return
-        eyes = []
-        for part in parts:
-            with frameparts.camera_context(part, window):
-                projection, model_view = self.camera(self.context, None, part.camera)
-            eyes.append(layout.LayoutEye(model_view, projection, (int(part.rect[2]), int(part.rect[3]))))
-
-        def eye_of(path: Any) -> Any:
-            node = path[-1]
-            chain = layers.clip_chain(path)
-            if isinstance(node, x3dnodes.LayoutGroup) and isinstance(node.viewport, x3dnodes.X3DViewportNode):
-                chain = chain + (node.viewport,)
-            wanted = node if isinstance(node, x3dnodes.X3DLayerNode) else layers.layer_of(path)
-            index = layers.part_of([part.layer for part in parts if part.layer is not None], wanted, chain)
-            if index is None:
-                return next((eye for eye, part in zip(eyes, parts) if part.navigated),
-                            eyes[0]) if parts[0].layer is None else None
-            return eyes[index]
-
-        layout.place_layouts(walked.placed, eye_of)
 
     def prepare_part(self, context: Any, scene: Any, walked: Any, request: ViewRequest) -> 'Planned':
         """The plan of the view ``request`` asks for: its draws, blocks and, where it asks for them, its shadow maps.

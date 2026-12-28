@@ -165,6 +165,12 @@ class TestTheCommand:
         regression_status.draw(str(tmp_path), 'gltf', 'gl')
         assert told[0]['OPENGLCONTEXT_GLTF_BASELINE'] == '/elsewhere'
 
+    def test_the_scripts_are_ray_traced_on_vulkan(self, monkeypatch, tmp_path):
+        ran = []
+        monkeypatch.setattr(subprocess, 'run', lambda command, **options: ran.append((command, options['env'])))
+        regression_status.draw(str(tmp_path), 'scripts', 'rays')
+        assert '--script-rays' in ran[0][0] and ran[0][1]['OPENGLCONTEXT_API'] == 'vulkan'
+
     def test_a_run_that_left_no_verdict_fails_and_names_its_log(self, monkeypatch, tmp_path, capsys):
         verdicts.record(statuspage.run_directory(str(tmp_path), 'gltf', 'gl'), Verdict('a', 'a', 'MATCH'))
         monkeypatch.setattr(subprocess, 'run', lambda command, **options: None)
@@ -172,7 +178,7 @@ class TestTheCommand:
         assert os.path.join('gltf-rays', 'run.log') in capsys.readouterr().out
 
     @pytest.mark.parametrize('check, api', [
-        (check, api) for check in ('gltf', 'samples', 'x3d') for api in statuspage.CHECKS[check].apis])
+        (check, api) for check in ('gltf', 'samples', 'x3d') for api in statuspage.APIS])
     def test_each_check_s_command_takes_the_options_it_is_given(self, check, api, tmp_path):
         """Each command line parses: `--help` last prints the command's help in place of drawing"""
         command = regression_status.command_for(check, api, str(tmp_path), ['Box'], 2)
@@ -184,6 +190,13 @@ class TestX3DOnEachAPI:
     def test_the_apis_without_baselines_of_their_own_use_desktop_gls(self):
         assert [x3d_regression.baseline_root_for('/b', api) for api in x3d_regression.APIS] == [
             '/b', '/b', '/b', os.path.join('/b', 'vulkan')]
+
+    def test_the_ray_traced_view_is_vulkan_with_rays_and_baselines_of_its_own(self):
+        assert x3d_regression.baseline_root_for('/b', x3d_regression.RAYS) == os.path.join('/b', 'vulkan_rays')
+        env = x3d_regression._render_environment('/o/a.png', 5, api=x3d_regression.RAYS)
+        assert env['OPENGLCONTEXT_API'] == env['OPENGLCONTEXT_BACKEND'] == 'vulkan'
+        assert env['OPENGLCONTEXT_GI'] == 'rays'
+        assert (env['OPENGLCONTEXT_AUTO_EXIT_FRAMES'], env['OPENGLCONTEXT_AUTO_EXIT_SETTLE']) == ('5', '600')
 
     @pytest.mark.parametrize('api', ['gles', 'webgpu'])
     def test_desktop_gls_baselines_are_not_written_from_another_api(self, api, tmp_path, capsys):
