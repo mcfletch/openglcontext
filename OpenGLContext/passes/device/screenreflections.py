@@ -85,7 +85,7 @@ def block(projection: np.ndarray, eye_to_previous: np.ndarray, size: tuple[int, 
     ``projection`` is the row-vector matrix the frame was drawn with, ``eye_to_previous`` takes the eye of this frame to
     the clip of the frame before, ``usable`` says that there is one, ``traced_rays`` that the rays are traced by ray
     query, ``filtered`` that the filter runs over them and ``checkerboard`` that half the pixels trace a frame.
-     ``new_frame`` is the weight of this frame's rays against the frames before.  ``still`` says the camera and the ray
+    ``new_frame`` is the weight of this frame's rays against the frames before.  ``still`` says the camera and the ray
     scene are the frame before's (:class:`~OpenGLContext.passes.reflectionsettling.ReflectionSettling`), where the
     filter takes the frame before as it is, and ``anchored`` that the ray scene is and the camera has moved, where it
     keeps the history of a rough surface; otherwise the history is held to the rays about the pixel.

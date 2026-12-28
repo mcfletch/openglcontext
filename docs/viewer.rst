@@ -693,7 +693,7 @@ Walking a route
 ``--walk-route`` walks the camera along the eye positions in a JSON file and
 exits at the end of them, so a session is a repeatable walk through a world:
 
-.. code-block:: json
+.. code-block:: text
 
    {"speed": 3.0, "points": [[x, y, z], [x, y, z]]}
 
@@ -737,7 +737,7 @@ Camera paths
 A walk route has the camera face along its way. :class:`OpenGLContext.viewer.camerapath.CameraPath` is a timed path that can
 also say what the camera looks at, for a crane shot or a fly-through; it is read from a JSON file of the same form:
 
-.. code-block:: json
+.. code-block:: text
 
    {"name": "hero", "duration": 20.0, "loop": false,
     "points": [[x, y, z], [x, y, z]], "look": [[x, y, z], [x, y, z]]}

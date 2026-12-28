@@ -580,7 +580,7 @@ light for any normal. The weight of a probe is the product of
 
 .. literalinclude:: ../../OpenGLContext/shaders/slang/_gi_cache.slang
    :language: hlsl
-   :start-at: float3 centre = (at + 0.5) * cell;
+   :start-at: float3 centre = probe_centre(at);
    :end-at: lights[corner] = squared.x * x.rgb
    :lineno-match:
    :caption: OpenGLContext/shaders/slang/_gi_cache.slang, cache_irradiance

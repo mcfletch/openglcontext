@@ -167,6 +167,7 @@ class Texture(object):
         image: Any,
     ) -> None:
         """define the texture's parameters...
+
             components -- number of components (3 or 4 for
                 RGB and RGBA respectively)
             format - an :class:`ImageLayout`: RGB, RGBA, LUMINANCE

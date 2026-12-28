@@ -74,7 +74,7 @@ class EnvironmentSource:
     ``kind`` is ``light`` (``data`` is an ImageBasedLight), ``equirect`` (``data`` is an ``(h, w, 3)`` float panorama),
     ``cube`` (``data`` maps a face's GL offset to a ``(128, 128, 3)`` float array), ``generated`` (``data`` is the
     device cube a ``GeneratedCubeMapTexture`` was drawn into and the light that names it) or ``studio`` (no data).
-     ``key`` names what it was made from, which changes when a probe has to be built again.
+    ``key`` names what it was made from, which changes when a probe has to be built again.
     """
 
     kind: str
@@ -103,7 +103,7 @@ def choose_source(light: Any, panorama: Optional[np.ndarray], generation: int, p
 
     ``light`` is the scene's image-based light or None; it counts only where it has specular images and the nine
     coefficients of its irradiance, and is not a generated cube (the pass chooses those, from the cube it has drawn).
-     ``panorama`` and its ``generation`` are the registered equirectangular image; ``prefix`` names a face set and
+    ``panorama`` and its ``generation`` are the registered equirectangular image; ``prefix`` names a face set and
     ``faces`` is a function that reads it, answering None where a face is missing.
     """
     if (light is not None and getattr(light, 'generated', None) is None and light.specular
@@ -176,7 +176,7 @@ def mean_radiance(source: Optional[EnvironmentSource]) -> tuple[float, float, fl
     the sky.
 
     Known for a panorama, whose rows are weighted by the solid angle they cover; any other source, and None, give black.
-     The mean is kept for as long as the panorama is the one the source was made from.
+    The mean is kept for as long as the panorama is the one the source was made from.
     """
     if source is None or source.kind != 'equirect' or source.data is None:
         return (0.0, 0.0, 0.0)

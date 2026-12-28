@@ -92,7 +92,7 @@ class WorldLights:
     moved, turned, changed or added.
 
     A light's row in the light buffer holds its place in the eye's space, so a camera that moves rewrites every row.
-     The rows here are taken back to the world, and two are equal within :data:`TOLERANCE`, which the float32 rows of
+    The rows here are taken back to the world, and two are equal within :data:`TOLERANCE`, which the float32 rows of
     two cameras' eye spaces differ by.
     """
 

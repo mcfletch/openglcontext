@@ -61,7 +61,7 @@ The colour passes draw into the window's 8-bit colour target unless a later pass
 
 .. literalinclude:: ../../OpenGLContext/passes/device/devicepass.py
    :language: python
-   :start-at: bloom = request.capture_hdr or glow
+   :start-at: request.capture_hdr or glow or resolved_at
    :end-at: target_size = window if resolved_at is None else resolved_at
    :lineno-match:
    :caption: OpenGLContext/passes/device/devicepass.py, DevicePass._prepare_part

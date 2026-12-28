@@ -68,9 +68,11 @@ class Light(_LightHost):#nodetypes.Light, nodetypes.Children, node.Node ):
         is read as light ``n``.
 
         This will check for:
+
             mode.lighting
             mode.lightingAmbient
             mode.lightingDiffuse
+
         and appropriately enable/disable the various features.
 
         Returns whether or not the light ID has been used,

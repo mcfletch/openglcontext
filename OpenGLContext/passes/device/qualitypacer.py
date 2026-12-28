@@ -4,7 +4,7 @@ moves them.
 The pass holds one :class:`QualityPacer`.  :meth:`~QualityPacer.begin` is called as a frame starts: it takes the GPU
 time of an earlier frame where one has arrived and moves the ladder
 (:class:`~OpenGLContext.passes.qualityladder.QualityGovernor`, which also moves dynamic resolution where that is on).
- :meth:`~QualityPacer.start` and :meth:`~QualityPacer.stop` stamp the frame's command buffer, so the time is that of
+:meth:`~QualityPacer.start` and :meth:`~QualityPacer.stop` stamp the frame's command buffer, so the time is that of
 everything the frame records.  The pass reads each setting through :meth:`~QualityPacer.number` and
 :meth:`~QualityPacer.shading_rate`.
 

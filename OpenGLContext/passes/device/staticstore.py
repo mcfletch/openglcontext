@@ -274,7 +274,7 @@ class Figures:
     ``slots`` are the entries' columns and ``skin_slots`` the slots of their meshes in
     :data:`~OpenGLContext.scenegraph.skinstate.SKIN_STATE`, so that a frame reads every figure's pose count and compute
     flag with one indexing each (:meth:`versions`, :meth:`computed`) and finds the entries that need looking at.
-     ``posed_at`` is the pose count each entry's record was last made for.  The entries are held weakly: a figure that
+    ``posed_at`` is the pose count each entry's record was last made for.  The entries are held weakly: a figure that
     goes away ends the table at the store's next change of generation.
     """
 

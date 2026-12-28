@@ -542,7 +542,7 @@ class CasterRows:
     casters that were there for the last frame are answered as they were, and :meth:`batch` works out only the others,
     so a frame that takes a few casters in makes a few rows and not one for each caster of the scene.  A place is the
     record's matrix, which is another object where the caster moved, and a volume is the object the record names.
-     :attr:`made` counts the rows worked out.
+    :attr:`made` counts the rows worked out.
     """
 
     #: How many rows an owner keeps: a node drawn at several paths has a row for each place.
@@ -967,7 +967,7 @@ def pack_shadows(plan: ShadowPlan, camera_view: np.ndarray, normal_offset: float
     """The ``Shadows`` block for ``plan`` seen from the camera ``camera_view``.
 
     Each layer's matrix takes an eye-space position to the light's clip space, as the GL pass's ``shadowMatrix`` does.
-     Rows: ``params`` (slots, normal offset, texel size, soft), then for each slot its light index, kind, intensity and
+    Rows: ``params`` (slots, normal offset, texel size, soft), then for each slot its light index, kind, intensity and
     cascade count, its fade range, first layer (the cube of a point light) and 1 where ``camera_view`` is not the view
     the cascades were fitted to (the shader then takes the first cascade whose map holds a point, as desktop GL does),
     and its splits; then each layer's matrix and its bias terms, then each cube's centre and near plane, its far plane

@@ -99,7 +99,7 @@ class TemporalDriver:
         ladder of settings too.
 
         A frame that is ``read_back`` (a capture, a recording) is drawn at the scale the definition names.
-         ``quality.target``, where the application or the shell set it, is the time aimed at.
+        ``quality.target``, where the application or the shell set it, is the time aimed at.
         """
         self.governed = renderoptions.option_choice(source, 'quality.adapt') in ('settings', 'ladder') and not read_back
         if self.governed:

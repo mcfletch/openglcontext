@@ -4,7 +4,7 @@ A :class:`~OpenGLContext.scenegraph.lod.LOD` or :class:`~OpenGLContext.scenegrap
 its levels, which a render pass chooses once a frame before it gathers what to draw: a level that changes replaces a
 subtree.  :class:`LevelChoice` is that choice with no GL.  The GL passes and the WebGPU pass each hold one, and give it
 the paths of the frame's LOD nodes, the viewers of the frame's cameras and a count that moves when the scene's paths do.
- A frame drawn through several cameras draws the finest level any of them asks for.
+A frame drawn through several cameras draws the finest level any of them asks for.
 
 A pass makes what a level draws (its meshes' objects on the device) the first frame the level is drawn, and a level that
 arrives later than the frame that asked for it leaves a hole where its node is.  With ``warm`` a node shows each of its

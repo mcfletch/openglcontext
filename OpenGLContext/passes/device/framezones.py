@@ -254,7 +254,7 @@ class FrameZones:
         A still object keeps its answer and so does one that has moved less than its slack; what is left is the objects
         that moved near a zone's edge, and they are measured and classified against every zone in one call
         (:meth:`~OpenGLContext.passes.zonelayers.ZoneTable.classify_many`) in place of a call to the zones for each.
-         Called once for the frame's shapes, before each draw asks for its answer.
+        Called once for the frame's shapes, before each draw asks for its answer.
         """
         if not self.active:
             return

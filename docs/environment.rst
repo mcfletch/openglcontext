@@ -256,7 +256,7 @@ Choosing the renderer
      - number, 0.05 to 1
      - ``1``
      - The default of the definition's ``quality.levelDetail``: the share of the screen coverage a ``ScreenCoverageLOD`` is chosen by, so 0.5
-       takes each node's coarser levels at twice the distance. See :ref:`lod-level-detail`.
+       takes each node's coarser levels at twice the distance. See :ref:`the level of detail setting <lod-level-detail>`.
    * - ``OPENGLCONTEXT_VERTEX_LIGHTING``
      - ``off``, ``cutouts`` or ``all``
      - ``off``

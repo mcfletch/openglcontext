@@ -2302,7 +2302,7 @@ Terrain
 ``shaders/slang/terrain.slang``, which follow ``terrain_splat.frag``: up to four detail materials blended by the control map over world
 XZ, each read at a detail and a macro scale, the detail normals perturbing the surface normal, the baked sun term, the hemispheric
 ambient, and the display and fog of the frame.  The detail colours and normals are array textures with their mip levels
-(:ref:`webgpu-mip-levels`), the control map and the baked light are 2D textures.  They are made once for
+(:ref:`mip levels <webgpu-mip-levels>`), the control map and the baked light are 2D textures.  They are made once for
 a ``GroundShading`` and shared by every patch drawn with it; each patch has a vertex and an index buffer of its own.  Every layer
 is read for every fragment and a layer whose weight is 0.001 or less contributes nothing, which is GL's result without a read
 under a condition of the fragment.  The ground casts into the shadow maps with its mesh alone, and with ``occlusion.method``,

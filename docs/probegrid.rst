@@ -338,7 +338,7 @@ Limits
   are cubes about the points captured from, and a map for every light that casts, in view of the camera or not, as on
   desktop OpenGL. A capture draws the opaque surfaces in each face's view, and the background behind them.
 - The captures of WebGPU and Vulkan read shadow maps of the lights of ``lights.emissive``, drawn for the captures
-  (:ref:`device-emissive-shadows`).
+  (:ref:`shadow maps of emissive lights <device-emissive-shadows>`).
 - On WebGPU and Vulkan captures need a device that reads a depth texture texel by texel (``depth_texel_reads``). On a
   device without, a grid with data lights the scene and no grid is captured.
 - Metals have no diffuse light, so a metal in a scene with no environment shows no light from the grid.

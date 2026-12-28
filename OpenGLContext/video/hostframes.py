@@ -7,7 +7,7 @@ each new frame is read back (:class:`HostTarget`), and the device pass writes it
 into a texture of its device.  :class:`HostMovie` is one movie played this way.
 
 The private context is an EGL pbuffer, or a WGL one on Windows, so the decoders
-are those of :doc:`an EGL or WGL context <x3d>`.  Where no such context can be
+are those of :doc:`an EGL or WGL context </x3d>`.  Where no such context can be
 made, or the movie cannot be decoded in it, there is no frame and the reason is
 logged once.
 """

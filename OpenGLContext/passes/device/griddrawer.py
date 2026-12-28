@@ -4,7 +4,7 @@ several.
 The lines are the node's own (:meth:`~OpenGLContext.multiview.grid.Grid.linesFor` and ``vertices``: world-space segments
 with a colour at each end, the heavy lines in their own), worked out for the view of the part being drawn, and drawn as
 one list of lines under the part's camera, depth tested and written, in the order of the opaque shapes.
- ``shaders/slang/grid.slang`` fogs and displays their colours as the GL line program does.  A frame with no view, or a
+``shaders/slang/grid.slang`` fogs and displays their colours as the GL line program does.  A frame with no view, or a
 view whose style asks for no grid, draws nothing.
 """
 from __future__ import annotations

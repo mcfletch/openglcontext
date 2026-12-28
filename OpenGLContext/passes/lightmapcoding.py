@@ -10,11 +10,11 @@ per texel cannot do. ``direction`` is a unit vector in the world, pointing towar
 The terms are held in two RGBA8 images of the same size, which the engine reads as one texture
 with the second image beside the first (:func:`pack`):
 
-======================  =========================================================
-``ambient`` image      RGB the ambient irradiance; A the red share of the directional colour
-``direction`` image    RGB the direction scaled by the root of the directional strength;
+======================  ========================================================================
+``ambient`` image       RGB the ambient irradiance; A the red share of the directional colour
+``direction`` image     RGB the direction scaled by the root of the directional strength;
                         A the green share of the directional colour
-======================  =========================================================
+======================  ========================================================================
 
 Each irradiance is stored as its square root over :data:`RANGE`, which gives dark texels the
 finer steps. The directional light is its strength ``m``, the mean of its three channels, and its

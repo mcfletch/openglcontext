@@ -104,7 +104,7 @@ class RayGuide:
 
     ``shaders/slang/rt_gi_guide.slang`` writes the :class:`Guides`, so that a pass reads one texel of them for each
     neighbour where it would read the depth, the normal and the surface class of the G-buffer and rebuild the position.
-     The passes of a view that ask for the guides of a frame share one drawing of them: :func:`guide_of` answers the
+    The passes of a view that ask for the guides of a frame share one drawing of them: :func:`guide_of` answers the
     view's :class:`RayGuide`.  The guides of the drawing before are kept (:attr:`previous`), which a filter checks the
     frame before against.
     """

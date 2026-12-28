@@ -450,7 +450,7 @@ GLSL is in ``shaders/_shadow_inc.glsl``, shared by ``pbr.frag`` and
 ``vertex_color.frag``; its ``resolveShadows()`` reads the slots in a loop with cube-map arrays and is unrolled to the four slots without them.
 The WebGPU and Vulkan passes have 8 maps. If a scene has more shadow-casting lights than the limit, only the first ones
 cast shadows. With ``lights.emissive`` the lights of glowing shapes take the maps the scene's lights leave
-(:ref:`device-emissive-shadows`, :ref:`gl-emissive-lights`).
+(:ref:`shadow maps of emissive lights <device-emissive-shadows>`, :ref:`gl-emissive-lights`).
 
 Shadows of Rigged Figures
 -------------------------

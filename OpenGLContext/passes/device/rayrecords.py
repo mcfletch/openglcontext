@@ -610,7 +610,7 @@ class _HitRecords:
         there where they are new.
 
         A shader reads the record of a part of joined geometry as the placement's first record plus the part's number.
-         The number is None where ``room`` records have none left for the run.  A run is kept while every record it
+        The number is None where ``room`` records have none left for the run.  A run is kept while every record it
         copies is.
         """
         found = self._runs.get(slots)
@@ -753,7 +753,7 @@ class Moved:
 
     ``entries`` lists the :class:`MovedEntry` of each, called only where the token is not the one the scene last placed
     them for, and ``places`` answers each entry's row-vector 4x4 world matrix as an ``(n, 4, 4)`` array, once a frame.
-     Nothing is made for an entry in a frame that moves it.
+    Nothing is made for an entry in a frame that moves it.
     """
 
     __slots__ = ('entries', 'places', 'token')
@@ -1151,7 +1151,7 @@ class FrameRays:
         A ``material`` of None places a mesh that occludes and has no record, for a frame that traces no reflections.
 
         A mesh that is both at one place is placed once.  ``seen`` None places the casters alone and writes no records.
-         A frame that places what the frame before placed, in whatever order, builds nothing.  ``fixed`` places the same
+        A frame that places what the frame before placed, in whatever order, builds nothing.  ``fixed`` places the same
         in the same way, from placements made once for as long as its token is the same.  ``moving`` places the entries
         of a :class:`Moved` (a caster of each, and where ``seen`` is not None what reflections show of it) from columns
         made once for as long as its token is the same, so that a frame in which they move writes their places from an

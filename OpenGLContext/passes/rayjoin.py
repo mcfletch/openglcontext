@@ -111,7 +111,7 @@ class RayJoins:
         of the parts, are placed as that one.
 
         ``keys`` names what must be the same of two rows for them to be one placement: its transform, mask and the like.
-         The groups whose structures are not made are those :meth:`prepare` makes.
+        The groups whose structures are not made are those :meth:`prepare` makes.
         """
         if name == 'moving' and self._apart:
             keys = [None if geometry in self._apart else key for geometry, key in zip(geometries, keys, strict=True)]

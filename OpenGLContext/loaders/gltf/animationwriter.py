@@ -25,7 +25,7 @@ a material                a property of the glTF material:            ``KHR_anim
                           strength/emissiveStrength``,
                           ``pbrMetallicRoughness/baseColorTexture/
                           extensions/KHR_texture_transform/offset``
-None                           a JSON pointer, ``/materials/2/...``   ``KHR_animation_pointer``
+None                      a JSON pointer, ``/materials/2/...``        ``KHR_animation_pointer``
 ========================  ==========================================  =========================
 
 The node, light or material is the object that was written to the same document;

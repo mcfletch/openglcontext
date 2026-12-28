@@ -3,19 +3,20 @@
 A frame starts at full quality.  :data:`RUNGS` are the steps below it, each cheaper on the GPU than the one
 above:
 
-===========  ================================================================================  =====
-rung         what it changes                                                                   cost
-===========  ================================================================================  =====
-``full``     nothing                                                                           1.00
-``shared``   ``lights.sampleShare`` 2, ``lights.sampleNearest``, ``reflections.rayShare`` 2, 0.82
-             ``occlusion.rayShare`` 2, ``fog.haloLights`` 4
-``coarse``   the above and ``quality.shadingRate`` 2x1                                              0.74
-``distant``  the above, ``lights.mergeDistance`` :data:`MERGE_DISTANCE` and ``quality.levelDetail``       0.52
-             :data:`LEVEL_DETAIL`
-===========  ================================================================================  =====
+===========  ============================================================  =====
+rung         what it changes                                               cost
+===========  ============================================================  =====
+``full``     nothing                                                       1.00
+``shared``   ``lights.sampleShare`` 2, ``lights.sampleNearest``,           0.82
+             ``reflections.rayShare`` 2, ``occlusion.rayShare`` 2,
+             ``fog.haloLights`` 4
+``coarse``   the above and ``quality.shadingRate`` 2x1                     0.74
+``distant``  the above, ``lights.mergeDistance`` :data:`MERGE_DISTANCE`    0.52
+             and ``quality.levelDetail`` :data:`LEVEL_DETAIL`
+===========  ============================================================  =====
 
 The cost is the GPU time of a frame beside the same frame at full quality, which is what the ladder predicts a climb by.
- :class:`QualityLadder` counts readings as :class:`~OpenGLContext.passes.dynamicresolution.DynamicResolution` does:
+:class:`QualityLadder` counts readings as :class:`~OpenGLContext.passes.dynamicresolution.DynamicResolution` does:
 
 * it goes down after :data:`DROP_AFTER` readings in a row over the target, to the dearest rung the reading
   predicts fits;

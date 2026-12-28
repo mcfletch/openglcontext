@@ -802,7 +802,7 @@ The lit shader's weighted entry point shades the fragment with the lit shader's 
 .. literalinclude:: ../../OpenGLContext/shaders/slang/pbr_lit.slang
    :language: hlsl
    :start-at: WeightedOutput fragment_weighted(VertexOutput input, bool front : SV_IsFrontFace) {
-   :end-at: return result;
+   :end-at: return weigh(shade(input, front, object, false), input);
    :lineno-match:
    :caption: OpenGLContext/shaders/slang/pbr_lit.slang, fragment_weighted
 

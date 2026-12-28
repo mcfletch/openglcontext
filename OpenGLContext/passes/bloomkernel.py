@@ -3,7 +3,7 @@
 The glow is blurred by a nine tap Gaussian applied ``BloomPass.BLUR_ITERATIONS`` times along each axis.  The blur is
 linear, so applying it that many times is one convolution with the kernel convolved with itself that many times, which
 is :func:`kernel`; a pass with that kernel reads the glow once along each axis in place of ``iterations`` times.
- Neighbouring taps of it are merged into one read of the linearly filtered texture (:func:`taps`), which gives the
+Neighbouring taps of it are merged into one read of the linearly filtered texture (:func:`taps`), which gives the
 weighted mean of the two texels it lies between.
 """
 from __future__ import annotations

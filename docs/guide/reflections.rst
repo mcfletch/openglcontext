@@ -347,7 +347,7 @@ The start offset is at least 0.001 times the depth, because depth buffer precisi
 
 .. literalinclude:: ../../OpenGLContext/shaders/slang/rt_reflect.slang
    :language: hlsl
-   :start-at: float3 flat_normal = geometric_normal
+   :start-at: float3 flat_normal = resolved_normal(
    :end-at: return float4(radiance, 1.0);
    :lineno-match:
    :caption: OpenGLContext/shaders/slang/rt_reflect.slang, the ray and its hit

@@ -3,7 +3,7 @@ reads.
 
 A :class:`DeviceMirrors` keeps what stays from frame to frame: the planner, the atlas, the lookups of this frame and the
 last, the mirrors among the shapes, the GPU timer of the views and the occlusion queries that say which mirrors showed.
- The pass (its ``host``) plans and encodes the scene a mirror's camera sees; this decides which views there are and
+The pass (its ``host``) plans and encodes the scene a mirror's camera sees; this decides which views there are and
 which tile each mirror reads.
 """
 

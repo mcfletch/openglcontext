@@ -4,7 +4,7 @@
 from the plugin registry, so this declares what a type checker finds there.
 The runtime module is the authority on what is present; this file is generated
 from the registrations in ``OpenGLContext/__init__.py`` by
-``scripts/write_basenodes_stub.py``, and ``tests/unit/test_basenodes_stub.py``
+``scripts/write_basenodes_stub.py``, and ``tests/unit/tooling/test_basenodes_stub.py``
 holds it to them.
 
 A third party's node, registered by importing its own package, is not here and

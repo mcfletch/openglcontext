@@ -3,7 +3,7 @@
 The node simulates as it does on GL, from its draw (``ParticleEmitter._advance``, ``ParticleSystem.advance``), and each
 frame its living particles are rows of a pool (``ParticlePool.instances``) that one instanced draw shows: a quad strip
 for a sprite or a quad, a line, or a quad of a point's pixels for a point, since WebGPU has no point size.
- ``shaders/slang/particles.slang`` is ``particle.vert`` and ``particle.frag``: the size over the particle's life, its
+``shaders/slang/particles.slang`` is ``particle.vert`` and ``particle.frag``: the size over the particle's life, its
 colour between two ends, a texture or a soft dot or a flat colour, frames of a texture, a texture transform, and the
 alpha cutoff.  An additive or alpha-blended system is depth tested and writes no depth, and is ordered farthest first
 with the blended shapes; an opaque one writes depth.  A GEOMETRY system is drawn by its copies of the geometry and not

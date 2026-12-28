@@ -409,11 +409,11 @@ surfaces in a pass of their own, with the draws ahead of the last of them in the
 
 .. literalinclude:: ../../OpenGLContext/passes/device/devicepass.py
    :language: python
-   :pyobject: DevicePass.draw_frame
+   :pyobject: DevicePass.encode_step
    :start-at: if lit:
    :end-at: before, after = draws, []
    :lineno-match:
-   :caption: OpenGLContext/passes/device/devicepass.py, DevicePass.draw_frame (the split around the lit pass)
+   :caption: OpenGLContext/passes/device/devicepass.py, DevicePass.encode_step (the split around the lit pass)
 
 The pass before it draws the sky and the surfaces that are not prepassed (a layer node, a wireframe), and may write depth. The sky
 is drawn with the depth test always passing and no depth write, so the lit surfaces that follow are drawn over it.

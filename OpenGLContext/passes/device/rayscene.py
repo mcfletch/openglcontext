@@ -279,7 +279,7 @@ def _ray_parts(stored: Sequence[staticstore.Entry], proxies: Sequence[Any],
     """The fixed placements of a frame's ray scene as parts: each shape of the store that stands still, keyed by its
     entry, the entry's :attr:`~OpenGLContext.passes.device.staticstore.Entry.serial` and ``threshold``, and the ray
     proxies of layer nodes (``proxies``) and of ``RayProxy`` nodes (``stand_ins``) as one part keyed by ``others``.
-     Reflections show the stand-ins with their materials where ``materials``.  A shape of the store that glows at
+    Reflections show the stand-ins with their materials where ``materials``.  A shape of the store that glows at
     ``threshold`` (``lights.emissive``) is a caster that does not shadow the lights of glowing shapes."""
     keys: list[Hashable] = [(entry, entry.serial, threshold) for entry in stored if entry.static.rays
                             and not entry.dynamic]

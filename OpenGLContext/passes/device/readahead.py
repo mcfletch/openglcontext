@@ -224,7 +224,7 @@ class Ahead:
 
     :meth:`start` gives the workers the shapes a view holds, and :meth:`ready` says whether what one shape reads has
     been made, and puts it where :func:`take_picture`, :func:`take_triangles` and the mesh's ``boundingVolume`` find it.
-     The workers read the nodes and make arrays; the thread that calls :meth:`ready` writes the nodes' caches.  A node
+    The workers read the nodes and make arrays; the thread that calls :meth:`ready` writes the nodes' caches.  A node
     that was set while a worker read it is left for the frame to read.
     """
 

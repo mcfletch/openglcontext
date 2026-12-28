@@ -66,7 +66,7 @@ The end of the frame, from the water to the fog, is:
 .. literalinclude:: ../../OpenGLContext/passes/device/devicepass.py
    :language: python
    :start-at: self.screen.encode_water(device, frame, planned, target, depth,
-   :end-before: picks = self.picks.pick_targets(device, target.width, target.height)
+   :end-before: picks = (
    :lineno-match:
    :caption: OpenGLContext/passes/device/devicepass.py, DevicePass.draw_frame
 

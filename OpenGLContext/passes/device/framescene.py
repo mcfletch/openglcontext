@@ -589,7 +589,7 @@ def vertex_extras(arrays: Any, fog_depths: Optional[np.ndarray] = None, estimate
     none and ``estimate`` is true, which is what the GL mesh of a procedural geometry does; zero where there are no
     coordinates or ``estimate`` is false (a ``PBRMesh`` made without tangents, which GL draws without its normal map),
     which switches normal mapping off for the vertex.  The second coordinate set is zero where the geometry has none.
-     The fog depth is ``fog_depths``, one for each vertex, and zero where there are none.
+    The fog depth is ``fog_depths``, one for each vertex, and zero where there are none.
     """
     positions = np.asarray(arrays.attributes['POSITION'], dtype=np.float32).reshape(-1, 3)
     count = len(positions)
@@ -1123,7 +1123,7 @@ def pack_frame(clip: Any, lights: Sized, ambient: Sequence[float],
     into the sky's.  ``hdr`` draws linear colour for the bloom composite to tone-map.  ``x3d`` is 1 where every face is
     lit with its own normal, 1 where the colours X3D gives as displayed are lit in linear light, and 1 where a
     document's Material is lit without its textures and the result multiplied by its main texture (:func:`x3d_shading`).
-     ``projectors`` is :func:`~OpenGLContext.passes.device.layerplan.pack_projectors`'s answer.  ``view`` is the
+    ``projectors`` is :func:`~OpenGLContext.passes.device.layerplan.pack_projectors`'s answer.  ``view`` is the
     rectangle of the target the frame is drawn into, ``(x, y, width, height)`` from its top left, and ``target`` the
     target's size, which a transmissive draw and the scatter buffer are read by; a ``view`` of zeros is the whole
     target.  ``fill`` is the colour the view is cleared to.  ``lod_bias`` is added to the mip level the material's maps

@@ -5,7 +5,7 @@ draw.
 buffer and its cost is the streaks and not the scene.  The streaks fall through a box of ``rainRadius`` metres about the
 camera, are lit by the lights of the tile of the frame each is in (the lights of the scene and the glowing shapes', at
 most ``LIGHTS`` of a tile's list), and are added to it, tested against the depth of the surfaces and writing none.
- Nothing is drawn where the context's ``weather`` option is off or the node's rain is none.
+Nothing is drawn where the context's ``weather`` option is off or the node's rain is none.
 """
 from __future__ import annotations
 

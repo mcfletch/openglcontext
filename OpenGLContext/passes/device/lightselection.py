@@ -3,7 +3,7 @@
 A pixel that more lights reach than the definition's ``lights.sampleFrom`` is shaded by a selection of them
 (``shaders/slang/_light_select.slang``): the strongest few that have no ray of their own, a few chosen among the rest by
 their strength, each standing for its share of the rest, and the rest's irradiance as diffuse light.
- :class:`LightSelect` records the compute pass (``shaders/slang/light_select.slang``) that makes each block's record, a
+:class:`LightSelect` records the compute pass (``shaders/slang/light_select.slang``) that makes each block's record, a
 run of :data:`RECORD_WORDS` words of a storage buffer that the lit surface and the sampled shadow pass read.  The
 block's strengths come from its corner pixel with the triangle's normal and no material, so the pass is made once for
 four pixels however many lights the tile lists hold.

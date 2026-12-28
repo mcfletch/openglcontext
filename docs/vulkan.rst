@@ -622,7 +622,7 @@ A light's reach for the tile lists is its ``range``: where that is set from the 
 cutoff, it needs ``NEAR`` of the smallest extent (``emitterlights.Emitters.near``) added, since the attenuation is ``1 / (d - r)^2``.
 
 Where ``shadowing.method='rays'`` is on, the lights are sampled lights (:ref:`vulkan-sampled-shadows`) with soft traced shadows, each ray aimed at
-a point of its light's source. Without it, and on WebGPU, they cast into shadow maps (:ref:`device-emissive-shadows`). A glowing shape is placed in the ray scene without the instance-mask bits
+a point of its light's source. Without it, and on WebGPU, they cast into shadow maps (:ref:`shadow maps of emissive lights <device-emissive-shadows>`). A glowing shape is placed in the ray scene without the instance-mask bits
 of the casters that do not glow (``rayrecords.DARK_CASTS`` and ``THINNED_DARK_CASTS``), and its lights are marked in the light buffer
 (``LightRecord.glowing``, the ``lighttiles.GLOWS`` flag of the fourth float of the position). The shadow rays toward such a light are
 traced with those bits alone and go the whole way to it, so the shape does not shadow its own light, and every other caster shadows it
@@ -643,7 +643,7 @@ Limits:
 .. _device-emissive-shadows:
 
 Shadow maps of emissive lights
-""""""""""""""""""""""""""""""
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 A WebGPU frame, and a Vulkan frame without ``shadowing.method='rays'``, draws a cube map for each emissive light that a shadow map is left for,
 as desktop GL does (:ref:`gl-emissive-lights`), while ``shadows`` is on:
@@ -1992,7 +1992,7 @@ A frame starts on the ``full`` rung. Each rung below it changes what the one abo
      - 0.74
    * - ``distant``
      - The above, ``lights.mergeDistance`` 20 (:ref:`vulkan-distant-lights`) in a frame with ``lights.emissive`` on and no traced
-       shadows, and ``quality.levelDetail`` 0.5 (:ref:`lod-level-detail`) in a scene with level-of-detail nodes.
+       shadows, and ``quality.levelDetail`` 0.5 (:ref:`the level of detail setting <lod-level-detail>`) in a scene with level-of-detail nodes.
      - 0.52
 
 The ladder predicts a climb by the times beside ``full``. They are from ``oglc-showcase``'s ``hero`` view at 3840 by 2160 drawn from
