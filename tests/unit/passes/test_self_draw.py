@@ -10,6 +10,7 @@ import gc
 import numpy as np
 import pytest
 
+from OpenGLContext import renderoptions
 from OpenGLContext.passes import shapedraw, shapestate
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.shape import Shape
@@ -166,16 +167,25 @@ def test_a_still_frame_makes_nothing_and_draws_each_shape_once():
     assert calls['glDrawArrays'] + calls['glMultiDrawArrays'] >= count
 
 
+@pytest.fixture(autouse=True)
+def pinned_cascades(monkeypatch):
+    """The number of shadow cascades follows the frame rate unless it is pinned, and each costs Python calls"""
+    monkeypatch.setenv('OPENGLCONTEXT_SHADOW_CASCADES', '2')
+    renderoptions.reset_env_cache()
+
+
 def _steady_frame_calls(context):
     """How many Python functions a frame drawn after one that changed nothing calls
 
     Cache holders that drop or clear move :func:`~OpenGLContext.passes.shapestate.generation`, and the
     garbage collector drops them wherever an earlier test's objects happen to be collected, in the
     middle of this test among them. The next frame then makes the state of every shape again, which
-    is a cost of that change and not of a shape in a still frame. A reading that saw the generation
-    move is taken again.
+    is a cost of that change and not of a shape in a still frame. The memos of the shadow plan also age out
+    on frames of their own. The count is that of two frames one after the other that agree, with the
+    generation unmoved.
     """
-    for _ in range(5):
+    last = None
+    for _ in range(12):
         context.OnDraw(force=1)
         gc.collect()
         stamp = shapestate.generation()
@@ -185,9 +195,13 @@ def _steady_frame_calls(context):
             calls = python_calls(lambda: context.OnDraw(force=1))
         finally:
             gc.enable()
-        if shapestate.generation() == stamp:
+        if shapestate.generation() != stamp:
+            last = None
+        elif calls == last:
             return calls
-    raise AssertionError('the generation of the shapes\' state moved in every one of five frames')
+        else:
+            last = calls
+    raise AssertionError('no two of twelve still frames made the same calls')
 
 
 def test_a_reading_of_a_frame_is_not_one_that_follows_a_change_to_the_shapes_state():
