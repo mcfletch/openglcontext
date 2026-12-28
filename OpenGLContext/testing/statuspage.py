@@ -151,6 +151,7 @@ body { margin:0; background:var(--bg); color:var(--text); font:15px/1.45 system-
 main { padding:20px 24px 60px; }
 h1 { font-size:22px; margin:0; } h2 { font-size:18px; margin:28px 0 8px; }
 .soft { color:var(--soft); font-size:13px; }
+#grid { overflow-x:auto; }
 table.grid { border-collapse:collapse; margin:16px 0; background:var(--card); }
 .grid th,.grid td { border:1px solid var(--line); padding:8px 12px; text-align:left; vertical-align:top; }
 .grid td.none { color:var(--soft); }
@@ -162,7 +163,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,.tile:focus-visibl
 .bar input { width:240px; }
 .view { padding:10px 0 14px; border-bottom:1px solid var(--line); content-visibility:auto; contain-intrinsic-size:auto 240px; }
 .view h3 { font-size:14px; margin:0 0 6px; overflow-wrap:anywhere; }
-.tiles { display:grid; gap:10px; grid-template-columns:repeat(var(--columns),minmax(130px,280px)); overflow-x:auto; }
+.tiles { display:grid; gap:10px; grid-template-columns:repeat(var(--columns),minmax(130px,280px)); align-items:start; overflow-x:auto; }
 .tile { min-width:0; text-align:left; } .tile img { display:block; width:100%; height:auto; background:#000; border:1px solid var(--line); }
 .tile .blank { display:flex; align-items:center; justify-content:center; aspect-ratio:4/3; border:1px dashed var(--line); color:var(--soft); font-size:13px; }
 .head { display:flex; justify-content:space-between; gap:6px; font-size:13px; } .word { font-weight:600; font-size:12px; }

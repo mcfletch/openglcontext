@@ -30,6 +30,7 @@ Downloaded ``.glb`` files and reference screenshots are cached under the shared
 glTF cache, so reruns only re-render.
 """
 import argparse
+import concurrent.futures
 import json
 import os
 import subprocess
@@ -65,6 +66,8 @@ DEFAULT_SIZE = (900, 640)
 # -- past tolerance). Keep bless and test on the SAME values.
 DEFAULT_FRAMES = 8
 DEFAULT_DELAY = 0.5
+#: Views drawn at a time. A large scene holds a few gigabytes while it is drawn.
+DEFAULT_JOBS = 4
 
 #: The seconds a view is given to load and draw before its capture is given up.
 RENDER_TIMEOUT = 120
@@ -486,27 +489,34 @@ def resolve_model_url(spec: gltf_demos.SceneSpec,
 def render_scenes(scenes: list[gltf_demos.SceneSpec], out_dir: str, baseline_root: str,
                   parthenon: str | None, args: argparse.Namespace,
                   provenance: dict[str, str]) -> list[str]:
-    """Render each selected view to ``out_dir`` (``<slug>.png`` + ``<slug>.json``);
-    the slugs drawn. Overwrites only the rendered views, so prior renders of other
+    """Render each selected view to ``out_dir`` (``<slug>.png`` + ``<slug>.json``),
+    ``args.jobs`` at a time, each in a process of its own; the slugs drawn, in the
+    order of `scenes`. Overwrites only the rendered views, so prior renders of other
     scenes survive for the report. A view that failed has a record with its
     ``error``."""
     os.makedirs(out_dir, exist_ok=True)
-    drawn = []
-    for spec in scenes:
-        url, _is_url = resolve_model_url(spec, parthenon)
-        for camera in spec.camera_ids():
-            slug = spec.slug(camera)
-            drawn.append(slug)
+
+    def one(spec: gltf_demos.SceneSpec, camera: int | None, url: str | None) -> str:
+        slug = spec.slug(camera)
+        try:
+            return _render_one(spec, camera, url, slug, out_dir, args, provenance)
+        except Exception as error:  # noqa: BLE001 one view's failure is its row, not the run's end
+            record = {'scene': spec.name, 'error': '%s: %s' % (type(error).__name__, error)}
             try:
-                print(_render_one(spec, camera, url, slug, out_dir, args, provenance))
-            except Exception as error:  # noqa: BLE001 one view's failure is its row, not the run's end
-                record = {'scene': spec.name, 'error': '%s: %s' % (type(error).__name__, error)}
-                try:
-                    renderregression.write_failure(out_dir, slug, record)
-                except OSError:
-                    pass  # noqa: S110 the printed line reports it; there is nowhere to record it
-                print('  FAIL  %s (%s)' % (slug, record['error']))
-    return drawn
+                renderregression.write_failure(out_dir, slug, record)
+            except OSError:
+                pass  # noqa: S110 the printed line reports it; there is nowhere to record it
+            return '  FAIL  %s (%s)' % (slug, record['error'])
+
+    # A model is fetched here, one at a time, so no two views fetch the same one at once.
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, getattr(args, 'jobs', 1))) as pool:
+        drawing = []
+        for spec in scenes:
+            url, _is_url = resolve_model_url(spec, parthenon)
+            drawing += [(spec.slug(camera), pool.submit(one, spec, camera, url)) for camera in spec.camera_ids()]
+        for _slug, line in drawing:
+            print(line.result(), flush=True)
+    return [slug for slug, _line in drawing]
 
 
 def _render_one(spec: gltf_demos.SceneSpec, camera: int | None, url: str | None, slug: str,
@@ -676,6 +686,8 @@ def build_parser(prog: str = 'oglc-gltf-regression') -> argparse.ArgumentParser:
                         'vulkan_rays folder')
     p.add_argument('--delay', type=float, default=DEFAULT_DELAY,
                    help='settle seconds before capture (default %.2f)' % DEFAULT_DELAY)
+    p.add_argument('--jobs', type=int, default=DEFAULT_JOBS, metavar='N',
+                   help='views drawn at a time, each in a process of its own (default %(default)s)')
     return p
 
 

@@ -1067,6 +1067,10 @@ suite and the command both read, so a view has one standing under both:
 A waived scene may have no baseline. The suite then draws it, fails if it draws
 nothing, and otherwise records an expected failure.
 
+Four views are drawn at a time, each in a process of its own; ``--jobs N`` sets how
+many. ``--jobs 1`` is for a machine short of memory, since a large research scene
+holds a few gigabytes while it is drawn.
+
 The command prints one line per view as it is drawn (``DREW``, which says the
 viewer wrote an image and nothing about how it compares) and, once the report is
 built, one verdict line per view: ``MATCH``, ``REGRESSED``, ``WAIVED``,

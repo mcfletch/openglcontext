@@ -51,12 +51,12 @@ def command_for(check: str, api: str, directory: str, only: Sequence[str] = (), 
     args += ['--rays'] if api == 'rays' else ['--api', api]
     for part in only:
         args += ['--only', part]
+    if jobs:
+        args += ['--jobs', str(jobs)]
     if check == 'gltf':
         return renderregression.module_command('OpenGLContext.bin.gltf_regression', args)
     if check == 'samples':
         args.append('--samples')
-    if jobs:
-        args += ['--jobs', str(jobs)]
     return renderregression.module_command('OpenGLContext.bin.x3d_regression', args)
 
 
@@ -67,7 +67,7 @@ def draw(root: str, check: str, api: str, only: Sequence[str] = (), jobs: Option
     pinned = {'OPENGLCONTEXT_API': api} if check == 'scripts' else {}
     with open(os.path.join(directory, 'run.log'), 'w', encoding='utf-8') as log:  # noqa: OGC121 a log read while the run writes it
         subprocess.run(command_for(check, api, directory, only, jobs), cwd=_checkout(), stdout=log,
-                       stderr=subprocess.STDOUT, check=False, env=renderoptions.clean_environment(None, **pinned))
+                       stderr=subprocess.STDOUT, check=False, env={**renderoptions.environment(), **pinned})
     return bool(verdicts.read(directory))
 
 
@@ -92,7 +92,7 @@ def build_parser(prog: str = 'oglc-regression-status') -> argparse.ArgumentParse
     parser.add_argument('--only', action='append', default=[], metavar='PART',
                         help="with --run, draw only the views the check's own command chooses by PART (repeatable)")
     parser.add_argument('--jobs', type=int, metavar='N',
-                        help="processes drawing at a time (default: 8, or each command's own)")
+                        help="processes drawing at a time (default: each command's own, and 8 for the scripts)")
     parser.add_argument('--root', metavar='DIR',
                         help='the renders and verdicts, a folder for each check and API (default: tests/regression_status)')
     parser.add_argument('--page', metavar='HTML', help='where the page is written (default: index.html in the root)')

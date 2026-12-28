@@ -158,6 +158,13 @@ class TestTheCommand:
         assert '--samples' in samples and samples[samples.index('--api') + 1] == 'vulkan'
         assert api == 'vulkan' and scripts[scripts.index('-k') + 1] == 'Box'
 
+    def test_the_check_s_command_is_told_where_the_baselines_are(self, monkeypatch, tmp_path):
+        monkeypatch.setenv('OPENGLCONTEXT_GLTF_BASELINE', '/elsewhere')
+        told = []
+        monkeypatch.setattr(subprocess, 'run', lambda command, **options: told.append(options['env']))
+        regression_status.draw(str(tmp_path), 'gltf', 'gl')
+        assert told[0]['OPENGLCONTEXT_GLTF_BASELINE'] == '/elsewhere'
+
     def test_a_run_that_left_no_verdict_fails_and_names_its_log(self, monkeypatch, tmp_path, capsys):
         verdicts.record(statuspage.run_directory(str(tmp_path), 'gltf', 'gl'), Verdict('a', 'a', 'MATCH'))
         monkeypatch.setattr(subprocess, 'run', lambda command, **options: None)

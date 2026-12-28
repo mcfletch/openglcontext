@@ -8,6 +8,7 @@ import json
 import os
 import signal
 import subprocess
+import threading
 import types
 import tracemalloc
 
@@ -454,6 +455,19 @@ class TestRenderScenes:
         assert R.bless(str(out_dir), str(base_dir), []) == 0
         assert (base_dir / 'Duck.png').exists() and (base_dir / 'Duck.json').exists()
         assert R.bless(str(out_dir), str(tmp_path / 'other'), ['Sponza']) == 1
+
+    def test_views_are_drawn_side_by_side_and_told_in_the_roster_s_order(self, monkeypatch, tmp_path, capsys):
+        together = threading.Barrier(2, timeout=30)
+        monkeypatch.setattr(R, 'resolve_model_url', lambda _spec, _parth: ('https://x/a.glb', True))
+
+        def fake_render(spec, *_args, **_options):
+            together.wait()                 # broken unless the other view is being drawn too
+            return False, {'error': spec.name}
+        monkeypatch.setattr(R, 'render_view', fake_render)
+        slugs = R.render_scenes([SceneSpec('Duck', source=None), SceneSpec('Box', source=None)], str(tmp_path / 'o'),
+                                str(tmp_path / 'b'), None, self._args(jobs=2), self._prov())
+        assert slugs == ['Duck', 'Box']
+        assert [line.split()[1] for line in capsys.readouterr().out.splitlines()] == ['Duck', 'Box']
 
     def test_failed_render_is_reported_and_recorded(
             self, monkeypatch, tmp_path, capsys):
