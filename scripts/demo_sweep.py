@@ -25,6 +25,7 @@ and ``error`` where there was no measurement.  ``DIR/<demo>-<mode>.log`` is what
 from __future__ import annotations
 
 import argparse
+import collections
 import contextlib
 import importlib
 import json
@@ -62,7 +63,6 @@ DEMOS: dict[str, tuple[str, ...]] = {
     'x3d-splats': ('OpenGLContext.bin.x3d_splats',),
     'x3d-materials': ('OpenGLContext.bin.x3d_materials',),
     'x3d-sound': ('OpenGLContext.bin.x3d_sound',),
-    'x3d-sound-stress': ('OpenGLContext.bin.x3d_sound_stress',),
     'x3d-volume': ('OpenGLContext.bin.x3d_volume',),
     'x3d-layering': ('OpenGLContext.bin.x3d_layering',),
     'x3d-movie': ('OpenGLContext.bin.x3d_movie',),
@@ -176,6 +176,7 @@ def worker(spec: Mapping[str, Any]) -> int:
     from OpenGLContext.testing.scenes import drawn_image
     from PIL import Image
 
+    logging.basicConfig(level=logging.WARNING)
     errors = ErrorCount()
     logging.getLogger().addHandler(errors)
     timer = FrameTimer(spec['settle'], spec['seconds'])
@@ -215,8 +216,10 @@ def worker(spec: Mapping[str, Any]) -> int:
             gl = bool(context.windowsystem.drawsWithGL)
             faults = [] if gl else device_faults(context.windowsystem.device)
             found = {**timer.rate(time.perf_counter()), 'device': device(context), 'errors': errors.count + len(faults),
-                     'logged': (faults + errors.first)[:3]}
+                     'logged': (list(dict.fromkeys(faults)) + errors.first)[:3]}
             found['api'] = drawn_with(gl, found['device'])
+            for text, times in collections.Counter(faults).items():
+                print('%d times: %s' % (times, text), flush=True)
             reading.append(True)
             image = drawn_image(context)
             found['spread'] = round(float(image.std()), 2)
