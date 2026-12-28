@@ -37,6 +37,7 @@ from OpenGLContext.scenegraph.texturelayers import (
 from OpenGLContext.scenegraph.physicalmaterial import two_sided
 from OpenGLContext.scenegraph.lightmap import lightmap_strength
 from OpenGLContext.scenegraph.meshdata import geometry_arrays
+from OpenGLContext.scenegraph.meshgeometry import DrawnAs
 from OpenGLContext.scenegraph.pbrmesh import PBRMesh
 from OpenGLContext.strictfailures import reraise_if_strict
 from vrml.x3d import nodes as x3dnodes
@@ -600,12 +601,15 @@ class DeviceStatics:
     def stream_static(self, device: Device, shape: Any) -> Optional[Static]:
         """The static of a shape's lines or points, or None where its geometry is neither.
 
-        The lines and points of a ``PBRMesh`` are lit (:meth:`mesh_stream_static`); an X3D line set or point set is
-        drawn in its own colours.
+        The lines and points of a ``PBRMesh`` are lit (:meth:`mesh_stream_static`); an X3D line set or point set, and a
+        node drawn as one (``DrawnAs``: a ``LineSet``, a ``NurbsCurve``, the arcs of Geometry2D), is drawn in its own
+        colours.
         """
         geometry = shape.geometry
         if isinstance(geometry, PBRMesh):
             return self.mesh_stream_static(device, shape)
+        if isinstance(geometry, DrawnAs):
+            geometry = geometry.drawn()
         solid = framescene.solid_colour(shape)
         if getattr(geometry, '_expand_line_vertices', None) is not None:
             made = framescene.line_vertices(geometry, solid)
