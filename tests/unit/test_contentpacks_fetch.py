@@ -6,13 +6,9 @@ sitting on disk, and a fake that returned bytes from a dictionary would pass
 whether or not any of that were wired up.
 """
 
-import functools
-import hashlib
 import http.server
-import io
 import json
 import os
-import tarfile
 import threading
 import time
 import zipfile
@@ -20,81 +16,19 @@ import zipfile
 import pytest
 
 from OpenGLContext.contentpacks import archive, catalog, fetch
-from OpenGLContext.contentpacks.pack import ContentPack
 from OpenGLContext.contentpacks.store import ContentStore
 from OpenGLContext.loaders import resolver
+from tests.helpers import contentpacks_fetch as contentpacks_fetch_helpers
+from tests.helpers.contentpacks_fetch import digest_of, make_tarball, pack
 
-
-@pytest.fixture
-def served(tmp_path):
-    """A directory served over HTTP, and the base URL it is at."""
-    where = tmp_path / 'served'
-    where.mkdir()
-    handler = functools.partial(_Quiet, directory=str(where))
-    server = _Patient(('127.0.0.1', 0), handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield where, 'http://127.0.0.1:%d' % (server.server_address[1],)
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=5)
-
-
-class _Quiet(http.server.SimpleHTTPRequestHandler):
-    def log_message(self, *args):
-        """A suite is not a place for a request log."""
-
-
-class _Patient(http.server.ThreadingHTTPServer):
-    def handle_error(self, request, client_address):
-        """A client that walked away is the point of the cancel and cap cases.
-
-        The default prints a BrokenPipeError traceback, which is noise here and
-        would hide one that mattered.
-        """
+served = contentpacks_fetch_helpers.served
+cache = contentpacks_fetch_helpers.cache
 
 
 @pytest.fixture
 def store(tmp_path):
     return ContentStore('glisteel', root=str(tmp_path / 'content'),
                         search=[])
-
-
-@pytest.fixture
-def cache(tmp_path):
-    """The resolver's download cache, kept out of the user's own."""
-    return str(tmp_path / 'cache')
-
-
-def make_tarball(where, name, members=('world.json', 'tiles/t_0.glb'), big=0):
-    """A tarball of ``members``; ``big`` bytes each where a size is wanted.
-
-    Incompressible content for the sized form, so the archive on the wire is
-    about as large as what it holds -- a tarball of zeroes is not a download.
-    """
-    path = where / name
-    with tarfile.open(path, 'w:gz') as handle:
-        for member in members:
-            payload = os.urandom(big) if big else b'x' * 16
-            info = tarfile.TarInfo(member)
-            info.size = len(payload)
-            handle.addfile(info, io.BytesIO(payload))
-    return path
-
-
-def pack(url, **extra):
-    values = dict(
-        key='glisteel/ashdown', title='Ashdown', url=url, directory='ashdown',
-        archive='tar', approximate_bytes=4096, copyright='BSD-3-Clause',
-        marker='world.json')
-    values.update(extra)
-    return ContentPack(**values)
-
-
-def digest_of(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 class TestOnePackFetched:

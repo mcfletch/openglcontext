@@ -19,40 +19,10 @@ from OpenGL.GL import (
 from OpenGLContext.render import immediate
 from OpenGLContext.passes.selection import SelectionMixin
 from OpenGLContext.passes.selectionbuffers import SelectionBufferFBO
+from tests.helpers.doubles import PickEvent, PickMode
 
 
 ENCODED_ID = 7 | (8 << 8) | (9 << 16)   # rgba bytes (7, 8, 9, 0)
-
-
-class FakeEvent:
-    type = 'mousebutton'
-
-    def __init__(self, x, y):
-        self._p = (x, y)
-        self.paths = None
-        self.viewCoordinate = None
-        self.modelViewMatrix = None
-        self.projectionMatrix = None
-        self.viewport = None
-
-    def getPickPoint(self):
-        return self._p
-
-    def setObjectPaths(self, paths):
-        self.paths = paths
-
-
-class FakeContext:
-    def __init__(self):
-        self.processed = []
-
-    def ProcessEvent(self, event):
-        self.processed.append(event)
-
-
-class FakeMode:
-    def __init__(self):
-        self.context = FakeContext()
 
 
 def _buffer_with_id(size=16):
@@ -91,8 +61,8 @@ class TestProcessPickEventsFromBuffer:
         sel = _bare(sb)
         path = ['transform', 'shape']
         sb.set_id_map({ENCODED_ID: path})
-        mode = FakeMode()
-        ev = FakeEvent(8, 8)
+        mode = PickMode()
+        ev = PickEvent(8, 8)
         sel.processPickEventsFromBuffer(mode, {'k': ev})
         # The pixel at (8,8) holds ENCODED_ID, mapped to `path`; the event is
         # populated with that path + a depth and forwarded to the context.
@@ -106,8 +76,8 @@ class TestProcessPickEventsFromBuffer:
         sb = _buffer_with_id()
         sel = _bare(sb)
         sb.set_id_map({})               # id present in buffer but not in the map
-        mode = FakeMode()
-        ev = FakeEvent(8, 8)
+        mode = PickMode()
+        ev = PickEvent(8, 8)
         sel.processPickEventsFromBuffer(mode, {'k': ev})
         assert ev.paths == [[]]
         assert mode.context.processed == [ev]
@@ -116,8 +86,8 @@ class TestProcessPickEventsFromBuffer:
     def test_uninitialized_buffer_is_a_noop(self):
         sb = SelectionBufferFBO()       # never ensure_size'd -> not initialized
         sel = _bare(sb)
-        mode = FakeMode()
-        ev = FakeEvent(8, 8)
+        mode = PickMode()
+        ev = PickEvent(8, 8)
         sel.processPickEventsFromBuffer(mode, {'k': ev})
         # falls back (does nothing): event stays unresolved, nothing dispatched.
         assert ev.paths is None
@@ -126,7 +96,7 @@ class TestProcessPickEventsFromBuffer:
     @pytest.mark.usefixtures('gl_context')
     def test_empty_events_returns_immediately(self):
         sel = _bare(_buffer_with_id())
-        sel.processPickEventsFromBuffer(FakeMode(), {})   # no error, no work
+        sel.processPickEventsFromBuffer(PickMode(), {})   # no error, no work
 
 
 if __name__ == '__main__':

@@ -14,7 +14,7 @@ from OpenGLContext.passes import mirrorprobe, renderpass
 from OpenGLContext.scenegraph.reflector import PlanarReflector
 from tests.unit.glrender import base_env, frames_of
 from OpenGLContext.scenegraph import basenodes
-from tests.unit.test_planar_mirror_gl import SIZE, _mirror, _red, _room
+from tests.helpers.planar_mirror_gl import SIZE, _mirror, _red, room
 
 
 @pytest.fixture
@@ -45,33 +45,33 @@ def _probed(faces=None, **reflector):
 
 
 def test_a_mirror_shows_its_probe_where_it_would_show_a_live_view(render_scene, env):
-    frame = frames_of(render_scene, _room(_probed()), frames=3, size=SIZE)[-1]
+    frame = frames_of(render_scene, room(_probed()), frames=3, size=SIZE)[-1]
     red, green, blue = _middle(frame)
     assert blue > 120 and blue > green + 60 and red < 60
     assert _red(frame) == 0
 
 
 def test_a_mirror_with_a_probe_is_drawn_no_view_of_the_scene(render_scene, env):
-    frames_of(render_scene, _room(_probed()), frames=3, size=SIZE)
+    frames_of(render_scene, room(_probed()), frames=3, size=SIZE)
     assert renderpass.FLAT.stats.mirrorViews == 0
 
 
 def test_a_mirror_with_a_probe_is_drawn_live_where_probes_are_switched_off(render_scene, env):
     env.setenv('OPENGLCONTEXT_MIRROR_PROBES', '0')
-    frame = frames_of(render_scene, _room(_probed()), frames=3, size=SIZE)[-1]
+    frame = frames_of(render_scene, room(_probed()), frames=3, size=SIZE)[-1]
     assert _red(frame) > 300
     assert renderpass.FLAT.stats.mirrorViews > 0
 
 
 def test_a_mirror_whose_probe_is_not_held_is_drawn_live(render_scene, env):
     mirror = _mirror(reflector=PlanarReflector(probe='probe:nothing'))
-    frame = frames_of(render_scene, _room(mirror), frames=3, size=SIZE)[-1]
+    frame = frames_of(render_scene, room(mirror), frames=3, size=SIZE)[-1]
     assert _red(frame) > 300
 
 
 def test_the_probe_is_read_by_the_ray_and_not_the_mirror_only(render_scene, env):
     """The camera moved aside sees the +Z face still: the ray leaves the plane towards +Z."""
-    frame = frames_of(render_scene, _room(_probed(probeExtent=(20.0, 20.0, 20.0),
+    frame = frames_of(render_scene, room(_probed(probeExtent=(20.0, 20.0, 20.0),
                                                    probeCentre=(0.0, 0.0, 10.0))),
                       frames=3, size=SIZE)[-1]
     assert _middle(frame)[2] > 100
@@ -85,21 +85,21 @@ def test_the_box_the_probe_is_projected_on_moves_what_a_pixel_shows(render_scene
 
     def shown(extent):
         mirrorprobe.PROBES.clear()
-        return frames_of(render_scene, _room(_probed(faces, probeExtent=extent)), frames=3, size=SIZE)[-1]
+        return frames_of(render_scene, room(_probed(faces, probeExtent=extent)), frames=3, size=SIZE)[-1]
 
     left, right = shown((0.0, 0.0, 0.0)), shown((4.0, 4.0, 4.0))
     assert not np.array_equal(left, right)
 
 
 def test_a_scene_with_no_probe_draws_as_it_did(render_scene, env):
-    frame = frames_of(render_scene, _room(), frames=3, size=SIZE)[-1]
+    frame = frames_of(render_scene, room(), frames=3, size=SIZE)[-1]
     assert _red(frame) > 300
 
 
 def test_a_probe_is_read_with_every_optional_part_of_the_program_compiled_in(render_scene, env):
     """A probe takes no sampler of its own, so there is none for a full program to be short of."""
     env.setenv('OPENGLCONTEXT_SHADER_FEATURES', 'all')
-    frame = frames_of(render_scene, _room(_probed()), frames=3, size=SIZE)[-1]
+    frame = frames_of(render_scene, room(_probed()), frames=3, size=SIZE)[-1]
     red, green, blue = _middle(frame)
     assert blue > 120 and blue > green + 60 and red < 60
 
@@ -123,7 +123,7 @@ def test_a_mirror_with_no_probe_beside_one_with_a_probe_still_shows_the_scene(re
 
 
 def test_a_probe_is_uploaded_once_and_given_back_with_the_pass(render_scene, env):
-    frames_of(render_scene, _room(_probed()), frames=4, size=SIZE)
+    frames_of(render_scene, room(_probed()), frames=4, size=SIZE)
     pictures = renderpass.FLAT.mirrors.probe_pictures
     assert pictures is not None and len(pictures) == 1
     renderpass.FLAT.disposeResources()

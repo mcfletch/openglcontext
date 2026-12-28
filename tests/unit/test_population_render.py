@@ -7,27 +7,10 @@ import pytest
 
 from OpenGLContext.character.animationlod import AnimationLOD, PoseSchedule, ViewCone
 from OpenGLContext.character.population import Population
-from OpenGLContext.scenegraph import basenodes
-from OpenGLContext.testing.glcontext import vulkan_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from OpenGLContext.testing.stillframe import check_still_frame
-from tests.helpers.rigged_figure import IDLE, figure_document, figure_model, placed_figure
-
-EYE = (0.0, 1.5, 3.0)
-SIZE = (160, 120)
-
-
-def _two_figures(near_x=-1.0, far_x=1.0):
-    """A figure 4 m from the eye and another 14 m from it, each in its own transform, under a sun."""
-    document = figure_document()
-    nodes, models = [], []
-    for x, z in ((near_x, -1.0), (far_x, -11.0)):
-        model = figure_model(document)
-        nodes.append(placed_figure(model, x, z))
-        models.append(model)
-    floor = basenodes.Shape(geometry=basenodes.Box(size=(40.0, 0.1, 40.0)), appearance=basenodes.Appearance(material=basenodes.Material(diffuseColor=(0.6, 0.6, 0.6))))
-    children = [basenodes.DirectionalLight(direction=(-0.3, -1.0, -0.4), intensity=3.0), floor, basenodes.Viewpoint(position=EYE, orientation=(0.0, 1.0, 0.0, 0.0), fieldOfView=0.9), *nodes]
-    return children, nodes, models
+from tests.helpers.rigged_figure import IDLE
+from tests.helpers.population_render import EYE, SIZE, two_figures
 
 
 def _population(nodes, models, bands):
@@ -37,21 +20,15 @@ def _population(nodes, models, bands):
     return population
 
 
-@pytest.fixture
-def available():
-    reason = vulkan_unavailable(prefer='software')
-    if reason:
-        pytest.skip(reason)
-
-
 def _columns(picture):
     """The share of each half of the picture, near figure at the left and far at the right, as two crops."""
     width = picture.shape[1]
     return picture[:, :width // 2].astype('f8'), picture[:, width // 2:].astype('f8')
 
 
-def test_an_animated_figure_is_drawn_differently_two_frames_on_and_a_frozen_one_is_drawn_the_same(available):
-    children, nodes, models = _two_figures()
+@pytest.mark.needs_api('vulkan', prefer='software')
+def test_an_animated_figure_is_drawn_differently_two_frames_on_and_a_frozen_one_is_drawn_the_same():
+    children, nodes, models = two_figures()
     population = _population(nodes, models, bands=((8.0, 0.0),))
     view = ViewCone.from_camera(EYE, (0.0, 0.0, -1.0), (0.0, 1.0, 0.0), 0.9, SIZE[0] / SIZE[1])
     with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', quality={'temporalAA': 'off'}) as context:
@@ -68,8 +45,9 @@ def test_an_animated_figure_is_drawn_differently_two_frames_on_and_a_frozen_one_
         assert not context.windowsystem.device.messages
 
 
-def test_a_frozen_figure_is_posed_again_when_the_eye_comes_near(available):
-    children, nodes, models = _two_figures()
+@pytest.mark.needs_api('vulkan', prefer='software')
+def test_a_frozen_figure_is_posed_again_when_the_eye_comes_near():
+    children, nodes, models = two_figures()
     population = _population(nodes, models, bands=((8.0, 0.0),))
     view = ViewCone.from_camera(EYE, (0.0, 0.0, -1.0), (0.0, 1.0, 0.0), 0.9, SIZE[0] / SIZE[1])
     with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', quality={'temporalAA': 'off'}) as context:
@@ -89,7 +67,7 @@ def _gl_context_of(population_parts):
 
 
 def test_a_population_none_of_whose_figures_is_due_makes_nothing_in_a_still_frame():
-    children, nodes, models = _two_figures()
+    children, nodes, models = two_figures()
     population = _population(nodes, models, bands=((1.0, 0.0),))
     view = ViewCone.from_camera(EYE, (0.0, 0.0, -1.0), (0.0, 1.0, 0.0), 0.9, SIZE[0] / SIZE[1])
     with scene_context(children, size=SIZE, ibl='off') as context:
@@ -103,7 +81,7 @@ def test_a_population_none_of_whose_figures_is_due_makes_nothing_in_a_still_fram
 
 
 def test_an_animated_population_makes_no_object_and_compiles_nothing_in_a_frame_and_fills_only_poses():
-    children, nodes, models = _two_figures()
+    children, nodes, models = two_figures()
     population = _population(nodes, models, bands=((20.0, 0.0),))
     view = ViewCone.from_camera(EYE, (0.0, 0.0, -1.0), (0.0, 1.0, 0.0), 0.9, SIZE[0] / SIZE[1])
     meshes = sum(len(skin.meshes) for model in models for skin, *_ in model.mixer._skin_plans)

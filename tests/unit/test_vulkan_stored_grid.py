@@ -11,19 +11,11 @@ from OpenGLContext.passes.webgpupass import WebGPUPass  # noqa: E402 after the s
 from OpenGLContext.scenegraph import basenodes  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.lightgrid import LightGrid  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial  # noqa: E402 after the skip
-from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
-from tests.unit import webgpu_scenes as scenes  # noqa: E402 after the skip
-from tests.unit.test_webgpu_mesh_pool import triangle  # noqa: E402 after the skip
+from tests.helpers import scenes  # noqa: E402 after the skip
+from tests.helpers.webgpu_mesh_pool import triangle  # noqa: E402 after the skip
 
 SIZE = (128, 96)
-
-
-@pytest.fixture
-def available():
-    reason = vulkan_unavailable(prefer='software')
-    if reason:
-        pytest.skip(reason)
 
 
 def grid():
@@ -77,8 +69,9 @@ def pictured(edit):
     return image, stored
 
 
+@pytest.mark.needs_api('vulkan', prefer='software')
 @pytest.mark.parametrize('edit', EDITS.values(), ids=EDITS)
-def test_the_picture_is_that_of_shapes_drawn_singly(available, monkeypatch, edit):
+def test_the_picture_is_that_of_shapes_drawn_singly(monkeypatch, edit):
     found, stored = pictured(edit)
     assert stored == 15
     singly(monkeypatch)
@@ -88,7 +81,8 @@ def test_the_picture_is_that_of_shapes_drawn_singly(available, monkeypatch, edit
     assert np.abs(found - expected).max() <= 1
 
 
-def test_a_grid_that_comes_and_goes(available, monkeypatch):
+@pytest.mark.needs_api('vulkan', prefer='software')
+def test_a_grid_that_comes_and_goes(monkeypatch):
     def run():
         light, nodes = grid(), plates()
         with opened(nodes) as context:
@@ -108,7 +102,8 @@ def test_a_grid_that_comes_and_goes(available, monkeypatch):
     assert np.abs(found[0] - found[2]).max() == 0
 
 
-def test_a_frame_in_which_nothing_moved_samples_nothing(available, monkeypatch):
+@pytest.mark.needs_api('vulkan', prefer='software')
+def test_a_frame_in_which_nothing_moved_samples_nothing(monkeypatch):
     asked = []
     original = LightGrid.samples
     monkeypatch.setattr(LightGrid, 'samples', lambda self, points: asked.append(len(points)) or original(self, points))
@@ -123,7 +118,8 @@ def test_a_frame_in_which_nothing_moved_samples_nothing(available, monkeypatch):
         assert sum(asked) == 16
 
 
-def test_shapes_that_leave_and_come_are_lit_where_they_are(available, monkeypatch):
+@pytest.mark.needs_api('vulkan', prefer='software')
+def test_shapes_that_leave_and_come_are_lit_where_they_are(monkeypatch):
     """A shape that comes takes the column of one that left, a lightmapped one the column of a shape the grid lit."""
     from PIL import Image
 
@@ -159,24 +155,25 @@ def test_shapes_that_leave_and_come_are_lit_where_they_are(available, monkeypatc
     assert np.abs(found[0] - found[3]).max() == 0
 
 
+@pytest.mark.needs_api('vulkan', prefer='software')
 @pytest.mark.usefixtures('built_at_once')
-def test_posed_figures_under_a_grid(available, monkeypatch):
-    from tests.unit import test_vulkan_stored_figures as figures
+def test_posed_figures_under_a_grid(monkeypatch):
+    from tests.helpers import vulkan_stored_figures as figures
 
-    original = figures._two_figures
+    original = figures.two_figures
 
     def lit():
         children, nodes, models = original()
         return [*children, grid()], nodes, models
 
     monkeypatch.setenv('OPENGLCONTEXT_STORED_FIGURES', '1')
-    dark, _planned, _passed = figures._drawn(True)
-    monkeypatch.setattr(figures, '_two_figures', lit)
+    dark, _planned, _passed = figures.drawn(True)
+    monkeypatch.setattr(figures, 'two_figures', lit)
     steps = (0.0, 0.0, 0.0, 0.1, 0.1, 0.1)
-    held, _planned, passed = figures._drawn(True, steps=steps)
+    held, _planned, passed = figures.drawn(True, steps=steps)
     assert passed._store.posed_entries()
     singly(monkeypatch)
-    alone, _planned, passed = figures._drawn(True, steps=steps)
+    alone, _planned, passed = figures.drawn(True, steps=steps)
     assert not passed.last_view.stored
     for each, other in zip(held[3:], alone[3:], strict=True):
         assert np.abs(each - other).max() <= 2
@@ -195,7 +192,8 @@ def patterned(name, colours):
     return texture
 
 
-def test_textured_shapes_wear_their_own_pictures(available, monkeypatch):
+@pytest.mark.needs_api('vulkan', prefer='software')
+def test_textured_shapes_wear_their_own_pictures(monkeypatch):
     """The maps of a stored shape are found through a table, by a number in its record beside that of its light."""
     def run():
         nodes = plates()

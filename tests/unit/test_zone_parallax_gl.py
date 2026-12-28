@@ -11,7 +11,7 @@ import pytest
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.pbrmesh import PBRMesh
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import draw_scene
 
 HALF = np.array([4.0, 3.0, 5.0])
 CENTRE = np.array([0.0, 3.0, 0.0])
@@ -88,9 +88,7 @@ def shown_walls(image):
 
 @pytest.fixture(scope='module')
 def ball():
-    with scene_context(room(), size=SIZE, environment={'OPENGLCONTEXT_IBL': 'full', 'OPENGLCONTEXT_TONE_MAPPING': 'none'}) as context:
-        for _frame in range(40):
-            image = drawn_image(context)
+    image = draw_scene(room(), size=SIZE, environment={'OPENGLCONTEXT_IBL': 'full', 'OPENGLCONTEXT_TONE_MAPPING': 'none'}, frames=40)
     shown, level = shown_walls(np.asarray(image))
     truth = mirrored_walls(*SIZE, True)
     return shown, truth, mirrored_walls(*SIZE, False), (truth >= 0) & (level > 0.05)

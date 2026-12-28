@@ -4,9 +4,7 @@ import pytest
 from OpenGLContext.loaders.gltf.loader import load_gltf
 from OpenGLContext.scenegraph.pbrmesh import PBRMesh
 from OpenGLContext.scenegraph.walk import reachable
-from tests.unit.test_gltf_animation_render import (
-    _morph_cube_glb, _skinned_bar_glb, _spinning_cube_glb,
-)
+from tests.helpers.gltf_animation_render import morph_cube_glb, skinned_bar_glb, spinning_cube_glb
 
 
 def meshes(scene):
@@ -21,7 +19,7 @@ def loaded(tmp_path, build):
 
 
 def test_a_rigid_mesh_is_static_once_marked(tmp_path):
-    scene = loaded(tmp_path, _spinning_cube_glb)
+    scene = loaded(tmp_path, spinning_cube_glb)
     found = meshes(scene)
     assert found and not any(mesh.static for mesh in found)
     assert scene.mark_static() == len(found)
@@ -29,12 +27,12 @@ def test_a_rigid_mesh_is_static_once_marked(tmp_path):
 
 
 def test_marking_leaves_the_mesh_shared_by_other_nodes_unique_false(tmp_path):
-    scene = loaded(tmp_path, _spinning_cube_glb)
+    scene = loaded(tmp_path, spinning_cube_glb)
     scene.mark_static()
     assert not any(mesh.unique for mesh in meshes(scene))
 
 
-@pytest.mark.parametrize('build', [_morph_cube_glb, _skinned_bar_glb], ids=['morphed', 'skinned'])
+@pytest.mark.parametrize('build', [morph_cube_glb, skinned_bar_glb], ids=['morphed', 'skinned'])
 def test_a_deformed_mesh_is_left_as_it_is(tmp_path, build):
     scene = loaded(tmp_path, build)
     found = meshes(scene)

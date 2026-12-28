@@ -4,16 +4,10 @@ import pytest
 
 from OpenGLContext.ui.geometry import Rect
 from OpenGLContext.ui.layout import Column, Row
-from OpenGLContext.ui.metrics import FontMetrics
 from OpenGLContext.ui.panel import Panel
 from OpenGLContext.ui.widgets import (
     Button, KeyCapture, Label, PRIMARY, Select, Slider, TextField, Toggle,
 )
-
-
-@pytest.fixture
-def metrics():
-    return FontMetrics(char_width=8, char_height=16, line_gap=2)
 
 
 @pytest.fixture

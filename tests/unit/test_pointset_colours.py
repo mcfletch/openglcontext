@@ -30,7 +30,7 @@ def test_no_colour_node_colours_none():
 
 def test_extra_colours_are_drawn(gl_context):
     from OpenGLContext.loaders.loader import Loader  # noqa: PLC0415 kept with its use
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
+    from OpenGLContext.testing.scenes import draw_scene  # noqa: PLC0415 GL
     steps = np.linspace(-6.0, 6.0, 61)
     grid = ' '.join('%g %g -10' % (x, y) for x in steps for y in steps)
     colours = ' '.join(['0 1 0'] * (len(steps) ** 2 + 10))
@@ -38,8 +38,6 @@ def test_extra_colours_are_drawn(gl_context):
         '<X3D version="3.3"><Scene><Viewpoint position="0 0 0"/><Shape><PointSet>'
         '<Coordinate point="%s"/><Color color="%s"/></PointSet></Shape></Scene></X3D>'
         % (grid, colours)).encode(), 'a.x3d')
-    with scene_context(scene, size=(32, 32)) as context:
-        drawn_image(context)
-        centre = drawn_image(context)[8:24, 8:24].reshape(-1, 3).astype(int)
+    centre = draw_scene(scene, size=(32, 32), frames=2)[8:24, 8:24].reshape(-1, 3).astype(int)
     brightest = centre[centre.sum(axis=1).argmax()]
     assert brightest[1] > 200 and brightest[0] < 50, brightest

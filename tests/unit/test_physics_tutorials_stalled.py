@@ -13,7 +13,7 @@ import time
 import pytest
 
 from OpenGLContext.testing import physics as physics_testing
-from tests.unit.test_physics_tutorials import TUTORIALS, is_red, running
+from tests.helpers.physics_tutorials import TUTORIALS, is_red, running
 
 
 def stall_first_draw(context, seconds):

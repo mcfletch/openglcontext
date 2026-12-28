@@ -20,7 +20,7 @@ from OpenGLContext.scenegraph.multitexture import MultiTexture
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.scenegraph.reflector import PlanarReflector
 from OpenGLContext.testing.scenes import drawn_image
-from tests.unit.test_depth_prepass import _quad
+from tests.helpers.depth_prepass import quad
 
 ENVIRONMENT = {'OPENGLCONTEXT_RENDERER': 'pbr', 'OPENGLCONTEXT_DEPTH_PREPASS': '0'}
 
@@ -69,7 +69,7 @@ def _scene(names, per_row=6, shared=False):
     """A shape for each of ``names`` in rows; where ``shared``, of one mesh, so that they batch"""
     looks = _looks()
     children = []
-    mesh = _quad(half=0.5)
+    mesh = quad(half=0.5)
     for index in range(len(names)):
         place = (-3.3 + 1.2 * (index % per_row), -1.4 + 1.3 * (index // per_row), -0.2 * (index % 2))
         if shared:
@@ -77,7 +77,7 @@ def _scene(names, per_row=6, shared=False):
                 basenodes.Shape(geometry=mesh, appearance=looks[names[index]])]))
         else:
             children.append(basenodes.Shape(
-                geometry=_quad(x=place[0], y=place[1], z=place[2], half=0.5),
+                geometry=quad(x=place[0], y=place[1], z=place[2], half=0.5),
                 appearance=looks[names[index]]))
     return children
 
@@ -460,7 +460,7 @@ def _blended_scene(names):
     shapes = []
     for index, name in enumerate(names):
         place = (-2.0 + 0.9 * (index % 5), -1.0 + 0.6 * (index // 5), -0.15 * index)
-        shapes.append(basenodes.Shape(geometry=_quad(x=place[0], y=place[1], z=place[2], half=0.7), appearance=looks[name]))
+        shapes.append(basenodes.Shape(geometry=quad(x=place[0], y=place[1], z=place[2], half=0.7), appearance=looks[name]))
     return shapes
 
 

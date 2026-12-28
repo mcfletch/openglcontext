@@ -1,68 +1,92 @@
-"""A context drawing a white floor beside a glowing red wall with gi.method='screen' (GL): the floor takes the wall's colour."""
-import pytest
+"""A white floor beside a glowing red wall drawn with gi.method='screen' on GL, WebGPU and Vulkan.
+
+The floor takes the wall's colour once there is a frame to gather from, and the option runs beside the others and under
+upscaling.
+"""
 import numpy as np
+import pytest
 
+from OpenGLContext.passes.renderpass import webgpu_pass
 from OpenGLContext.passes.screenspacegi import NEW_FRAME, SETTLE_FRAMES, BounceSettling, ScreenSpaceGI
-from OpenGLContext.scenegraph import basenodes
-from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.scenes import drawn_image, scene_context
+from tests.helpers.apis import DEVICE_APIS, DRAWING_APIS, on
+from tests.helpers.screen_space_gi_frame import SIZE, floor_pixels, floor_redness, room
 
-SIZE = 96
+pytestmark = pytest.mark.usefixtures('built_at_once')
 
-
-def room():
-    """A pale plaster floor in front of a wall that glows red."""
-    plaster = basenodes.Appearance(material=PhysicalMaterial(baseColor=(0.85, 0.82, 0.78), metallic=0.0, roughness=0.9))
-    glow = basenodes.Appearance(material=PhysicalMaterial(baseColor=(0.0, 0.0, 0.0), metallic=0.0, roughness=0.9,
-                                                          emissiveColor=(1.0, 0.05, 0.03), emissiveStrength=3.0))
-    floor = basenodes.Transform(translation=(0, -0.1, 0), children=[
-        basenodes.Shape(appearance=plaster, geometry=basenodes.Box(size=(10, 0.2, 10)))])
-    wall = basenodes.Transform(translation=(0, 2.0, -3.0), children=[
-        basenodes.Shape(appearance=glow, geometry=basenodes.Box(size=(10, 4, 0.2)))])
-    look = basenodes.Viewpoint(position=(0, 3.5, 5), orientation=(1, 0, 0, -0.55))
-    return [look, floor, wall]
+each_api = pytest.mark.parametrize('api', DRAWING_APIS)
+each_device = pytest.mark.parametrize('api', DEVICE_APIS)
 
 
-def frames(count, **definition):
-    with scene_context(room(), size=(SIZE, SIZE), **definition) as context:
+def frames(api, count, **definition):
+    with scene_context(room(), size=(SIZE, SIZE), **definition, **on(api)) as context:
         return [drawn_image(context).astype(int) for _ in range(count)]
 
 
-def floor_pixels(plain):
-    """The pixels that are plaster floor: lit, and not red, in the picture drawn without the option."""
-    return (plain.sum(axis=2) > 90) & (plain[..., 0] - plain[..., 2] < 40)
-
-
-def floor_redness(image, where):
-    return float((image[..., 0] - image[..., 2])[where].mean())
-
-
-def test_the_floor_takes_colour_from_the_wall_once_there_is_a_frame_to_gather_from():
-    plain = frames(1)[0]
-    bounced = frames(6, gi={'method': 'screen'})
+@each_api
+def test_the_floor_takes_colour_from_the_wall_once_there_is_a_frame_to_gather_from(api):
+    plain = frames(api, 1)[0]
+    bounced = frames(api, 6, gi={'method': 'screen'})
     where = floor_pixels(plain)
     assert where.sum() > 300
     assert floor_redness(bounced[-1], where) > floor_redness(plain, where) + 0.7
 
 
-def test_the_first_frame_has_nothing_to_gather_from_and_draws_as_without_the_option():
-    plain = frames(1)[0]
-    first = frames(1, gi={'method': 'screen'})[0]
+@each_api
+def test_the_first_frame_has_nothing_to_gather_from_and_draws_as_without_the_option(api):
+    plain = frames(api, 1)[0]
+    first = frames(api, 1, gi={'method': 'screen'})[0]
     assert np.abs(plain - first).max() <= 3
 
 
-def test_bounce_with_the_other_options_and_upscaling_draws():
-    sequence = frames(8, reflections={'method': 'screen'}, gi={'method': 'screen'}, occlusion={'method': 'screen'}, quality={'temporalAA': 'taau', 'renderScale': 0.5})
+@each_api
+def test_bounce_with_the_other_options_and_upscaling_draws(api):
+    sequence = frames(api, 8, reflections={'method': 'screen'}, gi={'method': 'screen'}, occlusion={'method': 'screen'}, quality={'temporalAA': 'taau', 'renderScale': 0.5})
+    assert sequence[-1].shape == (SIZE, SIZE, 3)
     assert np.isfinite(sequence[-1]).all()
-    plain = frames(1)[0]
+    plain = frames(api, 1)[0]
     assert floor_redness(sequence[-1], floor_pixels(plain)) > floor_redness(plain, floor_pixels(plain)) + 0.4
 
 
+@each_device
+def test_the_bounce_and_the_reflections_share_one_frame_before(api):
+    with scene_context(room(), size=(SIZE, SIZE), reflections={'method': 'screen'}, gi={'method': 'screen'}, **on(api)) as context:
+        for _ in range(3):
+            drawn_image(context)
+        held = webgpu_pass(context)
+        assert held.screen.bounce.history is held.screen.reflections.history is held.screen.frame_history
+
+
+@each_device
+def test_the_option_stopping_gives_the_targets_back_and_the_frame_is_the_plain_one_again(api):
+    with scene_context(room(), size=(SIZE, SIZE), gi={'method': 'screen'}, **on(api)) as context:
+        for _ in range(3):
+            drawn_image(context)
+        assert 'screen_space_gi' in webgpu_pass(context).report().stages
+        context.contextDefinition.gi.method = 'off'
+        again = drawn_image(context).astype(int)
+        assert 'screen_space_gi' not in webgpu_pass(context).report().stages
+    assert np.abs(again - frames(api, 1)[0]).max() <= 2
+
+
+@each_device
+def test_bounce_alone_asks_for_frames_until_its_filter_has_settled(api):
+    with scene_context(room(), size=(SIZE, SIZE), gi={'method': 'screen'}, **on(api)) as context:
+        drawn_image(context)
+        assert context.framesToConverge() > 0
+        for _ in range(40):
+            drawn_image(context)
+        assert context.framesToConverge() == 0
+        context.getViewPlatform().setPosition((0, 3.5, 5.5))
+        drawn_image(context)
+        assert context.framesToConverge() > 0
+
+
 class TestFramesStillWanted:
-    """A window that draws on demand goes on drawing until the bounce light's filter has averaged its frames."""
+    """A window that draws on demand goes on drawing until the GL pass's filter has averaged its frames."""
 
     def test_a_still_view_asks_for_frames_and_then_stops(self):
-        with scene_context(room(), size=(SIZE, SIZE), gi={'method': 'screen'}) as context:
+        with scene_context(room(), size=(SIZE, SIZE), api='gl', gi={'method': 'screen'}) as context:
             drawn_image(context)
             assert context.framesToConverge() == SETTLE_FRAMES
             for _ in range(SETTLE_FRAMES):
@@ -70,7 +94,7 @@ class TestFramesStillWanted:
             assert context.framesToConverge() == 0
 
     def test_a_camera_that_moves_starts_the_count_again(self):
-        with scene_context(room(), size=(SIZE, SIZE), gi={'method': 'screen'}) as context:
+        with scene_context(room(), size=(SIZE, SIZE), api='gl', gi={'method': 'screen'}) as context:
             for _ in range(SETTLE_FRAMES + 1):
                 drawn_image(context)
             context.platform.setPosition((0.5, 3.5, 5))
@@ -79,7 +103,7 @@ class TestFramesStillWanted:
 
     @pytest.mark.tolerates_failures
     def test_a_pass_that_fails_asks_for_no_frames(self, monkeypatch):
-        with scene_context(room(), size=(SIZE, SIZE), gi={'method': 'screen'}) as context:
+        with scene_context(room(), size=(SIZE, SIZE), api='gl', gi={'method': 'screen'}) as context:
             drawn_image(context)
 
             def fail(*args, **named):

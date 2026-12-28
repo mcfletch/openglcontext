@@ -20,6 +20,8 @@ from OpenGLContext.events import systemtime
 from OpenGLContext.video import recorder, recorder as recorder_module
 from OpenGLContext.video.recorder import CaptureTarget, copy_frame, VideoRecorder
 
+pytestmark = pytest.mark.usefixtures('restore_the_wall_clock')
+
 pytest.importorskip('pyopengl_video')
 
 SIZE = (256, 192)
@@ -36,13 +38,6 @@ def encoder_available(gl_context):  # noqa: ARG001 an encoder is asked for with 
     encoders = pytest.importorskip('pyopengl_video').encoders
     if not encoders():
         pytest.skip('no hardware video encoder on this machine')
-
-
-@pytest.fixture(autouse=True)
-def restore_the_wall_clock():
-    original = systemtime.timeSource()
-    yield
-    systemtime.setTimeSource(original)
 
 
 def draw_a_distinctive_frame(index=0):

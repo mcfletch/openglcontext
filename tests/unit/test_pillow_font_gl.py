@@ -5,7 +5,7 @@ import pytest
 from OpenGLContext.render import backend as render_backend
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.text import pillowfont
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import draw_scene, drawn_image, scene_context
 
 
 def text_shape(strings, colour=(1.0, 0.0, 0.0), **style):
@@ -64,18 +64,13 @@ def test_a_text_shape_is_blended():
 
 def test_both_renderers_draw_it(gl_context):
     scene = [basenodes.Viewpoint(position=(0, 0, 6)), text_shape(['Hello'])]
-    with scene_context(scene, size=(160, 80)) as context:
-        drawn_image(context)
-        image = drawn_image(context).astype(int)
+    image = draw_scene(scene, size=(160, 80), frames=2).astype(int)
     assert np.count_nonzero(image[:, :, 0] > 200) > 50
 
 
 def test_the_compatibility_profile_draws_it():
     scene = [basenodes.Viewpoint(position=(0, 0, 6)), text_shape(['Hello'])]
-    with scene_context(scene, size=(160, 80),
-                       environment={'OPENGLCONTEXT_PROFILE': 'compatibility'}) as context:
-        drawn_image(context)
-        image = drawn_image(context).astype(int)
+    image = draw_scene(scene, size=(160, 80), environment={'OPENGLCONTEXT_PROFILE': 'compatibility'}, frames=2).astype(int)
     assert np.count_nonzero(image[:, :, 0] > 200) > 50
     red = image[:, :, 0]
     assert ((red > 30) & (red < 200)).sum() > 20, 'edges are blended'

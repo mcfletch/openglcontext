@@ -20,7 +20,7 @@ from OpenGLContext.scenegraph.instancedgl import SHADER_DIR
 from OpenGLContext.loaders.tiles3d import vegetation as tiles_vegetation
 from OpenGLContext.loaders.tiles3d.vegetation import poisson_thin
 
-from ._terrain_host import SINGLE, Clock
+from ._terrain_host import SINGLE
 
 
 def ramp_field(R=5, E=4.0, relief=10.0):
@@ -314,15 +314,8 @@ def test_decimate_noop_when_rings_below_target():
 # The walker's colliders are in test_terrainwalk_colliders.py, and the avatar in
 # test_terrainwalk_avatar.py.
 
-@pytest.fixture
-def clock():
-    made = Clock()
-    yield made
-    made.restore()
-
-
-def test_idle_redraws_only_when_the_view_changes(clock):
-    w = clock.host((0.0, 0.0, 0.0))
+def test_idle_redraws_only_when_the_view_changes(terrain_clock):
+    w = terrain_clock.host((0.0, 0.0, 0.0))
     w.init_walk(ramp_field())
     w.OnIdle()
     assert w.redraws == [1]               # first frame draws
@@ -338,8 +331,8 @@ def test_idle_redraws_only_when_the_view_changes(clock):
     assert w.redraws == [1, 1, 1]         # parked again: no new draw
 
 
-def test_stream_fires_on_move_or_turn(clock):
-    w = clock.host((0.0, 0.0, 0.0))
+def test_stream_fires_on_move_or_turn(terrain_clock):
+    w = terrain_clock.host((0.0, 0.0, 0.0))
     w.init_walk(ramp_field())
     moves = []
     both = []
@@ -358,9 +351,9 @@ def test_stream_fires_on_move_or_turn(clock):
     assert len(moves) == 2 and len(both) == 3                    # big move: both
 
 
-def test_clamp_snaps_to_ground(clock):
+def test_clamp_snaps_to_ground(terrain_clock):
     hf = ramp_field(R=17, E=200.0, relief=30.0)
-    w = clock.host((10.0, -999.0, -3.0))
+    w = terrain_clock.host((10.0, -999.0, -3.0))
     w.init_walk(hf)
     w.collide_and_clamp()
     expect = hf.height_at(10.0, -3.0) + w.eye_height

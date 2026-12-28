@@ -30,51 +30,7 @@ from OpenGLContext.passes import reflection, renderpass, shaderpass
 from OpenGLContext.passes.reflection import REFLECTION_UNIT
 from OpenGLContext.passes.reflectionatlas import ReflectionAtlas
 from OpenGLContext.passes.reflectionplanner import ReflectionPlanner
-
-SIZE = (160, 120)
-
-
-def _mirror(x=0.0, z=-4.0, size=6.0, reflector=None, y=0.0, **material):
-    half = size / 2.0
-    mesh = PBRMesh(
-        positions=np.array([(-half, -half, 0), (half, -half, 0),
-                            (half, half, 0), (-half, half, 0)], 'f'),
-        normals=np.array([(0, 0, 1)] * 4, 'f'),
-        texcoords=np.array([(0, 0), (1, 0), (1, 1), (0, 1)], 'f'),
-        indices=np.array([0, 1, 2, 0, 2, 3], np.uint32))
-    settings = dict(baseColor=(1.0, 1.0, 1.0), metallic=1.0, roughness=0.0)
-    settings.update(material)
-    return basenodes.Transform(translation=(x, y, z), children=[basenodes.Shape(
-        geometry=mesh, appearance=basenodes.Appearance(material=PhysicalMaterial(
-            reflector=PlanarReflector() if reflector is None else reflector,
-            **settings)))])
-
-
-def _box(x, z, colour, size=3.0, y=0.0):
-    return basenodes.Transform(translation=(x, y, z), children=[basenodes.Shape(
-        geometry=basenodes.Box(size=(size, size, size)),
-        appearance=basenodes.Appearance(material=basenodes.Material(
-            diffuseColor=colour, emissiveColor=colour)))])
-
-
-def _room(*mirrors):
-    """A camera at z = 6 facing a mirror at z = -4, a red box behind the camera.
-
-    Lit from overhead, so the mirror carries no highlight of a light at the
-    eye over the middle of it.
-    """
-    return [basenodes.Viewpoint(position=(0.0, 0.0, 6.0)),
-            basenodes.NavigationInfo(headlight=False),
-            basenodes.DirectionalLight(direction=(0.0, -1.0, 0.0)),
-            _box(0.0, 9.0, (1.0, 0.0, 0.0))] + list(mirrors or [_mirror()])
-
-
-def _red(frame, box=12):
-    """How many pixels of the middle of the frame are red."""
-    height, width = frame.shape[:2]
-    middle = frame[height // 2 - box:height // 2 + box,
-                   width // 2 - box:width // 2 + box].astype(int)
-    return int(((middle[..., 0] > 120) & (middle[..., 0] > middle[..., 1] + 60)).sum())
+from tests.helpers.planar_mirror_gl import SIZE, _box, _mirror, _red, room
 
 
 @pytest.fixture
@@ -85,25 +41,25 @@ def env(monkeypatch):
 
 @pytest.mark.usefixtures('env')
 def test_the_mirror_shows_what_stands_behind_the_camera(render_scene):
-    frame = frames_of(render_scene, _room(), frames=3, size=SIZE)[-1]
+    frame = frames_of(render_scene, room(), frames=3, size=SIZE)[-1]
     assert _red(frame) > 300
 
 
 def test_with_image_based_light_off_the_mirror_still_shows_what_stands_behind_the_camera(render_scene, env):
     env.setenv('OPENGLCONTEXT_IBL', 'off')
-    frame = frames_of(render_scene, _room(), frames=3, size=SIZE)[-1]
+    frame = frames_of(render_scene, room(), frames=3, size=SIZE)[-1]
     assert _red(frame) > 300
 
 
 def test_switched_off_the_mirror_reflects_the_sky(render_scene, env):
     env.setenv('OPENGLCONTEXT_PLANAR_REFLECTIONS', '0')
-    frame = frames_of(render_scene, _room(), frames=3, size=SIZE)[-1]
+    frame = frames_of(render_scene, room(), frames=3, size=SIZE)[-1]
     assert _red(frame) == 0
 
 
 @pytest.mark.usefixtures('env')
 def test_a_disabled_reflector_reflects_the_sky(render_scene):
-    frame = frames_of(render_scene, _room(_mirror(reflector=PlanarReflector(
+    frame = frames_of(render_scene, room(_mirror(reflector=PlanarReflector(
         enabled=False))), frames=3, size=SIZE)[-1]
     assert _red(frame) == 0
 
@@ -112,10 +68,10 @@ def test_a_disabled_reflector_reflects_the_sky(render_scene):
 def test_a_mirror_that_replaces_its_surface_shows_the_reflection_whatever_its_material(render_scene):
     """A rough blue plastic would reflect nothing; replacing, it shows the box."""
     rough_blue = dict(baseColor=(0.0, 0.0, 1.0), metallic=0.0, roughness=1.0)
-    shown = frames_of(render_scene, _room(_mirror(
+    shown = frames_of(render_scene, room(_mirror(
         reflector=PlanarReflector(replace=True), **rough_blue)),
         frames=3, size=SIZE)[-1]
-    shaded = frames_of(render_scene, _room(_mirror(**rough_blue)),
+    shaded = frames_of(render_scene, room(_mirror(**rough_blue)),
                        frames=3, size=SIZE)[-1]
     assert _red(shown) > 300
     assert _red(shaded) == 0
@@ -124,7 +80,7 @@ def test_a_mirror_that_replaces_its_surface_shows_the_reflection_whatever_its_ma
 @pytest.mark.usefixtures('env')
 def test_the_mirror_is_drawn_from_its_own_reflection_not_the_screen(render_scene):
     """A mirror off to one side still reflects the box along its own normal."""
-    frame = frames_of(render_scene, _room(_mirror(x=0.0, size=4.0)),
+    frame = frames_of(render_scene, room(_mirror(x=0.0, size=4.0)),
                       frames=3, size=SIZE)[-1]
     height, width = frame.shape[:2]
     corner = frame[:12, :12].astype(int)
@@ -141,7 +97,7 @@ def test_each_view_sees_the_mirror_from_where_it_stands(render_scene):
                      name='right')
         return ViewLayout.split(left, right)
 
-    frame = frames_of(render_scene, _room(), frames=3, size=(2 * SIZE[0], SIZE[1]),
+    frame = frames_of(render_scene, room(), frames=3, size=(2 * SIZE[0], SIZE[1]),
                       layout=layout)[-1]
     left, right = frame[:, :SIZE[0]], frame[:, SIZE[0]:]
     assert _red(left, box=8) > 100 and _red(right, box=8) > 100
@@ -204,7 +160,7 @@ def test_drawn_in_turn_each_mirror_costs_its_own_draws(render_scene, env):
 def test_drawn_in_turn_two_mirrors_a_frame_is_the_default(render_scene, env):
     env.setenv('OPENGLCONTEXT_MULTIVIEW', 'sequential')
     row = [_mirror(x=x, size=2.5) for x in np.linspace(-4.5, 4.5, 4)]
-    render_scene(_room(*row), frames=2, size=(320, 120))
+    render_scene(room(*row), frames=2, size=(320, 120))
     assert renderpass.FLAT.stats.mirrorViews == 2
 
 
@@ -232,7 +188,7 @@ def test_a_reflection_reused_after_a_small_move_matches_a_fresh_one(
     platform = ViewPlatform(position=(0.0, 0.0, 6.0), orientation=(0, 1, 0, 0))
     stale = PlanarReflector(interval=1000)
     rendered = render_scene(
-        _room(_mirror(x=-2.0, size=3.5,
+        room(_mirror(x=-2.0, size=3.5,
                       reflector=PlanarReflector(interval=1, priority=100.0)),
               _mirror(x=2.0, size=3.5, reflector=stale)),
         frames=4, size=(240, 120), layout=lambda _context: ViewLayout.single(platform))
@@ -342,7 +298,6 @@ def test_a_still_scene_asks_for_frames_until_its_mirrors_settle(render_scene, en
     assert read == set(planner._held)
 
 
-
 def _floor_and_wall():
     return [basenodes.Viewpoint(position=(0.0, 1.0, 6.0), orientation=(1, 0, 0, -0.2)),
             basenodes.NavigationInfo(headlight=False),
@@ -440,7 +395,7 @@ def test_one_bounce_leaves_a_mirror_in_a_mirror_reflecting_the_probe(render_scen
 def test_a_mirror_reflects_its_reflectance_of_the_light(render_scene):
     """A mirror is told from an opening by reflecting less than all of it."""
     def red_level(reflectance):
-        frame = frames_of(render_scene, _room(_mirror(reflector=PlanarReflector(
+        frame = frames_of(render_scene, room(_mirror(reflector=PlanarReflector(
             replace=True, reflectance=reflectance))), frames=3, size=SIZE)[-1]
         height, width = frame.shape[:2]
         return float(frame[height // 2 - 6:height // 2 + 6,
@@ -474,7 +429,7 @@ def test_a_scene_without_mirrors_looks_at_no_shape_for_one(render_scene, monkeyp
     monkeypatch.setattr(reflection, 'reflector_for',
                         lambda record: asked.append(record) or real(record))
     boxes = [_box(x, -4.0, (0.2, 0.6, 0.2), size=1.0) for x in range(-3, 4)]
-    frames_of(render_scene, _room(*boxes), frames=3, size=SIZE)   # boxes, no mirror
+    frames_of(render_scene, room(*boxes), frames=3, size=SIZE)   # boxes, no mirror
     assert asked == []
 
 
@@ -486,7 +441,7 @@ def test_the_planner_looks_only_at_the_mirrors(render_scene, monkeypatch):
                         lambda self, frame, record, eye: asked.append(record[5])
                         or real(self, frame, record, eye))
     boxes = [_box(x, -2.0, (0.2, 0.6, 0.2), size=0.5) for x in range(-3, 4)]
-    frames_of(render_scene, _room() + boxes, frames=3, size=SIZE)
+    frames_of(render_scene, room() + boxes, frames=3, size=SIZE)
     assert asked
     assert all(reflection.shape_reflector(shape) is not None for shape in asked)
 
@@ -510,7 +465,7 @@ def test_a_mirror_view_seeing_what_a_shared_draw_refuses_is_a_separate_view(
     the viewer's: with one separate view a frame, only one mirror is drawn."""
     env.setenv('OPENGLCONTEXT_REFLECTION_VIEWS', '4')
     env.setenv('OPENGLCONTEXT_REFLECTION_SEPARATE_VIEWS', '1')
-    scene = _room(_mirror(x=-2.5, size=3.0, reflector=PlanarReflector(interval=1)),
+    scene = room(_mirror(x=-2.5, size=3.0, reflector=PlanarReflector(interval=1)),
                   _mirror(x=2.5, size=3.0, reflector=PlanarReflector(interval=1)))
     if behind:
         scene.append(_points_behind())
@@ -541,7 +496,7 @@ def test_the_atlas_is_not_on_its_unit_while_it_is_drawn_into(render_scene, env):
         return real(self)
 
     env.setattr(ReflectionAtlas, 'begin', begin)
-    render_scene(_room(_mirror(reflector=PlanarReflector(interval=1))), frames=4, size=SIZE)
+    render_scene(room(_mirror(reflector=PlanarReflector(interval=1))), frames=4, size=SIZE)
     assert len(found) >= 2
     assert all(bound != texture for bound, texture in found)
 
@@ -553,7 +508,7 @@ def test_mirror_views_are_drawn_one_at_a_time_where_the_shared_programs_fail(
     env.setenv('OPENGLCONTEXT_MULTIVIEW', 'vertex')
 
     def pair():
-        return _room(_mirror(x=-2.0, size=3.5), _mirror(x=2.0, size=3.5))
+        return room(_mirror(x=-2.0, size=3.5), _mirror(x=2.0, size=3.5))
 
     shared = _red_anywhere(frames_of(render_scene, pair(), frames=3, size=SIZE)[-1])
     if renderpass.FLAT.multiviewStrategy != 'vertex':

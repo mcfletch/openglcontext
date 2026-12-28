@@ -1130,7 +1130,15 @@ Scripts are categorized for appropriate testing:
   marked with `expect_visual_diff` and run for their exit status. A capture
   counts frames rather than seconds, so an animated scene is compared normally;
   what is left here advances its state from `OnIdle`. See
-  `RANDOMIZED_SCRIPTS` in `tests/test_all_scripts.py`.
+  `RANDOMIZED_SCRIPTS` in `tests/helpers/script_suite.py`.
+
+### Shared test code
+
+What two test modules share goes in `tests/helpers/`: the parity scenes are the package
+`tests/helpers/scenes/`, one module per subject. No module imports a test module
+(`tests/unit/test_no_test_module_is_imported.py`). A shared fixture is taken by assignment,
+`device = slang_modules.device`, so that a test's argument of the same name does not
+redefine an import.
 
 ### Unit Test Requirements
 

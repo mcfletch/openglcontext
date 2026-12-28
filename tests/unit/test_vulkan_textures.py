@@ -7,18 +7,11 @@ pytest.importorskip('OpenGL.vk')
 from OpenGLContext.passes import webgpunodes, webgpuscene  # noqa: E402 after the skip
 from OpenGLContext.render.device import TextureFormat, TextureUsage  # noqa: E402 after the skip
 from OpenGLContext.scenegraph import basenodes  # noqa: E402 after the skip
-from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
 from tests.unit import webgpu_layer_scenes as layers  # noqa: E402 after the skip
-from tests.unit import webgpu_scenes as scenes  # noqa: E402 after the skip
+from tests.helpers import scenes  # noqa: E402 after the skip
 
-
-@pytest.fixture(autouse=True)
-def available(monkeypatch):
-    reason = vulkan_unavailable(prefer='software')
-    if reason:
-        pytest.skip(reason)
-    monkeypatch.setenv('OPENGLCONTEXT_VULKAN_VALIDATION', '1')
+pytestmark = pytest.mark.needs_api('vulkan', prefer='software', validation=True)
 
 
 def test_a_texture_is_given_its_levels_by_the_device(monkeypatch):

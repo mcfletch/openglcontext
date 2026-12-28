@@ -15,24 +15,6 @@ import pytest
 from OpenGLContext.looptrace import LoopTrace, describe_phases
 
 
-class FakeClock:
-    """A clock the test advances by hand, so timings are exact, not flaky."""
-
-    def __init__(self) -> None:
-        self.now = 0.0
-
-    def __call__(self) -> float:
-        return self.now
-
-    def advance(self, seconds: float) -> None:
-        self.now += seconds
-
-
-@pytest.fixture
-def clock():
-    return FakeClock()
-
-
 def _iterate(trace, clock, phases):
     """Run one iteration spending ``phases`` -- [(name, seconds), ...]."""
     with trace.iteration():

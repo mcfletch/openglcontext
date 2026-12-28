@@ -6,7 +6,7 @@ import pytest
 from OpenGLContext.passes import pbrpass
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.testing.scenes import scene_context
-from tests.unit.test_lazy_shadows import _scene
+from tests.helpers.lazy_shadows import scene
 
 
 @pytest.fixture
@@ -29,7 +29,7 @@ def _lamps():
 
 
 def test_a_scene_with_listed_lights_and_eager_shadow_reads_compiles_the_base_program_once(base_compiles):
-    with scene_context(_scene('all') + _lamps(), size=(96, 96), shaderFeatures='auto', shadowing={'mapReads': 'eager'}) as context:
+    with scene_context(scene('all') + _lamps(), size=(96, 96), shaderFeatures='auto', shadowing={'mapReads': 'eager'}) as context:
         for _ in range(3):
             context.OnDraw(force=1)
     assert len(base_compiles) == 1

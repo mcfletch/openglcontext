@@ -8,75 +8,18 @@ import copy
 import numpy as np
 import pytest
 
-from OpenGLContext.multiview.strategy import ViewFrame
 from OpenGLContext.multiview.views import View, ViewStyle
 from OpenGLContext.passes import reflection
 from OpenGLContext.passes.reflectionplanner import (
     CANDIDATES_PER_VIEW, lookup_key, ReflectedView, ReflectionPlanner, view_key,
 )
 from OpenGLContext.passes.reflectiontiles import Budget
-from OpenGLContext.scenegraph.appearance import Appearance
-from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.scenegraph.pbrmesh import PBRMesh
 from OpenGLContext.scenegraph.reflector import PlanarReflector
 from OpenGLContext.scenegraph.shape import Shape
+from tests.helpers.reflection_planner import ATLAS, QUAD, QUAD_INDICES, VIEW, Path, behind, _frame, _mirror
 
-QUAD = np.array([(-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0)], 'f')
-QUAD_INDICES = np.array([0, 1, 2, 0, 2, 3], np.uint32)
-RECT = (0, 0, 400, 300)
-ATLAS = (512, 512)
 BIG = Budget(views=16, separate_views=4, texels=10 ** 9)
-
-#: The view the frames are drawn through: a context's views persist from one
-#: frame to the next, and a mirror's tile belongs to one of them.
-VIEW = View()
-
-
-class _Path(tuple):
-    """A stand-in node path: an object with an identity of its own."""
-
-
-def _perspective(near=0.1, far=100.0, fov=1.0, aspect=4 / 3):
-    f = 1.0 / np.tan(fov / 2.0)
-    return np.array([
-        [f / aspect, 0, 0, 0],
-        [0, f, 0, 0],
-        [0, 0, (far + near) / (near - far), 2 * far * near / (near - far)],
-        [0, 0, -1, 0],
-    ], 'd').T
-
-
-def _look_at(eye, target=(0.0, 1.5, -5.0)):
-    eye = np.asarray(eye, 'd')
-    forward = np.asarray(target, 'd') - eye
-    forward /= np.linalg.norm(forward)
-    side = np.cross(forward, (0.0, 1.0, 0.0))
-    side /= np.linalg.norm(side)
-    up = np.cross(side, forward)
-    rotation = np.identity(4)
-    rotation[:3, 0], rotation[:3, 1], rotation[:3, 2] = side, up, -forward
-    translation = np.identity(4)
-    translation[3, :3] = -eye
-    return translation @ rotation
-
-
-def _mirror(x=0.0, reflector=None, roughness=0.0, transparent=False):
-    mesh = PBRMesh(positions=QUAD, indices=QUAD_INDICES)
-    material = PhysicalMaterial(metallic=1.0, roughness=roughness,
-                           reflector=reflector or PlanarReflector(interval=3))
-    tmatrix = np.identity(4, 'f')
-    tmatrix[3, :3] = (x, 1.5, -5.0)
-    shape = Shape(geometry=mesh, appearance=Appearance(material=material))
-    return ((transparent,), None, tmatrix, None, _Path(('mirror', x)), shape)
-
-
-def _frame(records, eye=(0.0, 1.6, 3.0), view=None):
-    modelview = _look_at(eye)
-    projection = _perspective()
-    frame = ViewFrame(view or VIEW, None, RECT, modelview, projection,
-                      modelview @ projection, None)
-    frame.toRender = list(records)
-    return frame
 
 
 def test_a_frame_without_mirrors_draws_none():
@@ -358,17 +301,6 @@ def test_a_reflection_that_left_out_a_mirror_is_drawn_again():
 
 # --- a mirror seen in a mirror ------------------------------------------------
 
-def _behind(z=6.0):
-    """A mirror behind the camera, facing the one in front of it: only that
-    mirror's reflection sees it."""
-    mesh = PBRMesh(positions=QUAD, indices=QUAD_INDICES)
-    material = PhysicalMaterial(metallic=1.0, roughness=0.0,
-                           reflector=PlanarReflector(interval=3))
-    tmatrix = np.diag([-2.0, 2.0, -2.0, 1.0]).astype('f')
-    tmatrix[3, :3] = (0.0, 1.5, z)
-    shape = Shape(geometry=mesh, appearance=Appearance(material=material))
-    return ((False,), None, tmatrix, None, _Path(('behind', z)), shape)
-
 
 def _by_path(plan, record):
     return [draw for draw in plan.draws if draw.record[4] is record[4]]
@@ -377,7 +309,7 @@ def _by_path(plan, record):
 def test_a_mirror_seen_only_in_another_mirror_is_drawn_for_that_mirror():
     """The mirror behind the camera shows in the front mirror's reflection with
     a reflection of its own, drawn from the front mirror's camera."""
-    front, back = _mirror(), _behind()
+    front, back = _mirror(), behind()
     plan = _settled_planner().plan([_frame([front])], ATLAS, BIG,
                                    inside=lambda _frame: [front, back])
     [outer], [inner] = _by_path(plan, front), _by_path(plan, back)
@@ -388,7 +320,7 @@ def test_a_mirror_seen_only_in_another_mirror_is_drawn_for_that_mirror():
 
 
 def test_mirrors_are_looked_for_in_a_mirrors_view_and_no_deeper():
-    front, back = _mirror(), _behind()
+    front, back = _mirror(), behind()
     looked = []
 
     def inside(frame):
@@ -403,7 +335,7 @@ def test_mirrors_are_looked_for_in_a_mirrors_view_and_no_deeper():
 def test_a_mirrors_view_is_the_same_view_from_frame_to_frame():
     """Its identity keys the reflections read inside it, a frame later."""
     planner = _settled_planner()
-    front, back = _mirror(), _behind()
+    front, back = _mirror(), behind()
     views = [_by_path(planner.plan([_frame([front])], ATLAS, BIG,
                                    inside=lambda _frame: [back]), front)[0].view
              for _ in range(2)]
@@ -413,7 +345,7 @@ def test_a_mirrors_view_is_the_same_view_from_frame_to_frame():
 
 def test_mirrors_facing_each_other_are_followed_to_the_bounce_limit():
     """Each chain of mirrors is looked through with its own camera."""
-    front, back = _mirror(), _behind()
+    front, back = _mirror(), behind()
     looked = []
 
     def inside(frame):
@@ -439,7 +371,7 @@ def test_a_view_drawn_without_a_mirrors_reflection_is_drawn_again_once_it_has_on
     """A reflection not yet drawn is shown as the probe meanwhile, and the view
     showing it is not held back waiting for it."""
     planner = _settled_planner()
-    front, back = _mirror(reflector=PlanarReflector(interval=100)), _behind()
+    front, back = _mirror(reflector=PlanarReflector(interval=100)), behind()
     one = Budget(views=1, separate_views=1, texels=10 ** 9)
 
     def plan(budget):
@@ -461,7 +393,7 @@ def test_a_still_scene_asks_for_the_frame_that_redraws_a_view_for_the_reflection
     """The frame that draws the inner reflection is not the last: the outer view
     was drawn without it, and the next frame draws that view again."""
     planner = _settled_planner()
-    front, back = _mirror(reflector=PlanarReflector(interval=100)), _behind()
+    front, back = _mirror(reflector=PlanarReflector(interval=100)), behind()
     one = Budget(views=1, separate_views=1, texels=10 ** 9)
 
     def plan(budget):
@@ -480,7 +412,7 @@ def test_a_mirror_in_a_mirror_is_allowed_by_where_the_viewer_stands():
     """Zones switch mirrors on and off for the camera inside them; a mirror
     seen in a mirror is asked about the viewer, not the reflected camera."""
     planner = _settled_planner()
-    front, back = _mirror(), _behind()
+    front, back = _mirror(), behind()
     asked = []
     planner.allowed = lambda _record, eye: asked.append(tuple(np.round(eye, 6))) or True
     planner.plan([_frame([front])], ATLAS, BIG, inside=lambda _frame: [back])
@@ -540,9 +472,9 @@ def test_a_view_waiting_on_a_group_is_drawn_again_when_any_of_it_arrives():
     planner = _settled_planner()
     front = _mirror(reflector=PlanarReflector(interval=100))
     shared = PlanarReflector(interval=100)
-    back = [_behind(), _behind(6.0)]
+    back = [behind(), behind(6.0)]
     back[1][2][3, 0] += 3.0
-    back = [(record[0], record[1], record[2], record[3], _Path(('behind', i)), record[5])
+    back = [(record[0], record[1], record[2], record[3], Path(('behind', i)), record[5])
             for i, record in enumerate(back)]
     for record in back:
         record[5].appearance.material.reflector = shared
@@ -669,7 +601,7 @@ def test_a_mirror_whose_crop_moved_reads_its_old_tile_until_redrawn():
 def test_facing_mirrors_stop_being_followed_at_a_multiple_of_the_view_budget():
     """A hall of facing mirrors at six bounces plans no more than the views
     the budget could draw several times over."""
-    records = [_mirror(x) for x in (-2.0, 0.0, 2.0)] + [_behind(6.0)]
+    records = [_mirror(x) for x in (-2.0, 0.0, 2.0)] + [behind(6.0)]
     records[3][2][3, 0] = 0.0
     budget = Budget(views=2, separate_views=2, texels=10 ** 9)
     plan = _settled_planner().plan([_frame(records[:3])], ATLAS, budget,
@@ -691,7 +623,7 @@ def test_planes_either_side_of_a_rounding_boundary_are_one_plane():
 # --- what a mirror view draws ---------------------------------------------------------
 
 def _front_and_back(planner, budget=BIG):
-    front, back = _mirror(reflector=PlanarReflector(interval=100)), _behind()
+    front, back = _mirror(reflector=PlanarReflector(interval=100)), behind()
     plan = planner.plan([_frame([front])], ATLAS, budget, inside=lambda _frame: [back])
     outer, = _by_path(plan, front)
     return front, back, plan, outer
@@ -748,7 +680,7 @@ def test_the_plan_carries_the_budget_it_was_made_within():
 def test_whether_a_mirror_view_draws_apart_is_asked_of_its_own_camera():
     """Nested mirror views are asked too, each with the mirror's own view."""
     asked = []
-    front, back = _mirror(), _behind()
+    front, back = _mirror(), behind()
     plan = _settled_planner().plan(
         [_frame([front])], ATLAS, Budget(views=16, separate_views=1, texels=10 ** 9),
         separate=lambda mirror: asked.append(mirror) or True,

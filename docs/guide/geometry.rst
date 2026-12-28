@@ -757,7 +757,7 @@ Source, tests, debugging
      - ``shaders/slang/pbr_lit.slang`` (the entries), ``_lit_shade.slang`` (the terms), ``_octahedral.slang``, ``_layer_gbuffer.slang``,
        ``_gbuffer_view.slang`` (how later passes read it).
    * - Tests
-     - ``tests/unit/test_webgpu_gbuffer.py``, ``tests/unit/test_webgpu_layer_gbuffer.py``, ``tests/unit/test_normal_coding.py``,
+     - ``tests/unit/test_webgpu_gbuffer.py``, ``tests/unit/test_layer_gbuffer.py``, ``tests/unit/test_normal_coding.py``,
        ``tests/unit/test_vulkan_lit_depth.py``, ``tests/unit/test_guide_geometry.py``.
    * - Debug
      - ``webgpudebug.read(context, 'gbuffer.normal')`` and ``webgpudebug.picture``; the pass log shows the lit pass's six extra colours.

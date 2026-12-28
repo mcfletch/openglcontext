@@ -5,7 +5,7 @@ import pytest
 
 from OpenGLContext.passes import shadowmath, webgpuscene, webgpushadow
 from OpenGLContext.scenegraph import basenodes
-from tests.unit import webgpu_scenes as scenes
+from tests.helpers import scenes
 
 
 class Mode:
@@ -257,15 +257,8 @@ class TestWhatIsInView:
         assert webgpushadow.inside_frustum(boxes, view, projection).tolist() == [True, False, True]
 
 
+@pytest.mark.needs_api('webgpu')
 class TestInThePass:
-    @pytest.fixture(autouse=True)
-    def available(self):
-        from OpenGLContext.testing.glcontext import api_unavailable
-
-        reason = api_unavailable('webgpu')
-        if reason:
-            pytest.skip(reason)
-
     def picture(self, children, frames=2, **definition):
         from OpenGLContext.testing.scenes import drawn_image, scene_context
 
@@ -350,16 +343,9 @@ class TestInThePass:
         assert np.abs(shadowed - plain).max() <= 1
 
 
+@pytest.mark.needs_api('webgpu')
 class TestCulling:
     """A map draws the casters in its view and leaves the rest, which would fall outside it."""
-
-    @pytest.fixture(autouse=True)
-    def available(self):
-        from OpenGLContext.testing.glcontext import api_unavailable
-
-        reason = api_unavailable('webgpu')
-        if reason:
-            pytest.skip(reason)
 
     def counts(self, children, **definition):
         from OpenGLContext.testing.scenes import drawn_image, scene_context
@@ -400,11 +386,9 @@ class TestCulling:
         assert np.abs(with_caster - without).max() > 30, 'the sphere is behind the camera, its shadow is in front of it'
 
     def picture(self, children):
-        from OpenGLContext.testing.scenes import drawn_image, scene_context
+        from OpenGLContext.testing.scenes import draw_scene
 
-        with scene_context(children, size=(48, 48), api='webgpu', ibl='off') as context:
-            drawn_image(context)
-            return drawn_image(context).astype(int)
+        return draw_scene(children, size=(48, 48), api='webgpu', ibl='off', frames=2).astype(int)
 
     def test_a_shape_made_not_to_cast_after_frames_were_drawn_leaves_the_maps(self):
         from OpenGLContext.testing.scenes import drawn_image, scene_context

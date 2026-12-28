@@ -10,19 +10,12 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
-from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
 from tests.unit import webgpu_light_scenes as scenes  # noqa: E402 after the skip
 
 scipy_ndimage = pytest.importorskip('scipy.ndimage')
 
-
-@pytest.fixture(autouse=True)
-def available(monkeypatch):
-    reason = vulkan_unavailable(prefer='software')
-    if reason:
-        pytest.skip(reason)
-    monkeypatch.setenv('OPENGLCONTEXT_VULKAN_VALIDATION', '1')
+pytestmark = pytest.mark.needs_api('vulkan', prefer='software', validation=True)
 
 
 def drawn(size, with_hood=True, strength=3.0):

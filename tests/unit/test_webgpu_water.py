@@ -4,7 +4,6 @@ import pytest
 
 from OpenGLContext.passes import webgpuscene, webgpushadow, webgpustate
 from OpenGLContext.scenegraph.water import CHOPPY, FLOWING, STILL
-from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.unit import webgpu_water_scenes as water
 from OpenGLContext.render.device import ShaderStage
@@ -62,13 +61,6 @@ class TestTheWaveOfADraw:
         assert points[:, 1].min() == pytest.approx(-CHOPPY.amplitude * 2.0, abs=1e-5)
 
 
-@pytest.fixture
-def webgpu_is_available():
-    reason = api_unavailable('webgpu')
-    if reason:
-        pytest.skip(reason)
-
-
 def frames(children, edit=None, count=3):
     """The last frame before and after ``edit`` of a scene, as ints."""
     with scene_context(children, size=SIZE, api='webgpu', ibl='off', shadows=False, planarReflections=False) as context:
@@ -92,7 +84,7 @@ def entry_of(description, stage):
     return None if found is None else found.entry
 
 
-@pytest.mark.usefixtures('webgpu_is_available')
+@pytest.mark.needs_api('webgpu')
 class TestEditingAnInput:
     def test_the_time(self):
         mesh, scene = choppy()
@@ -125,7 +117,7 @@ class TestEditingAnInput:
         assert ground.shape == again.shape
 
 
-@pytest.mark.usefixtures('webgpu_is_available')
+@pytest.mark.needs_api('webgpu')
 class TestWhatThePipelinesAreMadeFor:
     def pipelines(self, children):
         from OpenGLContext.passes.renderpass import webgpu_pass

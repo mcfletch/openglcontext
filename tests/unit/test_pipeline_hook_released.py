@@ -11,7 +11,7 @@ from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import scene_context
 
-from tests.unit import test_es_parity as parity
+from tests.helpers import es_parity as parity
 
 
 @pytest.fixture(params=['gl', 'gles'])

@@ -12,7 +12,7 @@ from OpenGLContext.loaders.loader import Loader
 from OpenGLContext.scenegraph import meshgeometry
 from OpenGLContext.scenegraph.texturemapping import coordinate_set
 from OpenGLContext.testing.memo import check_memo_inputs
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import draw_scene
 
 QUAD = '<Coordinate point="-1 -1 0 1 -1 0 1 1 0 -1 1 0"/>'
 
@@ -183,9 +183,7 @@ def _drawn(geometry_text, material='<Material diffuseColor="1 0 0" emissiveColor
                 '<Appearance>%s</Appearance>%s</Shape></Scene></X3D>'
                 % (material, geometry_text)).encode()
     scene = Loader.loads(document, 'scene.x3d')
-    with scene_context(list(scene.children)) as context:
-        context.OnDraw(force=1)
-        return drawn_image(context)
+    return draw_scene(list(scene.children), frames=2)
 
 
 def test_an_indexed_triangle_set_draws(gl_context):

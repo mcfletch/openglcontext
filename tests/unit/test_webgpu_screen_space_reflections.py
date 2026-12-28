@@ -10,8 +10,8 @@ import pytest
 
 from OpenGLContext.passes.hiz import level_count
 from OpenGLContext.passes.webgpureflections import WebGPUHiZ, WebGPUReflections
-from tests.unit.test_ambient_occlusion import CAMERA_HEIGHT, PROJECTION, ROTATION, SIZE, WALL_DISTANCE, scene_buffers
-from tests.unit.test_screen_space_reflections import expected, picture
+from tests.helpers.ambient_occlusion import PROJECTION, SIZE, scene_buffers
+from tests.helpers.screen_space_reflections import expected, picture
 from tests.unit.webgpu_screen_space import colour_texture, depth_texture, gbuffer_textures, read
 
 

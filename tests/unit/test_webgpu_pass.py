@@ -7,23 +7,15 @@ import pytest
 
 from OpenGLContext.passes.devicestatics import DeviceStatics  # noqa: E402 after the skip
 from OpenGLContext.scenegraph import basenodes
-from OpenGLContext.testing.glcontext import api_unavailable
-from OpenGLContext.testing.scenes import drawn_image, scene_context, settled_image
-from tests.unit import webgpu_scenes as scenes
+from OpenGLContext.testing.scenes import draw_scene, drawn_image, scene_context, settled_image
+from tests.helpers import scenes
 
-
-@pytest.fixture(autouse=True)
-def webgpu_is_available():
-    reason = api_unavailable('webgpu')
-    if reason:
-        pytest.skip(reason)
+pytestmark = pytest.mark.needs_api('webgpu')
 
 
 def drawn(children, frames=2, **definition):
     definition = {'ibl': 'off', **definition}
-    with scene_context(children, size=(48, 48), api='webgpu', **definition) as context:
-        for _ in range(frames):
-            image = drawn_image(context)
+    image = draw_scene(children, size=(48, 48), api='webgpu', frames=frames, **definition)
     return image
 
 
@@ -800,8 +792,8 @@ class TestTheBackgroundAsTheEnvironment:
                 baseColor=(1, 1, 1), metallic=1.0, roughness=0.2)))
 
     def centre(self, *children):
-        with scene_context([basenodes.NavigationInfo(headlight=False), *children], size=(48, 48), api='webgpu', ibl='full', lighting='x3d') as context:
-            return settled_image(context)[24, 24].astype(int)
+        return draw_scene(
+            [basenodes.NavigationInfo(headlight=False), *children], size=(48, 48), api='webgpu', ibl='full', lighting='x3d', settle=True)[24, 24].astype(int)
 
     def test_a_metal_reflects_the_sky_of_a_background(self):
         red = self.centre(basenodes.Background(skyColor=[(1, 0, 0)]), self.metal())

@@ -13,19 +13,13 @@ import pytest
 from OpenGLContext.passes import shapedraw, shapestate
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.shape import Shape
-from OpenGLContext.testing.glcontext import profile_unavailable
 from OpenGLContext.testing.memo import check_memo_inputs
 from OpenGLContext.testing.scaling import check_scaling, python_calls
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from OpenGLContext.testing.stillframe import counting_gl
 from tests.unit.frame_costs import counting
 
-
-@pytest.fixture(autouse=True)
-def core():
-    refused = profile_unavailable('core')
-    if refused:
-        pytest.skip(refused)
+pytestmark = pytest.mark.needs_api('gl')
 
 
 def _look(colour, **fields):

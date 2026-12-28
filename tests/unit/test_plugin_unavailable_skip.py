@@ -1,17 +1,6 @@
 """A test that raises GLUnavailable is skipped: the machine cannot give it what it asked for."""
 
-import subprocess
-import sys
-import textwrap
-
-
-def run_pytest(tmp_path, body):
-    test = tmp_path / 'test_inner.py'
-    test.write_text(textwrap.dedent(body))
-    return subprocess.run(
-        [sys.executable, '-m', 'pytest', str(test), '-p', 'OpenGLContext.testing.plugin',
-         '-q', '-p', 'no:cacheprovider', '-rs', '--rootdir', str(tmp_path)],
-        capture_output=True, text=True, cwd=str(tmp_path), check=False)
+from tests.helpers.plugin_unavailable_skip import run_pytest
 
 
 def test_a_context_the_machine_cannot_give_is_a_skip_with_the_reason(tmp_path):

@@ -68,10 +68,9 @@ QUADS = b'''<X3D version="4.0"><head><component name="X_ITE" level="1"/></head><
 
 def centre(appearance):
     from OpenGLContext.loaders.loader import Loader  # noqa: PLC0415 kept with its use
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
+    from OpenGLContext.testing.scenes import draw_scene  # noqa: PLC0415 GL
     scene = Loader.loads(QUADS % appearance, 'modes.x3d')
-    with scene_context(scene, size=(32, 32)) as context:
-        return drawn_image(context)[16, 16].astype(int)
+    return draw_scene(scene, size=(32, 32))[16, 16].astype(int)
 
 
 def test_a_depth_mode_with_no_test_draws_over_what_is_in_front(gl_context):

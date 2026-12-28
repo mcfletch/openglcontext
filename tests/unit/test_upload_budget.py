@@ -9,9 +9,8 @@ from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.appearance import Appearance
 from OpenGLContext.scenegraph.imagedata import ImageDataTexture
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
-from OpenGLContext.testing.glcontext import profile_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
-from tests.unit.test_depth_prepass import _quad
+from tests.helpers.depth_prepass import quad
 
 
 def test_a_frame_that_has_spent_nothing_is_not_over():
@@ -45,19 +44,12 @@ def test_charging_counts_the_time_since_the_start():
 
 # --- in the pass ---------------------------------------------------------------
 
-@pytest.fixture
-def core():
-    refused = profile_unavailable('core')
-    if refused:
-        pytest.skip(refused)
-
-
 def _textured(index):
     pixels = np.full((64, 64, 3), (40 + 12 * index, 200 - 10 * index, 90), np.uint8)
     texture = ImageDataTexture(image=Image.fromarray(pixels, 'RGB'))
     material = PhysicalMaterial()
     material.baseTexture = texture
-    mesh = _quad(x=-2.4 + 0.6 * (index % 8), y=-0.7 + 1.4 * (index // 8), z=0.0, half=0.27)
+    mesh = quad(x=-2.4 + 0.6 * (index % 8), y=-0.7 + 1.4 * (index // 8), z=0.0, half=0.27)
     return basenodes.Shape(geometry=mesh, appearance=Appearance(material=material))
 
 
@@ -72,7 +64,8 @@ def _frames(milliseconds, count, size=(96, 96)):
     return shown, image
 
 
-def test_a_shape_that_needs_objects_is_found_so(core):
+@pytest.mark.needs_api('gl')
+def test_a_shape_that_needs_objects_is_found_so():
     drawn, waiting = _textured(0), _textured(1)
     with scene_context([drawn], size=(64, 64), environment={'OPENGLCONTEXT_RENDERER': 'pbr'}) as context:
         context.OnDraw(force=1)
@@ -81,7 +74,8 @@ def test_a_shape_that_needs_objects_is_found_so(core):
         assert needs_objects(waiting, mode)
 
 
-def test_a_frame_with_no_time_for_uploads_draws_the_shapes_over_several_frames(core):
+@pytest.mark.needs_api('gl')
+def test_a_frame_with_no_time_for_uploads_draws_the_shapes_over_several_frames():
     shown, last = _frames(0.0001, 24)
     lit = [pixels for pixels, _deferred in shown]
     deferred = [deferred for _pixels, deferred in shown]
@@ -91,12 +85,14 @@ def test_a_frame_with_no_time_for_uploads_draws_the_shapes_over_several_frames(c
     assert all(later >= earlier for earlier, later in zip(lit, lit[1:]))
 
 
-def test_the_frames_settle_to_the_frame_with_no_limit(core):
+@pytest.mark.needs_api('gl')
+def test_the_frames_settle_to_the_frame_with_no_limit():
     _shown, limited = _frames(0.0001, 24)
     _shown, free = _frames(0.0, 24)
     assert np.array_equal(limited, free)
 
 
-def test_with_no_limit_every_shape_is_drawn_in_the_first_frame(core):
+@pytest.mark.needs_api('gl')
+def test_with_no_limit_every_shape_is_drawn_in_the_first_frame():
     shown, _image = _frames(0.0, 3)
     assert shown[-1][1] == 0

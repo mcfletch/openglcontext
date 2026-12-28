@@ -21,10 +21,10 @@ from OpenGLContext.loaders.gltf import hooks
 from OpenGLContext.loaders.gltf.writer import SceneNode, write_glb, GLTFWriter
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.scenegraph.pbrmesh import PBRMesh
-from OpenGLContext.scenegraph.shape import Shape
 from OpenGLContext.scenegraph.transform import Transform
 from OpenGLContext.scenegraph.basenodes import Group
 from OpenGLContext.scenegraph.appearance import Appearance
+from tests.helpers.scenegraphs import shapes_in
 
 
 def _quad(material=None):
@@ -43,15 +43,6 @@ def _tagged_material(**named):
     for name, value in named.items():
         setattr(material, name, value)
     return material
-
-
-def _shapes(node, out=None):
-    out = [] if out is None else out
-    if isinstance(node, Shape):
-        out.append(node)
-    for child in getattr(node, 'children', None) or []:
-        _shapes(child, out)
-    return out
 
 
 @contextlib.contextmanager
@@ -132,7 +123,7 @@ def test_an_unregistered_kind_loads_as_an_ordinary_shape(caplog):
     with caplog.at_level(logging.DEBUG, logger='OpenGLContext.loaders.gltf.hooks'):
         scene = gltf.load_gltf(write_glb([SceneNode(mesh=_quad(material)),
                                           SceneNode(mesh=_quad(material))]))
-    assert len(_shapes(scene.group)) == 2
+    assert len(shapes_in(scene.group)) == 2
     said = [record for record in caplog.records if 'forcefield' in record.getMessage()]
     assert len(said) == 1, 'said it %d times' % len(said)
 
@@ -145,7 +136,7 @@ def test_the_environment_switch_leaves_every_tag_unread(monkeypatch):
     with bound('probe', seen):
         scene = gltf.load_gltf(write_glb(_quad(material)))
     assert seen.calls == []
-    assert len(_shapes(scene.group)) == 1
+    assert len(shapes_in(scene.group)) == 1
 
 
 # --- the material hook --------------------------------------------------------
@@ -157,7 +148,7 @@ def test_the_material_hook_gets_what_the_loader_built():
     with bound('probe', seen):
         scene = gltf.load_gltf(write_glb(_quad(material)))
     ctx = seen.only
-    shape = _shapes(scene.group)[0]
+    shape = shapes_in(scene.group)[0]
     assert ctx.shape is shape
     assert ctx.mesh is shape.geometry
     assert ctx.material is shape.appearance.material
@@ -170,7 +161,7 @@ def test_a_material_hook_may_return_a_node_in_the_shapes_place():
     made = Group()
     with bound('probe', lambda _ctx: made):
         scene = gltf.load_gltf(write_glb(_quad(material)))
-    assert _shapes(scene.group) == []
+    assert shapes_in(scene.group) == []
     assert made in list(scene.group.children[0].children)
 
 
@@ -214,7 +205,7 @@ def test_a_shareable_hook_leaves_one_mesh_shared():
     seen = Recorder()
     with bound('probe', seen):
         scene = gltf.load_gltf(_two_nodes_on_one_mesh(material))
-    first, second = _shapes(scene.group)
+    first, second = shapes_in(scene.group)
     assert first.geometry is second.geometry
     assert len(seen.calls) == 1
 
@@ -225,7 +216,7 @@ def test_an_unshareable_hook_gives_each_node_its_own_geometry():
     seen = Recorder()
     with bound('probe', seen, shareable=False):
         scene = gltf.load_gltf(_two_nodes_on_one_mesh(material))
-    first, second = _shapes(scene.group)
+    first, second = shapes_in(scene.group)
     assert first.geometry is not second.geometry
     assert len(seen.calls) == 2
 
@@ -278,7 +269,7 @@ def test_the_copies_an_unshareable_hook_made_are_each_placed_once():
     seen = Recorder()
     with bound('probe', seen, shareable=False):
         scene = gltf.load_gltf(_instanced_with_tagged_material([(-5, 0, 0), (5, 0, 0)]))
-    shapes = _shapes(scene.group)
+    shapes = shapes_in(scene.group)
     assert len(shapes) == 2
     assert shapes[0].geometry is not shapes[1].geometry
 
@@ -300,7 +291,7 @@ def test_a_node_tag_reaches_the_hook_with_the_group_and_the_children():
     assert ctx.at == 'node'
     assert ctx.params == {'depth': 3.0}
     assert ctx.transform is scene.getDEF('lake')
-    assert len(_shapes(Transform(children=list(ctx.children)))) == 1
+    assert len(shapes_in(Transform(children=list(ctx.children)))) == 1
     assert ctx.world_matrix[3][1] == pytest.approx(2.0)
     assert ctx.local_matrix[3][1] == pytest.approx(2.0)
 
@@ -311,7 +302,7 @@ def test_a_node_hook_returning_none_leaves_the_transform_and_children():
         scene = gltf.load_gltf(write_glb(_tagged_node('probe', name='lake')))
     placed = scene.getDEF('lake')
     assert isinstance(placed, Transform)
-    assert len(_shapes(placed)) == 1
+    assert len(shapes_in(placed)) == 1
 
 
 def test_a_node_hook_may_stand_under_the_transform():
@@ -427,7 +418,7 @@ def test_the_extras_spelling_round_trips():
     """A scene loaded and re-saved keeps its tags."""
     material = _tagged_material(extras={'OGLC_hook': {'kind': 'probe', 'level': 2.0}})
     first = gltf.load_gltf(write_glb(_quad(material)))
-    loaded = _shapes(first.group)[0].appearance.material
+    loaded = shapes_in(first.group)[0].appearance.material
     assert loaded.extras == {'OGLC_hook': {'kind': 'probe', 'level': 2.0}}
     seen = Recorder()
     with bound('probe', seen):
@@ -438,7 +429,7 @@ def test_the_extras_spelling_round_trips():
 def test_the_extension_spelling_round_trips():
     material = _tagged_material(hook={'kind': 'probe', 'level': 2.0})
     first = gltf.load_gltf(write_glb(_quad(material)))
-    loaded = _shapes(first.group)[0].appearance.material
+    loaded = shapes_in(first.group)[0].appearance.material
     assert loaded.hook == {'kind': 'probe', 'level': 2.0}
     seen = Recorder()
     with bound('probe', seen):
@@ -490,7 +481,7 @@ def test_a_material_hook_that_raises_leaves_the_loaders_shape(caplog):
     material = _tagged_material(extras={'OGLC_hook': 'lantern'})
     with bound('lantern', _fails), caplog.at_level(logging.ERROR):
         scene = gltf.load_gltf(write_glb(_quad(material)))
-    shape, = _shapes(scene.group)
+    shape, = shapes_in(scene.group)
     assert isinstance(shape.geometry, PBRMesh)
     assert 'lantern' in caplog.text
 
@@ -498,5 +489,5 @@ def test_a_material_hook_that_raises_leaves_the_loaders_shape(caplog):
 def test_a_node_hook_that_raises_leaves_the_transform_and_children(caplog):
     with bound('lantern', _fails), caplog.at_level(logging.ERROR):
         scene = gltf.load_gltf(write_glb(_tagged_node('lantern', name='lamp')))
-    assert len(_shapes(scene.group)) == 1
+    assert len(shapes_in(scene.group)) == 1
     assert 'lantern' in caplog.text and 'lamp' in caplog.text

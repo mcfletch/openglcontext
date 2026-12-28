@@ -13,7 +13,7 @@ import pytest
 from OpenGLContext.passes import webgpuglass as glass
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.testing.glcontext import api_unavailable
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import draw_scene, drawn_image, scene_context
 
 
 class TestBackFacePoint:
@@ -103,9 +103,7 @@ def api(request):
 def _centre(api, *children):
     scene = [basenodes.Viewpoint(position=(0, 0, 6), fieldOfView=1.0),
              basenodes.DirectionalLight(direction=(-1, -1, -1), intensity=1.0, shadows=False), _wall(), *children]
-    with scene_context(scene, size=(48, 48), api=api, ibl='off', transmission='full') as context:
-        for _ in range(3):
-            image = drawn_image(context)
+    image = draw_scene(scene, size=(48, 48), api=api, ibl='off', transmission='full', frames=3)
     return image[20:28, 20:28].reshape(-1, image.shape[2])[:, :3].astype(float).mean(axis=0)
 
 

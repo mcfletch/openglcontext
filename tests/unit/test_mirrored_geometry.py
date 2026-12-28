@@ -17,7 +17,8 @@ from OpenGLContext.scenegraph import basenodes, nurbs
 from OpenGLContext.scenegraph.pbrmesh import PBRMesh
 from OpenGLContext.testing.glcontext import profile_unavailable
 from OpenGLContext.testing.mirrored import check_mirrored_render, mirrored_render
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import draw_scene
+from tests.helpers.mirrored_geometry import x3d_patch, x3d_sweep, x3d_trimmed
 
 TRIANGLE = [(-1, -1, 0), (1, -1, 0), (0.5, 1, 0)]
 KNOT = [0, 0, 0, 0, 1, 1, 1, 1]
@@ -31,32 +32,6 @@ def _nurbs_surface():
 
 def _trimmed_surface():
     return nurbs.TrimmedSurface(surface=_nurbs_surface())
-
-
-def _x3d_patch(cls=basenodes.NurbsPatchSurface, **named):
-    """An X3D NURBS patch: a bump on a 4 by 4 net, cubic each way"""
-    return cls(uDimension=4, vDimension=4, uOrder=4, vOrder=4, controlPoint=basenodes.Coordinate(
-        point=[(u / 3.0 - 0.3, v / 3.0 - 0.5, 0.4 * (0 < u < 3 and 0 < v < 3))
-               for v in range(4) for u in range(4)]), **named)
-
-
-def _x3d_trimmed():
-    from OpenGLContext.scenegraph.nurbsx3d import Contour2D  # noqa: PLC0415 kept with its use
-    notch = Contour2D(children=[basenodes.ContourPolyline2D(
-        controlPoint=[(0, 0), (1, 0), (0.6, 0.5), (1, 1), (0, 1), (0, 0)])])
-    return _x3d_patch(basenodes.NurbsTrimmedSurface, trimmingContour=[notch])
-
-
-def _x3d_sweep(cls, first, second):
-    from OpenGLContext.scenegraph.nurbsx3d import NurbsCurve, NurbsCurve2D  # noqa: PLC0415 kept with its use
-    section = NurbsCurve2D(order=2, controlPoint=[(-0.3, -0.2), (0.3, -0.2), (0.0, 0.4),
-                                                  (-0.3, -0.2)])
-    if cls is basenodes.NurbsSweptSurface:
-        path = NurbsCurve(order=3, controlPoint=basenodes.Coordinate(
-            point=[(-0.8, -0.6, 0), (0.6, -0.2, 0), (0.2, 0.8, 0)]))
-    else:
-        path = NurbsCurve2D(order=3, controlPoint=[(-0.8, 0.2), (0.0, 0.9), (0.8, 0.2)])
-    return cls(**{first: section, second: path})
 
 
 def _inline_geometry():
@@ -91,11 +66,11 @@ CASES = {
     'PolyCylinder': lambda: basenodes.PolyCylinder(path=[(-1, -1, 0), (1, 0.5, 0)],
                                                   radius=0.4),
     'NurbsSurface': _nurbs_surface,
-    'NurbsPatchSurface': _x3d_patch,
-    'NurbsTrimmedSurface': _x3d_trimmed,
-    'NurbsSweptSurface': lambda: _x3d_sweep(basenodes.NurbsSweptSurface,
+    'NurbsPatchSurface': x3d_patch,
+    'NurbsTrimmedSurface': x3d_trimmed,
+    'NurbsSweptSurface': lambda: x3d_sweep(basenodes.NurbsSweptSurface,
                                             'crossSectionCurve', 'trajectoryCurve'),
-    'NurbsSwungSurface': lambda: _x3d_sweep(basenodes.NurbsSwungSurface,
+    'NurbsSwungSurface': lambda: x3d_sweep(basenodes.NurbsSwungSurface,
                                             'profileCurve', 'trajectoryCurve'),
     'TrimmedSurface': _trimmed_surface,
     'TriangleSet': lambda: basenodes.TriangleSet(coord=basenodes.Coordinate(point=TRIANGLE)),
@@ -180,10 +155,7 @@ def _text_columns(mirror):
                         appearance=basenodes.Appearance(material=basenodes.Material()))])
     if mirror:
         placed = basenodes.Transform(scale=(-1.0, 1.0, 1.0), children=[placed])
-    with scene_context([basenodes.Viewpoint(position=(0, 0, 0)), placed],
-                       size=(96, 96)) as context:
-        context.OnDraw(force=1)
-        image = drawn_image(context)
+    image = draw_scene([basenodes.Viewpoint(position=(0, 0, 0)), placed], size=(96, 96), frames=2)
     return np.flatnonzero(image.max(axis=(0, 2)) > 60)
 
 

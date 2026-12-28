@@ -3,14 +3,12 @@ import numpy as np
 import pytest
 
 from OpenGLContext import renderoptions
-from OpenGLContext.character.animationlod import AnimationLOD, PoseSchedule, ViewCone
-from OpenGLContext.character.population import Population
 from OpenGLContext.passes.renderpass import webgpu_pass
 from OpenGLContext.testing.glcontext import vulkan_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
-from OpenGLContext.rendersettings import merged
-from tests.helpers.rigged_figure import IDLE
-from tests.unit.test_population_render import EYE, SIZE, _two_figures
+from tests.helpers import vulkan_stored_figures
+from tests.helpers.population_render import SIZE, two_figures
+from tests.helpers.vulkan_stored_figures import drawn
 
 # The pictures of two drawings are compared frame for frame, so each scene is whole from its first frame however loaded the machine is.
 pytestmark = pytest.mark.usefixtures('built_at_once')
@@ -25,28 +23,8 @@ def available(monkeypatch):
     monkeypatch.setenv('OPENGLCONTEXT_STORED_FIGURES', '1')
 
 
-def _drawn(stored, steps=(0.0,) * 6, **definition):
-    """The pictures of two posed figures drawn with the store holding figures or not, one after each of ``steps`` seconds, and the pass."""
-    renderoptions.set_env('OPENGLCONTEXT_STORED_FIGURES', '1' if stored else '0')
-    children, nodes, models = _two_figures()
-    population = Population(lod=AnimationLOD(bands=((40.0, 0.0),), margin=0.0), schedule=PoseSchedule(seed=1))
-    for model, node in zip(models, nodes, strict=True):
-        population.add_idle(model, node, IDLE)
-    view = ViewCone.from_camera(EYE, (0.0, 0.0, -1.0), (0.0, 1.0, 0.0), 0.9, SIZE[0] / SIZE[1])
-    pictures = []
-    definition = merged({'quality': {'temporalAA': 'off'}}, definition)
-    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', **definition) as context:
-        for step in steps:
-            population.update(step, EYE, view, mode=context)
-            pictures.append(drawn_image(context).astype(int))
-        passed = webgpu_pass(context)
-        planned = passed.prepare(context)
-        assert not context.windowsystem.device.messages
-        return pictures, planned, passed
-
-
 def test_posed_figures_are_held_by_the_store_and_drawn_in_its_runs():
-    _pictures, planned, passed = _drawn(True)
+    _pictures, planned, passed = drawn(True)
     posed = passed._store.posed_entries()
     assert len(posed) >= 2 and all(entry.static.skin is not None for entry in posed)
     runs = [each for each in planned.draws if each.run_key is not None and each.skin is not None]
@@ -59,8 +37,8 @@ def test_posed_figures_are_held_by_the_store_and_drawn_in_its_runs():
 @pytest.mark.parametrize('definition', [{}, {'shadowing': {'method': 'rays', 'figures': False}}], ids=['maps', 'traced'])
 def test_figures_from_the_store_are_drawn_as_figures_drawn_one_by_one(definition):
     steps = (0.0, 0.0, 0.0, 0.1, 0.1, 0.1)
-    stored, _planned, _passed = _drawn(True, steps=steps, **definition)
-    alone, _planned, passed = _drawn(False, steps=steps, **definition)
+    stored, _planned, _passed = drawn(True, steps=steps, **definition)
+    alone, _planned, passed = drawn(False, steps=steps, **definition)
     assert not passed._store.posed_entries()
     for held, single in zip(stored[3:], alone[3:], strict=True):
         assert np.abs(held - single).max() <= 2
@@ -69,8 +47,8 @@ def test_figures_from_the_store_are_drawn_as_figures_drawn_one_by_one(definition
 
 def test_figures_from_the_store_in_the_ray_scene_cast_the_shadows_figures_drawn_one_by_one_cast_into_maps():
     steps = (0.0, 0.0, 0.0, 0.1, 0.1, 0.1)
-    stored, planned, _passed = _drawn(True, steps=steps, shadowing={'method': 'rays'})
-    alone, _planned, _passed = _drawn(False, steps=steps, shadowing={'method': 'rays'})
+    stored, planned, _passed = drawn(True, steps=steps, shadowing={'method': 'rays'})
+    alone, _planned, _passed = drawn(False, steps=steps, shadowing={'method': 'rays'})
     assert not [each for each in planned.map_casters if each.skin is not None]
     for held, single in zip(stored[3:], alone[3:], strict=True):
         assert (np.abs(held - single).max(axis=2) > 40).mean() < 0.003
@@ -78,15 +56,15 @@ def test_figures_from_the_store_in_the_ray_scene_cast_the_shadows_figures_drawn_
 
 def test_the_motion_of_stored_figures_is_drawn_as_that_of_figures_drawn_one_by_one():
     steps = (0.0, 0.0, 0.0, 0.1, 0.1, 0.1, 0.1)
-    stored, planned, passed = _drawn(True, steps=steps, quality={'temporalAA': 'taa'})
-    alone, _planned, _passed = _drawn(False, steps=steps, quality={'temporalAA': 'taa'})
+    stored, planned, passed = drawn(True, steps=steps, quality={'temporalAA': 'taa'})
+    alone, _planned, _passed = drawn(False, steps=steps, quality={'temporalAA': 'taa'})
     assert any(each.run_key is not None and each.skin is not None for each in planned.motion_draws)
     for held, single in zip(stored[3:], alone[3:], strict=True):
         assert np.abs(held - single).max() <= 2
 
 
 def test_the_casters_of_stored_figures_are_one_set_of_columns_kept_while_the_figures_are_and_placed_each_frame():
-    _pictures, planned, passed = _drawn(True)
+    _pictures, planned, passed = drawn(True)
     split = passed.shadows.cast_figures(planned.stored_casters)
     figures = split.figures
     columns = passed.shadows.figure_casters(split)
@@ -103,7 +81,7 @@ def test_the_casters_of_stored_figures_are_one_set_of_columns_kept_while_the_fig
 
 def test_a_pose_the_cpu_holds_is_drawn_by_the_store_when_it_changes(monkeypatch):
     """The skinned bars are posed by matrices set on their meshes, which the store's figures place in the palette when their version moves."""
-    from tests.unit import webgpu_scenes as scenes
+    from tests.helpers import scenes
 
     def pictures(stored):
         renderoptions.set_env('OPENGLCONTEXT_STORED_FIGURES', '1' if stored else '0')
@@ -130,7 +108,7 @@ def test_a_pose_the_cpu_holds_is_drawn_by_the_store_when_it_changes(monkeypatch)
 def test_a_figure_that_arrives_between_the_frames_that_hold_shapes_is_drawn_alone_until_one_holds_it():
     from OpenGLContext.passes import devicedraw
     from OpenGLContext.scenegraph import basenodes
-    from tests.unit import webgpu_scenes as scenes
+    from tests.helpers import scenes
 
     children = scenes.two_skinned_bars_in_two_poses()
     later = basenodes.Transform(translation=(0.0, 0.0, -1.0), children=[scenes.skinned_bar([np.eye(4), scenes.bend(0.3)])])
@@ -151,7 +129,7 @@ def test_a_figure_that_arrives_between_the_frames_that_hold_shapes_is_drawn_alon
 
 
 def test_a_figure_not_posed_yet_is_drawn_at_rest_alone_and_held_once_it_is_posed():
-    from tests.unit import webgpu_scenes as scenes
+    from tests.helpers import scenes
 
     children = scenes.a_skinned_bar_before_it_is_posed()
     bar = children[-1].geometry
@@ -173,16 +151,16 @@ def test_figures_with_a_state_of_their_own_move(monkeypatch):
     from OpenGLContext.scenegraph import basenodes
     from OpenGLContext.scenegraph.fog import LocalFog
 
-    original = _two_figures
+    original = two_figures
 
     def fogged():
         children, nodes, models = original()
         return [LocalFog(visibilityRange=200.0, color=(0.5, 0.5, 0.5)), basenodes.Group(children=children)], nodes, models
 
     steps = (0.0, 0.0, 0.0, 0.1, 0.1)
-    clear, _planned, _passed = _drawn(False, steps=steps)
-    monkeypatch.setitem(globals(), '_two_figures', fogged)
-    pictures, planned, _passed = _drawn(True, steps=steps)
+    clear, _planned, _passed = drawn(False, steps=steps)
+    monkeypatch.setattr(vulkan_stored_figures, 'two_figures', fogged)
+    pictures, planned, _passed = drawn(True, steps=steps)
     assert len([each for each in planned.draws if each.skin is not None]) == 2
     moved, expected = ((np.abs(each[4] - each[2]).max(axis=2) > 8).sum() for each in (pictures, clear))
     assert expected > 100 and moved == pytest.approx(expected, rel=0.25)

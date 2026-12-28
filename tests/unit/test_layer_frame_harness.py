@@ -7,25 +7,17 @@ import sys
 import numpy as np
 import pytest
 
-from OpenGLContext.testing.glcontext import profile_unavailable
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import draw_scene, drawn_image, scene_context
 from tests.helpers import _layer_frame_harness as harness
 
-
-@pytest.fixture(autouse=True)
-def core():
-    refused = profile_unavailable('core')
-    if refused:
-        pytest.skip(refused)
+pytestmark = pytest.mark.needs_api('gl')
 
 
 @pytest.mark.parametrize('name', sorted(harness.SCENES))
 def test_each_scene_draws_a_picture(name, monkeypatch):
     monkeypatch.setenv('BENCH_SIZE', '64x48')
     children, options = harness.scene_for(name)
-    with scene_context(children, size=harness.size(), **options) as context:
-        for _ in range(3):
-            image = drawn_image(context)
+    image = draw_scene(children, size=harness.size(), frames=3, **options)
     assert np.asarray(image).std() > 0.5, 'the scene draws nothing but a flat colour'
 
 

@@ -6,7 +6,6 @@ here is wgpu's own: ``GPUDevice.destroy`` takes a device away as a driver reset 
 when the device is next used.
 """
 
-import contextlib
 import logging
 
 import numpy as np
@@ -16,13 +15,7 @@ from OpenGLContext.render.device import BufferUsage, DeviceClosed, DeviceUnavail
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.testing.glcontext import webgpu_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
-
-
-def lose(device):
-    """Take ``device`` away as a driver does, and make wgpu report it: it logs the records when the device is next used."""
-    device.wgpu.destroy()
-    with contextlib.suppress(Exception):
-        device.wgpu.create_command_encoder()
+from tests.helpers.webgpu_device_loss import lose
 
 
 def report_loss(reason='Unknown', message='the GPU was reset'):

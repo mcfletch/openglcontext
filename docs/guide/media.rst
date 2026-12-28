@@ -901,7 +901,7 @@ blend or depth mode, or a geometry that blends in order) cuts the run. It is dra
    :caption: OpenGLContext/passes/webgpupass.py, WebGPUPass.plan_steps
 
 A weighted step is two passes: a render pass into the two targets, which clears them, and the composite. So a frame has one such pair for each weighted run. With one run, the passes of a frame of three overlapping veils are the colour pass, the weighted pass (``rgba16float`` with one extra attachment, clearing) and ``webgpuoit.compose``. With a text between two veils
-(``tests/unit/webgpu_scenes.veils_and_text``), the list has two pairs: colour pass, weighted pass, composite, the pass of the text, weighted pass, composite. Each weighted step reuses the same two targets and clears them. A debug read of ``oit.accumulated`` or ``oit.weights`` shows the **last** run of the frame.
+(``tests/helpers/scenes/order_independent_transparency.veils_and_text``), the list has two pairs: colour pass, weighted pass, composite, the pass of the text, weighted pass, composite. Each weighted step reuses the same two targets and clears them. A debug read of ``oit.accumulated`` or ``oit.weights`` shows the **last** run of the frame.
 A frame that draws into a captured view (a mirror, a zone's probe, each face of a cube) or into each part of an X3D layer stack has its own runs there, and composites into that view's colour target (``draw_frame``, where ``targets.compose(frame, held.color, face or 0)`` follows the pass of each weighted step).
 The targets are made once for each size and kept; a frame with no blended draw makes none.
 

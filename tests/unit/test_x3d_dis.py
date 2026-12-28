@@ -39,15 +39,14 @@ def test_it_is_bounded_by_its_placed_children():
 
 def test_a_document_of_one_draws(gl_context):
     from OpenGLContext.loaders.loader import Loader  # noqa: PLC0415 kept with its use
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
+    from OpenGLContext.testing.scenes import draw_scene  # noqa: PLC0415 GL
     scene = Loader.loads(b'''<X3D version="4.0"><Scene>
       <Background skyColor="0 0 0"/><Viewpoint position="0 0 6"/>
       <EspduTransform translation="0 0 0" networkMode="standAlone">
         <Shape><Appearance><UnlitMaterial emissiveColor="1 1 1"/></Appearance><Box/></Shape>
       </EspduTransform>
     </Scene></X3D>''', 'scene.x3d')
-    with scene_context(scene, size=(48, 48)) as context:
-        image = drawn_image(context)
+    image = draw_scene(scene, size=(48, 48))
     assert image[24, 24].max() > 128
 
 

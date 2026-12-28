@@ -24,6 +24,7 @@ from OpenGLContext.passes.reflectionplanner import ReflectionPlanner
 from OpenGLContext.passes.reflectiontiles import Budget
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.water.surface import WaterStyle
+from tests.helpers.cameras import perspective
 
 #: A unit quad in its own xy plane, facing +z by its winding.
 QUAD = np.array([(-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0)], 'f')
@@ -72,18 +73,6 @@ def _plain_record():
     shape = Shape(geometry=mesh, appearance=Appearance(
         material=PhysicalMaterial(metallic=1.0, roughness=0.0)))
     return ((False,), None, np.identity(4, 'f'), None, (), shape)
-
-
-def _perspective(near=0.1, far=100.0, fov=1.0, aspect=1.0):
-    """A row-vector perspective projection, as the engine's matrices are."""
-    f = 1.0 / np.tan(fov / 2.0)
-    column = np.array([
-        [f / aspect, 0, 0, 0],
-        [0, f, 0, 0],
-        [0, 0, (far + near) / (near - far), 2 * far * near / (near - far)],
-        [0, 0, -1, 0],
-    ], 'd')
-    return column.T
 
 
 def _look_at(eye, target, up=(0.0, 1.0, 0.0)):
@@ -195,7 +184,7 @@ VIEW_RECT = (0, 0, 400, 200)
 
 def test_a_mirror_in_the_middle_of_the_view_covers_the_middle():
     view = _look_at((0.0, 0.0, 10.0), (0.0, 0.0, 0.0))
-    projection = _perspective(aspect=2.0)
+    projection = perspective(1.0, aspect=2.0)
     rect = reflection.screen_rect(reflection.box_corners(QUAD), view @ projection)
     x0, y0, x1, y1 = rect
     assert x0 == pytest.approx(-x1) and y0 == pytest.approx(-y1)
@@ -205,7 +194,7 @@ def test_a_mirror_in_the_middle_of_the_view_covers_the_middle():
 def test_a_mirror_behind_the_camera_covers_nothing():
     view = _look_at((0.0, 0.0, -10.0), (0.0, 0.0, -20.0))
     assert reflection.screen_rect(reflection.box_corners(QUAD),
-                                  view @ _perspective()) is None
+                                  view @ perspective(1.0)) is None
 
 
 def test_a_mirror_the_camera_stands_beside_covers_the_whole_view():
@@ -213,7 +202,7 @@ def test_a_mirror_the_camera_stands_beside_covers_the_whole_view():
     view = _look_at((0.0, 0.0, 0.5), (0.0, 0.0, -1.0))
     big = QUAD * 5.0
     assert reflection.screen_rect(reflection.box_corners(big),
-                                  view @ _perspective()) == (-1.0, -1.0, 1.0, 1.0)
+                                  view @ perspective(1.0)) == (-1.0, -1.0, 1.0, 1.0)
 
 
 def test_the_crop_takes_a_rectangle_of_the_screen_to_the_whole_of_a_tile():
@@ -234,7 +223,7 @@ def _wall_mirror():
 def _plan(record, eye=(1.0, 1.6, 3.0), target=(0.0, 1.5, -5.0), scale=0.5,
           view_rect=VIEW_RECT):
     view = _look_at(eye, target)
-    projection = _perspective(aspect=view_rect[2] / view_rect[3])
+    projection = perspective(1.0, aspect=view_rect[2] / view_rect[3])
     plane = reflection.surface_plane(record)
     corners = reflection.world_corners(reflection.local_plane(record), record[2])
     return view, projection, reflection.plan_mirror(
@@ -341,7 +330,7 @@ def test_a_polished_textured_floor_is_a_mirror():
     material.reflector = reflection.reflector_for(record)
     record[5].appearance.material = material
     view = _look_at((1.0, 1.6, 3.0), (0.0, 1.5, -5.0))
-    projection = _perspective(aspect=2.0)
+    projection = perspective(1.0, aspect=2.0)
     frame = ViewFrame(View(), None, VIEW_RECT, view, projection, view @ projection, None)
     frame.toRender = [record]
     plan = ReflectionPlanner().plan([frame], (512, 512),
@@ -522,7 +511,7 @@ def test_a_mesh_drawn_with_its_own_material_is_as_rough_as_that_material():
     record = ((False,), None, np.asarray(_placement(translate=(0.0, 1.5, -5.0)), 'f'),
               None, (), shape)
     view = _look_at((1.0, 1.6, 3.0), (0.0, 1.5, -5.0))
-    projection = _perspective(aspect=2.0)
+    projection = perspective(1.0, aspect=2.0)
     frame = ViewFrame(View(), None, VIEW_RECT, view, projection, view @ projection, None)
     frame.toRender = [record]
     plan = ReflectionPlanner().plan([frame], (512, 512),
@@ -553,7 +542,7 @@ def test_a_floor_under_a_level_camera_covers_the_view_below_the_horizon():
     """Half the floor is behind the camera, and still it covers only the
     lower half of the view, not all of it."""
     view = _look_at((0.0, 1.6, 0.0), (0.0, 1.6, -10.0))
-    rect = reflection.screen_rect(_floor_corners(), view @ _perspective())
+    rect = reflection.screen_rect(_floor_corners(), view @ perspective(1.0))
     x0, y0, x1, y1 = rect
     assert (x0, y0, x1) == pytest.approx((-1.0, -1.0, 1.0))
     assert -0.2 < y1 < 0.0
@@ -562,18 +551,18 @@ def test_a_floor_under_a_level_camera_covers_the_view_below_the_horizon():
 def test_a_mirror_off_to_one_side_and_behind_covers_only_its_side():
     view = _look_at((0.0, 0.0, 0.0), (0.0, 0.0, -10.0))
     wall = reflection.box_corners(np.array([(3.0, -1.0, -10.0), (3.0, 1.0, 10.0)]))
-    x0, y0, x1, y1 = reflection.screen_rect(wall, view @ _perspective())
+    x0, y0, x1, y1 = reflection.screen_rect(wall, view @ perspective(1.0))
     assert x0 > 0.0 and x1 == pytest.approx(1.0)
 
 
 def test_several_boxes_with_corners_behind_the_camera_are_clipped_each():
     view = _look_at((0.0, 1.6, 0.0), (0.0, 1.6, -10.0))
     corners = np.concatenate([_floor_corners(), _floor_corners() + (0.0, 0.0, 30.0)])
-    x0, y0, x1, y1 = reflection.screen_rect(corners, view @ _perspective())
+    x0, y0, x1, y1 = reflection.screen_rect(corners, view @ perspective(1.0))
     assert y1 < 0.0
 
 
 def test_a_mirror_wholly_behind_the_camera_plane_covers_nothing():
     view = _look_at((0.0, 0.0, 0.0), (0.0, 0.0, -10.0))
     behind = reflection.box_corners(np.array([(-1.0, -1.0, 1.0), (1.0, 1.0, 3.0)]))
-    assert reflection.screen_rect(behind, view @ _perspective()) is None
+    assert reflection.screen_rect(behind, view @ perspective(1.0)) is None

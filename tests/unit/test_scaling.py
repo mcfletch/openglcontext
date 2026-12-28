@@ -18,10 +18,10 @@ from OpenGLContext.passes.reflectiontiles import Budget
 from OpenGLContext.scenegraph.reflector import PlanarReflector
 from OpenGLContext.scenegraph.zone import Zone, ZoneEnvironment
 from OpenGLContext.testing.scaling import check_scaling, python_call_sites, python_calls
-from tests.unit.test_ground_cover import _cover, _species
-from tests.unit.test_pbr_zones import Box, ZonedPass, at
-from tests.unit.test_reflection_planner import ATLAS, _behind, _frame, _mirror
-from tests.unit.test_zone_layers import place, room
+from tests.helpers.ground_cover import _cover, _species
+from tests.helpers.pbr_zones import Box, ZonedPass, at
+from tests.helpers.reflection_planner import ATLAS, behind, _frame, _mirror
+from tests.helpers.zone_layers import place, room
 
 # --- zones ------------------------------------------------------------------
 
@@ -145,7 +145,7 @@ def test_mirrors_facing_mirrors_plan_a_bounded_number_of_bounces():
     """A hall of mirrors followed three bounces deep: not mirrors cubed."""
     def prepare(mirrors):
         front = [_mirror(x=2.0 * index) for index in range(mirrors)]
-        back = [_behind(2.0 * index) for index in range(mirrors)]
+        back = [behind(2.0 * index) for index in range(mirrors)]
         planner, frame = ReflectionPlanner(), _frame(front)
         budget = Budget(views=4, separate_views=2, texels=10 ** 9)
 

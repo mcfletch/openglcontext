@@ -18,23 +18,11 @@ from OpenGLContext.move.physicswalk import PhysicsWalkMixin, yaw_from_orientatio
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.transform import Transform
 from OpenGLContext.move.viewplatform import ViewPlatform
-from OpenGLContext import quaternion
 from OpenGLContext.move.navigation import NavigationManager
 from OpenGLContext.move.viewplatformmixin import ViewPlatformMixin
 from OpenGLContext.physics.proxy import Proxy
-from OpenGLContext.physics.service import Physics
-from OpenGLContext.physics.settings import PhysicsDefinition
 from OpenGLContext.scenegraph.zone import Zone, ZoneGravity
-
-
-#: The physics services the hosts of a test made, closed after it.
-_SERVICES = []
-
-
-def close_services():
-    """Close the services ``_service`` made, and stop holding them."""
-    while _SERVICES:
-        _SERVICES.pop().close()
+from tests.helpers.physicswalk import Host, quad, close_services
 
 
 @pytest.fixture(autouse=True)
@@ -43,26 +31,11 @@ def _close_services():
     close_services()
 
 
-def _service():
-    """A physics service stepped in the frame, as a capture's is."""
-    made = Physics(PhysicsDefinition(mode='inline'))
-    _SERVICES.append(made)
-    return made
-
-
 # -- worlds to walk in -------------------------------------------------------
-
-def _quad(size=20.0, y=0.0):
-    """A ``size`` x ``size`` floor quad centred on the origin at height ``y``."""
-    h = size / 2.0
-    return basenodes.Shape(geometry=basenodes.IndexedFaceSet(
-        coord=basenodes.Coordinate(point=[
-            (-h, y, -h), (h, y, -h), (h, y, h), (-h, y, h)]),
-        coordIndex=[0, 1, 2, 3, -1]))
 
 
 def _floor_scene():
-    return Transform(children=[_quad()])
+    return Transform(children=[quad()])
 
 
 def _wall_scene():
@@ -91,77 +64,10 @@ def _hollow_scene(gap=2.0, size=20.0):
 
 # -- the smallest host the mix-in can be added to ----------------------------
 
-class _Manager:
-    """Stands in for the free-fly movement manager, recording bind/unbind."""
-
-    def __init__(self):
-        self.bound = True
-
-    def bind(self, _context):
-        self.bound = True
-
-    def unbind(self, _context):
-        self.bound = False
-
-
-class _Platform:
-    """A view platform the avatar can be seated at and read back from."""
-
-    def __init__(self, position=(0.0, 0.0, 0.0)):
-        self.position = np.array(tuple(position) + (1.0,), dtype='d')
-        self.quaternion = quaternion.fromXYZR(0, 1, 0, 0)
-
-    def setPosition(self, position):
-        self.position = np.array(tuple(position) + (1.0,), dtype='d')
-
-    def setOrientation(self, orientation):
-        x, y, z, r = orientation
-        self.quaternion = quaternion.fromXYZR(x, y, z, r)
-
-    forward = ViewPlatform.forward
-
-
-def _Definition():
-    """A definition with no modes that move a body yet, as a viewer starts."""
-    return ContextDefinition(navigation=Navigation(modes=['examine']))
-
-
-class _Host(PhysicsWalkMixin):
-    """A context that has never heard of glTF, with walking mixed in."""
-
-    def __init__(self, scene=None):
-        self.sg = scene
-        self.physics = _service()
-        self.platform = _Platform()
-        self.movementManager = _Manager()
-        self.contextDefinition = _Definition()
-        self.handlers = []
-        self.redraws = 0
-        self.modeChanges = 0
-
-    def getViewPlatform(self):
-        return self.platform
-
-    def addEventHandler(self, kind, name=None, function=None, **named):
-        self.handlers.append((kind, name, named.get('state'), function))
-
-    def triggerRedraw(self, count):
-        self.redraws += count
-
-    def getNavigation(self):
-        return None
-
-    def updateNavigation(self, dt):
-        pass
-
-    def onPhysicsModeChanged(self):
-        super().onPhysicsModeChanged()
-        self.modeChanges += 1
-
 
 def _started(scene=None):
     """A host with the toggle key bound and the free-fly manager remembered."""
-    host = _Host(scene if scene is not None else _floor_scene())
+    host = Host(scene if scene is not None else _floor_scene())
     host.setupPhysics()
     return host
 
@@ -174,7 +80,7 @@ class TestAvailableEverywhere:
         assert issubclass(ViewPlatformMixin, PhysicsWalkMixin)
 
     def test_a_context_that_never_walks_starts_switched_off(self):
-        host = _Host(_floor_scene())
+        host = Host(_floor_scene())
         assert host.physicsPlatform is None
         assert host.physicsWalking is False
 
@@ -283,12 +189,12 @@ class TestEnableAndDisable:
         assert host.movementManager is not None
 
     def test_a_host_with_no_scenegraph_at_all_refuses(self):
-        host = _Host(None)
+        host = Host(None)
         host.setupPhysics()
         assert host.enablePhysics(True) is False
 
     def test_setup_can_start_walking_immediately(self):
-        host = _Host(_floor_scene())
+        host = Host(_floor_scene())
         assert host.setupPhysics(enable=True) is True
         assert host.physicsWalking is True
 
@@ -321,7 +227,7 @@ class TestBuildPhysicsWorldSeam:
         assert host.physics.raycast((0.0, 5.0, 0.0), (0.0, -1.0, 0.0), 10.0).body is floor
 
     def test_a_service_with_no_colliders_is_given_the_scenes(self):
-        host = _Host(_floor_scene())
+        host = Host(_floor_scene())
         host.physics.set_config(host.physics.definition.replaced(colliders='none', enabled=False))
         assert host.buildPhysicsWorld() is not None
         assert host.physics.definition.colliders == 'scene'
@@ -330,7 +236,7 @@ class TestBuildPhysicsWorldSeam:
     def test_a_host_may_supply_bodies_of_its_own(self):
         """A terrain or level context has its own bodies; they never come from `sg`."""
 
-        class _OwnWorld(_Host):
+        class _OwnWorld(Host):
             def buildPhysicsWorld(self):
                 self.physics.add_static(Transform(translation=(0.0, -0.5, 0.0)),
                                         Proxy.box((20.0, 1.0, 20.0)))
@@ -351,7 +257,7 @@ class TestBuildPhysicsWorldSeam:
         assert PhysicsWalkMixin.physicsAvatarScale(zero, zero) > 0.0
 
     def test_capabilities_scale_with_the_avatar(self):
-        host = _Host(None)
+        host = Host(None)
         small = host.characterCapabilities(0.5)
         full = host.characterCapabilities(1.0)
         assert small.walkSpeed == pytest.approx(full.walkSpeed / 2.0)
@@ -388,7 +294,7 @@ class TestSpawnAvatar:
         assert character.grounded and not character.stuck
 
     def test_a_preferred_viewpoint_sets_the_initial_heading(self):
-        class _Facing(_Host):
+        class _Facing(Host):
             def physicsSpawnViewpoints(self):
                 return [basenodes.Viewpoint(position=(2.0, 1.6, 2.0),
                                             orientation=(0, 1, 0, 1.5))]
@@ -444,7 +350,7 @@ class TestSpawnAvatar:
         assert float(feet[1]) == pytest.approx(0.5, abs=0.05)
 
     def test_a_building_is_entered_on_its_ground_floor(self):
-        host = _started(Transform(children=[_quad(), _quad(y=3.0)]))
+        host = _started(Transform(children=[quad(), quad(y=3.0)]))
         host.enablePhysics(True)
         feet = host.physicsPlatform.managed.position
         assert float(feet[1]) == pytest.approx(0.0, abs=0.05)
@@ -575,7 +481,7 @@ class TestYawFromOrientation:
             assert np.allclose(looks, faces, atol=1e-9), r
 
 
-class _NavigatingHost(_Host):
+class _NavigatingHost(Host):
     """A host with a real navigation manager over the declared movement modes."""
 
     navigation = None
@@ -664,7 +570,7 @@ class TestTheClock:
 
 class TestClearance:
     def capabilities(self):
-        return _Host(None).characterCapabilities(1.0)
+        return Host(None).characterCapabilities(1.0)
 
     def test_open_ground_is_clear_in_every_direction(self):
         host = _started()
@@ -674,12 +580,12 @@ class TestClearance:
     def test_a_wall_beside_the_avatar_closes_one_direction(self):
         wall = Transform(translation=(0.8, 1.0, 0.0), children=[basenodes.Shape(
             geometry=basenodes.Box(size=(0.2, 2.0, 4.0)))])
-        host = _started(Transform(children=[_quad(), wall]))
+        host = _started(Transform(children=[quad(), wall]))
         host.buildPhysicsWorld()
         assert physicswalk.clearance(host.physics, (0.0, 0.9, 0.0), self.capabilities()) == 3
 
     def test_a_floor_steeper_than_the_slope_limit_is_not_one(self):
-        ramp = Transform(rotation=(0, 0, 1, 1.2), children=[_quad(size=6.0)])
+        ramp = Transform(rotation=(0, 0, 1, 1.2), children=[quad(size=6.0)])
         host = _started(Transform(children=[ramp]))
         host.buildPhysicsWorld()
         capabilities = self.capabilities()
@@ -707,8 +613,8 @@ class TestCollisionGroups:
     """A world with Collision groups gives the avatar a body their touches report"""
 
     def test_a_world_with_groups_reports_the_avatars_touches(self):
-        group = basenodes.Collision(children=[_quad(size=4.0, y=3.0)])
-        host = _started(Transform(children=[_quad(), group]))
+        group = basenodes.Collision(children=[quad(size=4.0, y=3.0)])
+        host = _started(Transform(children=[quad(), group]))
         host.enablePhysics(True)
         reporter = host.physicsCollisionReporter
         assert reporter is not None and reporter.walker is host.physicsPlatform.managed
@@ -725,7 +631,7 @@ class TestCollisionGroups:
         wall = Transform(translation=(1.2, 1.0, 0.0), children=[basenodes.Shape(
             geometry=basenodes.Box(size=(0.6, 2.0, 4.0)))])
         group = basenodes.Collision(children=[wall])
-        host = _started(Transform(children=[_quad(), group]))
+        host = _started(Transform(children=[quad(), group]))
         host.enablePhysics(True)
         host.physicsPlatform.bind((-1.0, 0.9, 0.0))
         host.stepPhysics(0.05)
@@ -746,19 +652,19 @@ class TestNavigationAvatar:
     """A bound NavigationInfo's avatarSize sizes the walking avatar"""
 
     def test_the_avatar_takes_the_documents_size(self):
-        host = _Host(_floor_scene())
+        host = Host(_floor_scene())
         host.navigationAvatar = (0.4, 1.5, 0.3)
         found = host.characterCapabilities(scale=10.0)
         assert (found.radius, found.eyeHeight, found.stepHeight) == pytest.approx((0.4, 1.5, 0.3))
         assert found.standHeight > found.eyeHeight
 
     def test_without_one_the_avatar_is_sized_to_the_world(self):
-        host = _Host(_floor_scene())
+        host = Host(_floor_scene())
         found = host.characterCapabilities(scale=10.0)
         assert found.radius == pytest.approx(3.0)
 
 
-class _QueueHost(_Host):
+class _QueueHost(Host):
     """A host with a render queue, which steps the avatar in the frame."""
 
     def __init__(self, scene=None):

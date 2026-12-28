@@ -18,7 +18,7 @@ from OpenGLContext.contentpacks import ContentPack, ContentStore, archive, fetch
 from OpenGLContext.contentpacks.pack import human_bytes
 from OpenGLContext.loaders import resolver
 
-from . import test_contentpacks_fetch as fetched
+from tests.helpers import contentpacks_fetch as fetched
 
 #: The local HTTP server and the download cache the fetch tests use.
 served = fetched.served

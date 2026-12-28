@@ -13,6 +13,7 @@ from vrml.vrml97 import basenodes
 
 from OpenGLContext.scenegraph.text import pillowtext
 from OpenGLContext.scenegraph.text.fontprovider import TTFFontProvider
+from tests.helpers.cameras import perspective
 
 
 @pytest.fixture(scope='module')
@@ -169,17 +170,6 @@ def test_more_pixels_per_unit_is_a_larger_image_of_the_same_extent(regular):
 def test_an_empty_line_has_no_image(regular):
     line = pillowtext.draw_line(regular, '', size=1.0, pixels_per_unit=32)
     assert line.image is None
-
-
-def perspective(fov_y, near=0.1, far=100.0):
-    """A row-vector perspective projection, as the engine's matrices are"""
-    f = 1.0 / np.tan(fov_y / 2.0)
-    m = np.zeros((4, 4))
-    m[0, 0] = m[1, 1] = f
-    m[2, 2] = (far + near) / (near - far)
-    m[2, 3] = -1.0
-    m[3, 2] = 2.0 * far * near / (near - far)
-    return m
 
 
 def at_distance(distance):

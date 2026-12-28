@@ -8,9 +8,8 @@ import pytest
 pytest.importorskip('OpenGL.vk')
 
 from OpenGLContext.backends.vulkan import encoders as vulkan_encoders  # noqa: E402 after the skip
-from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
-from tests.unit import test_vulkan_mesh_plans as meshes  # noqa: E402 after the skip
+from tests.helpers import vulkan_mesh_plans as meshes  # noqa: E402 after the skip
 from tests.unit.requirednative import native_core, use_core
 from OpenGLContext import nativecore
 
@@ -21,12 +20,7 @@ SIZE = meshes.SIZE
 pytestmark = pytest.mark.usefixtures('built_at_once')
 
 
-@pytest.fixture
-def available(monkeypatch):
-    reason = vulkan_unavailable(prefer='software')
-    if reason:
-        pytest.skip(reason)
-    monkeypatch.setenv('OPENGLCONTEXT_VULKAN_VALIDATION', '1')
+NEEDS_VULKAN = pytest.mark.needs_api('vulkan', prefer='software', validation=True)
 
 
 def test_the_rows_of_a_device_with_no_native_loop_are_the_runs_of_each_list_in_order():
@@ -47,7 +41,8 @@ def test_the_rows_of_a_device_with_no_native_loop_are_the_runs_of_each_list_in_o
                      ('zero', [('second', 0, 'indirect', 100, 4)])]
 
 
-def test_runs_are_recorded_by_the_calls_that_record_them_together(available, monkeypatch):
+@NEEDS_VULKAN
+def test_runs_are_recorded_by_the_calls_that_record_them_together(monkeypatch):
     rows, singly = [], []
     encoder = vulkan_encoders._VulkanRenderEncoder
     original = encoder.draw_run_rows
@@ -63,7 +58,8 @@ def test_runs_are_recorded_by_the_calls_that_record_them_together(available, mon
 
 @pytest.mark.parametrize('definition', [{}, {'shadows': True}, {'occlusion': {'method': 'rays'}, 'shadowing': {'method': 'rays'}}, {'quality': {'temporalAA': 'taa'}}],
                          ids=['plain', 'shadows', 'traced', 'taa'])
-def test_runs_recorded_by_rows_are_the_picture_of_runs_recorded_by_the_device_with_no_native_loop(available, monkeypatch, definition):
+@NEEDS_VULKAN
+def test_runs_recorded_by_rows_are_the_picture_of_runs_recorded_by_the_device_with_no_native_loop(monkeypatch, definition):
     together = meshes.picture(**definition)
     use_core(monkeypatch, None)
     alone = meshes.picture(**definition)

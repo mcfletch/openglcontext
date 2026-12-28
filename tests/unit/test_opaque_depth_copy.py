@@ -151,7 +151,7 @@ def _volume_frame(blit):
     from OpenGLContext.scenegraph import basenodes
     from OpenGLContext.scenegraph.volumedata import VolumeData
     from OpenGLContext.testing.scenes import drawn_image, scene_context
-    from tests.unit.test_volume_render_gl import opaque_box, uniform
+    from tests.helpers.volume_render_gl import opaque_box, uniform
     scene = [VolumeData(dimensions=(4, 4, 4), voxels=uniform(40)), opaque_box((1, 0, 0), 0.0),
              basenodes.Background(skyColor=[(0, 0, 0)])]
     with scene_context(scene, size=(64, 64), drawing={'opaqueDepthBlit': blit},

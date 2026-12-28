@@ -8,7 +8,7 @@ from OpenGLContext.bin import x3d_nurbs
 from OpenGLContext.loaders import background
 from OpenGLContext.scenegraph import nurbsinterpolators, nurbsx3d
 from OpenGLContext.scenegraph.scenegraph import X3DScene
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import draw_scene
 
 
 @pytest.fixture(scope='module')
@@ -62,10 +62,7 @@ def test_the_t_key_scales_the_tessellation(demo):
 
 
 def test_it_draws(gl_context, demo):
-    with scene_context(demo.scene, size=(160, 90)) as context:
-        for _ in range(3):
-            context.OnDraw(force=1)
-        image = drawn_image(context).astype(int)
+    image = draw_scene(demo.scene, size=(160, 90), frames=4).astype(int)
     # gold, brass and brick are all warmer than the sky and the floor's shadow
     warm = (image[:, :, 0] > image[:, :, 2] + 40)
     assert warm.mean() > 0.05

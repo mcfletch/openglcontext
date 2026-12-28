@@ -29,15 +29,11 @@ def memory(request):
 
 
 @pytest.fixture
-def device(memory):
-    reason = vulkan_unavailable()
-    if reason:
-        pytest.skip(reason)
+def device(memory, open_vulkan_device):
     # Stream buffers the host writes in place, as on a device with one kind of memory, which these tests are of; a memory layout
     # of a discrete card has its own placements, which the device takes from the layout.
-    made = VulkanDevice.create(audit='on', memory=memory, placement=None if memory else 'unified')
-    yield made
-    made.close()
+    with open_vulkan_device(prefer='', audit='on', memory=memory, placement=None if memory else 'unified') as made:
+        yield made
 
 
 class Thing:

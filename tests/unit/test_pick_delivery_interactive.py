@@ -9,42 +9,12 @@ opened appears when the pointer next moves, seconds later.
 
 import pytest
 
-from OpenGLContext.testing import glcontext
 from OpenGLContext.testing.display import display_available
-from OpenGLContext.testing.paths import tests_root
-
-TESTS_DIR = tests_root(__file__)
-TARGET = TESTS_DIR / "helpers" / "ondemand_click_target.py"
-CLICK_MARKER = "PICKED_CLICK_DISPATCHED"
+from tests.helpers.interactive_clicks import assert_picked_click_reaches_application
 
 
 @pytest.mark.interactive
 @pytest.mark.skipif(not display_available(), reason="no GL render target available")
 def test_picked_click_reaches_an_on_demand_application(interactive_runner):
     """One click, through the selection pass, with nothing else asking to draw."""
-    refusal = glcontext.profile_unavailable('core')
-    if refusal:
-        pytest.skip(refusal)
-    events = [
-        # The first frame compiles the programs, which takes several seconds with no shader cache.
-        {'type': 'wait', 'duration': 8.0},
-        {'type': 'mousebutton', 'x': 200, 'y': 200, 'button': 0, 'state': 1,
-         'pick': True},
-        # Until the handler has run: a click that waits for an unrelated redraw never
-        # comes, and a slow machine (a run under coverage tracing) is given the time.
-        {'type': 'wait_for_output', 'text': CLICK_MARKER, 'timeout': 40.0},
-    ]
-
-    result = interactive_runner(
-        TARGET,
-        events=events,
-        env={'OPENGLCONTEXT_PROFILE': 'core', 'OPENGLCONTEXT_BACKEND': 'glfw'},
-        timeout=90,
-    )
-
-    assert CLICK_MARKER in result.stdout, (
-        "a picked click never reached the handler of an application that "
-        "renders only on demand.\n"
-        f"returncode={result.returncode} timed_out={result.timed_out}\n"
-        f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
-    )
+    assert_picked_click_reaches_application(interactive_runner)

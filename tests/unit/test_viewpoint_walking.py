@@ -13,14 +13,14 @@ from OpenGLContext.move.viewplatform import ViewPlatform
 from OpenGLContext.passes import viewpointbinding
 from OpenGLContext.scenegraph.basenodes import NavigationInfo, Viewpoint, sceneGraph
 
-from tests.unit.test_physicswalk import _Host, _quad, close_services
-from tests.unit.test_viewpoint_transition import _Path
+from tests.helpers.physicswalk import Host, quad, close_services
+from tests.helpers.viewpoint_transition import Path
 
 #: A turn about x by this much looks 0.5 radians below the horizon.
 LOOKING_DOWN = (1, 0, 0, -0.5)
 
 
-class _Walker(_Host):
+class _Walker(Host):
     """A walking host drawn the way the main loop draws one"""
 
     def __init__(self, scene):
@@ -63,9 +63,9 @@ def clock(monkeypatch):
 
 def _walking(*viewpoints, info=None):
     """A host walking a floor, its camera at the first of `viewpoints`"""
-    children = [_quad()] + ([info] if info is not None else []) + list(viewpoints)
+    children = [quad()] + ([info] if info is not None else []) + list(viewpoints)
     scene = sceneGraph(children=children)
-    scene.viewpointPaths = tuple(_Path((scene, view)) for view in viewpoints)
+    scene.viewpointPaths = tuple(Path((scene, view)) for view in viewpoints)
     if info is not None:
         info.set_bind = True
     host = _Walker(scene)
@@ -190,7 +190,7 @@ def test_a_bind_and_its_arrival_are_marked(clock):
 def test_free_flight_is_marked_too(clock):
     first, second = _views()
     scene = sceneGraph(children=[first, second])
-    scene.viewpointPaths = (_Path((scene, first)), _Path((scene, second)))
+    scene.viewpointPaths = (Path((scene, first)), Path((scene, second)))
     host = _Walker(scene)
     host.frame()
     second.set_bind = True
@@ -203,7 +203,7 @@ def test_a_transition_asks_for_its_first_frame(clock):
     """Nothing else draws a still scene, and the transition moves only when drawn"""
     first, second = _views()
     scene = sceneGraph(children=[first, second])
-    scene.viewpointPaths = (_Path((scene, first)), _Path((scene, second)))
+    scene.viewpointPaths = (Path((scene, first)), Path((scene, second)))
     host = _Walker(scene)
     host.frame()
     asked = host.redraws

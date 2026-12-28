@@ -11,9 +11,8 @@ from OpenGLContext.passes.deviceshapes import DeviceShapes
 from OpenGLContext.passes.layerguard import FailureLog
 from OpenGLContext.passes.webgpupass import WebGPUPass
 from OpenGLContext.scenegraph import basenodes
-from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
-from tests.unit import webgpu_scenes as scenes
+from tests.helpers import scenes
 
 
 class Context:
@@ -35,13 +34,6 @@ def logged(caplog, words):
 def errors(caplog):
     with caplog.at_level(logging.ERROR, logger='OpenGLContext'):
         yield caplog
-
-
-@pytest.fixture
-def webgpu():
-    reason = api_unavailable('webgpu')
-    if reason:
-        pytest.skip(reason)
 
 
 class TestAZonesImageLight:
@@ -98,8 +90,9 @@ class TestAZonesImageLight:
             self.frame(environment, scenes.image_light())
 
 
+@pytest.mark.needs_api('webgpu')
 @pytest.mark.tolerates_failures
-def test_a_text_that_cannot_be_made_is_tried_again_when_it_is_edited(webgpu, monkeypatch, errors):
+def test_a_text_that_cannot_be_made_is_tried_again_when_it_is_edited(monkeypatch, errors):
     asked = []
 
     def text_draws(self, *args, **named):
@@ -117,8 +110,9 @@ def test_a_text_that_cannot_be_made_is_tried_again_when_it_is_edited(webgpu, mon
         assert len(asked) == 2
 
 
+@pytest.mark.needs_api('webgpu')
 @pytest.mark.tolerates_failures
-def test_a_generated_texture_that_cannot_be_drawn_is_logged_once(webgpu, monkeypatch, errors):
+def test_a_generated_texture_that_cannot_be_drawn_is_logged_once(monkeypatch, errors):
     monkeypatch.setattr(WebGPUPass, 'plan_capture', refuse)
     with scene_context(scenes.a_generated_cube_reflects_the_scene(), size=(32, 32), api='webgpu', ibl='off') as context:
         for _ in range(4):

@@ -10,10 +10,10 @@ from OpenGLContext.render import targets
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.appearance import Appearance
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
-from OpenGLContext.testing.glcontext import api_unavailable, profile_unavailable
+from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.layers import check_failing_layer
 from OpenGLContext.testing.scenes import drawn_image, scene_context
-from tests.unit.test_depth_prepass import _quad
+from tests.helpers.depth_prepass import quad
 from OpenGLContext.rendersettings import merged
 
 ENVIRONMENT = {'OPENGLCONTEXT_RENDERER': 'pbr', 'OPENGLCONTEXT_DEPTH_PREPASS': '0',
@@ -247,13 +247,6 @@ def test_a_refused_query_is_recorded_and_the_ring_issues_no_more(monkeypatch):
 
 # --- in the pass ---------------------------------------------------------------
 
-@pytest.fixture
-def core():
-    refused = profile_unavailable('core')
-    if refused:
-        pytest.skip(refused)
-
-
 def _shape(mesh, colour, static=True):
     mesh.static = static
     return basenodes.Shape(geometry=mesh, appearance=Appearance(material=PhysicalMaterial(baseColor=colour)))
@@ -261,10 +254,10 @@ def _shape(mesh, colour, static=True):
 
 def _scene(static=True):
     """A wall six metres across and, behind it, four quads it covers and one it does not"""
-    wall = _shape(_quad(half=3.0), (0.8, 0.2, 0.2), static)
-    behind = [_shape(_quad(x=x, y=y, z=-5.0, half=0.25), (0.2, 0.8, 0.2), static)
+    wall = _shape(quad(half=3.0), (0.8, 0.2, 0.2), static)
+    behind = [_shape(quad(x=x, y=y, z=-5.0, half=0.25), (0.2, 0.8, 0.2), static)
               for x, y in ((-0.8, -0.8), (0.8, -0.8), (-0.8, 0.8), (0.8, 0.8))]
-    beside = _shape(_quad(x=6.0, z=-5.0, half=0.6), (0.2, 0.2, 0.8), static)
+    beside = _shape(quad(x=6.0, z=-5.0, half=0.6), (0.2, 0.2, 0.8), static)
     return [basenodes.Viewpoint(position=(0, 0, 8)), wall, *behind, beside]
 
 
@@ -291,7 +284,8 @@ def _frames(temporal, scene=None, static=True, frames=14, environment=ENVIRONMEN
         return image, stats.opaque, stats.skipped
 
 
-def test_what_a_wall_hid_in_the_frames_before_is_left_undrawn_and_the_frame_is_the_same(core):
+@pytest.mark.needs_api('gl')
+def test_what_a_wall_hid_in_the_frames_before_is_left_undrawn_and_the_frame_is_the_same():
     culled, opaque, skipped = _frames(True, left_out=3)
     plain, plain_opaque, plain_skipped = _frames(False)
     assert plain_opaque == 6 and plain_skipped == 0
@@ -299,7 +293,8 @@ def test_what_a_wall_hid_in_the_frames_before_is_left_undrawn_and_the_frame_is_t
     assert np.array_equal(culled, plain)
 
 
-def test_the_same_wall_is_left_undrawn_where_every_shape_is_a_record_and_where_none_is(core):
+@pytest.mark.needs_api('gl')
+def test_the_same_wall_is_left_undrawn_where_every_shape_is_a_record_and_where_none_is():
     plain, _opaque, _skipped = _frames(False)
     for records in ('1', '0'):
         environment = {**ENVIRONMENT, 'OPENGLCONTEXT_SHAPE_RECORDS': records}
@@ -308,13 +303,14 @@ def test_the_same_wall_is_left_undrawn_where_every_shape_is_a_record_and_where_n
         assert np.array_equal(image, plain), records
 
 
-def test_shapes_drawn_in_an_instanced_group_are_drawn_and_not_counted_as_left_out(core):
-    shared = _quad(z=-5.0, half=0.25)
+@pytest.mark.needs_api('gl')
+def test_shapes_drawn_in_an_instanced_group_are_drawn_and_not_counted_as_left_out():
+    shared = quad(z=-5.0, half=0.25)
     shared.static = True
     look = Appearance(material=PhysicalMaterial(baseColor=(0.2, 0.8, 0.2)))
     group = [basenodes.Transform(translation=(x * 0.6 - 2.0, 0, 0), children=[
         basenodes.Shape(geometry=shared, appearance=look)]) for x in range(8)]
-    wall = _shape(_quad(half=3.0), (0.8, 0.2, 0.2))
+    wall = _shape(quad(half=3.0), (0.8, 0.2, 0.2))
     environment = {**ENVIRONMENT, 'OPENGLCONTEXT_INSTANCING': '1'}
     with scene_context([basenodes.Viewpoint(position=(0, 0, 8)), wall, *group], size=(128, 96), environment=environment,
                        drawing={'temporalVisibility': True}) as context:
@@ -324,14 +320,16 @@ def test_shapes_drawn_in_an_instanced_group_are_drawn_and_not_counted_as_left_ou
         assert stats.skipped + stats.opaque == 1 and stats.skipped <= 1
 
 
-def test_shapes_of_geometry_that_is_not_static_are_all_drawn(core):
+@pytest.mark.needs_api('gl')
+def test_shapes_of_geometry_that_is_not_static_are_all_drawn():
     image, opaque, skipped = _frames(True, static=False)
     plain, _, _ = _frames(False, static=False)
     assert skipped == 0 and opaque == 6
     assert np.array_equal(image, plain)
 
 
-def test_a_shape_whose_cover_is_taken_away_is_drawn_again_within_the_period(core):
+@pytest.mark.needs_api('gl')
+def test_a_shape_whose_cover_is_taken_away_is_drawn_again_within_the_period():
     scene = _scene()
     wall = scene[1]
     period = 4
@@ -343,7 +341,7 @@ def test_a_shape_whose_cover_is_taken_away_is_drawn_again_within_the_period(core
             if len(skipped) >= 16 and min(skipped[-period:]) >= 3:
                 break
         assert min(skipped[-period:]) >= 3
-        away = _quad(x=60.0, half=3.0)
+        away = quad(x=60.0, half=3.0)
         away.static = True
         wall.geometry = away
         taken = 0
@@ -355,13 +353,14 @@ def test_a_shape_whose_cover_is_taken_away_is_drawn_again_within_the_period(core
         assert renderpass.FLAT.stats.skipped == 0
         assert taken <= period + 3
     moved = _scene()
-    moved[1].geometry = _quad(x=60.0, half=3.0)
+    moved[1].geometry = quad(x=60.0, half=3.0)
     moved[1].geometry.static = True
     plain, _, _ = _frames(False, scene=moved)
     assert np.array_equal(image, plain)
 
 
-def test_every_shape_is_drawn_in_a_frame_the_camera_moved_far_in(core):
+@pytest.mark.needs_api('gl')
+def test_every_shape_is_drawn_in_a_frame_the_camera_moved_far_in():
     with scene_context(_scene()[1:], size=(128, 96), environment=ENVIRONMENT, drawing={'temporalVisibility': True}) as context:
         _drawn_until_left_out(context, 3, before=lambda: context.platform.setPosition((0.0, 0.0, 8.0)))
         assert renderpass.FLAT.stats.skipped >= 3
@@ -370,20 +369,23 @@ def test_every_shape_is_drawn_in_a_frame_the_camera_moved_far_in(core):
         assert renderpass.FLAT.stats.skipped == 0
 
 
-def test_nothing_is_left_out_or_queried_while_the_option_is_off(core):
+@pytest.mark.needs_api('gl')
+def test_nothing_is_left_out_or_queried_while_the_option_is_off():
     _image, opaque, skipped = _frames(False)
     assert skipped == 0 and opaque == 6
     assert _frames.tested == 0
 
 
-def test_the_environment_switch_turns_the_option_on(core):
+@pytest.mark.needs_api('gl')
+def test_the_environment_switch_turns_the_option_on():
     environment = {**ENVIRONMENT, 'OPENGLCONTEXT_TEMPORAL_VISIBILITY': '1'}
     with scene_context(_scene(), size=(128, 96), environment=environment) as context:
         _drawn_until_left_out(context, 3)
         assert renderpass.FLAT.stats.skipped >= 3 and context.contextDefinition.drawing.temporalVisibility
 
 
-def test_the_queries_are_deleted_with_the_pass(core):
+@pytest.mark.needs_api('gl')
+def test_the_queries_are_deleted_with_the_pass():
     with scene_context(_scene(), size=(128, 96), environment=ENVIRONMENT, drawing={'temporalVisibility': True}) as context:
         for _ in range(8):
             context.OnDraw(force=1)
@@ -393,7 +395,8 @@ def test_the_queries_are_deleted_with_the_pass(core):
         assert passing._tv_ring is None
 
 
-def test_queries_that_fail_are_switched_off_once_and_the_frames_are_drawn(core):
+@pytest.mark.needs_api('gl')
+def test_queries_that_fail_are_switched_off_once_and_the_frames_are_drawn():
     with scene_context(_scene(), size=(128, 96), environment=ENVIRONMENT, drawing={'temporalVisibility': True}) as context:
         run = check_failing_layer(lambda: context.OnDraw(force=1), targets, 'create_occlusion_queries', context=context)
         assert run.attempts == 1

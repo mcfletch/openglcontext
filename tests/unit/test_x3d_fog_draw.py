@@ -26,11 +26,9 @@ MATERIALS = {
 @pytest.mark.parametrize('appearance', sorted(MATERIALS))
 def test_x3ds_fog_on_a_documents_shapes(gl_context, fog_type, appearance):
     from OpenGLContext.loaders.loader import Loader  # noqa: PLC0415 kept with its use
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
+    from OpenGLContext.testing.scenes import draw_scene  # noqa: PLC0415 GL
     scene = Loader.loads(WALL % (fog_type, MATERIALS[appearance]), 'a.x3d')
-    with scene_context(scene, size=(32, 32)) as context:
-        drawn_image(context)
-        centre = drawn_image(context)[16, 16].astype(int)
+    centre = draw_scene(scene, size=(32, 32), frames=2)[16, 16].astype(int)
     share = 0.5 if fog_type == b'LINEAR' else np.exp(-10.0 / 10.0)
     assert tuple(centre) == pytest.approx([255 * (1 - share)] * 3, abs=8)
 
@@ -55,12 +53,10 @@ def test_points_and_lines_are_fogged(gl_context, kind):
     """Points and lines are drawn by programs of their own, which take the
     frame's fog as the shapes' program does"""
     from OpenGLContext.loaders.loader import Loader  # noqa: PLC0415 kept with its use
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
+    from OpenGLContext.testing.scenes import draw_scene  # noqa: PLC0415 GL
     document = WALL.replace(b'%s</Appearance>', b'</Appearance>').split(b'<Shape>')[0]
     scene = Loader.loads(document % b'LINEAR' + _grid(kind) + b'</Scene></X3D>', 'a.x3d')
-    with scene_context(scene, size=(32, 32)) as context:
-        drawn_image(context)
-        centre = drawn_image(context)[8:24, 8:24].astype(int)
+    centre = draw_scene(scene, size=(32, 32), frames=2)[8:24, 8:24].astype(int)
     assert centre.max() == pytest.approx(255 * 0.5, abs=8)
 
 
@@ -69,14 +65,12 @@ def test_a_shape_with_no_material_is_unlit_white(gl_context, fogged):
     """X3D (17.2.2.4): no Material, no lighting, a white surface; fogged at
     half the range under black fog, half of it is left"""
     from OpenGLContext.loaders.loader import Loader  # noqa: PLC0415 kept with its use
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
+    from OpenGLContext.testing.scenes import draw_scene  # noqa: PLC0415 GL
     fog = b'black' if fogged else None
     document = WALL.replace(b'<Fog color="1 1 1"', b'<Fog color="0 0 0"') if fog else \
         WALL.replace(b'<Fog color="1 1 1" visibilityRange="20" fogType="%s"/>', b'')
     if fog:
         document = document.replace(b'fogType="%s"', b'fogType="LINEAR"')
     scene = Loader.loads(document % b'', 'a.x3d')
-    with scene_context(scene, size=(32, 32)) as context:
-        drawn_image(context)
-        centre = drawn_image(context)[16, 16].astype(int)
+    centre = draw_scene(scene, size=(32, 32), frames=2)[16, 16].astype(int)
     assert tuple(centre) == pytest.approx([127.5 if fogged else 255] * 3, abs=8)

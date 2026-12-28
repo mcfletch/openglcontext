@@ -204,7 +204,7 @@ def mirror_scene():
 
 
 def glass_scene():
-    from tests.unit import webgpu_scenes as scenes
+    from tests.helpers import scenes
 
     return scenes.clear_glass()
 

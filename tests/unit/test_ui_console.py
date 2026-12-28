@@ -7,12 +7,6 @@ import weakref
 import pytest
 
 from OpenGLContext.ui import console
-from OpenGLContext.ui.metrics import FontMetrics
-
-
-@pytest.fixture
-def metrics():
-    return FontMetrics(char_width=8, char_height=16, line_gap=2)
 
 
 @pytest.fixture

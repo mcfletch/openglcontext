@@ -144,7 +144,7 @@ def test_the_casters_of_a_moved_view_are_read_from_the_walk(room_context, monkey
 
 
 def test_a_caster_posed_by_the_palette_draws_the_cascades_again_when_its_pose_changes(scene_context, monkeypatch):
-    from tests.unit import webgpu_scenes as scenes
+    from tests.helpers import scenes
     room = _Room(4)
     bar = scenes.skinned_bar([np.eye(4), scenes.bend(0.3)])
     bar.castShadow = True

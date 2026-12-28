@@ -12,8 +12,8 @@ from OpenGLContext.render import backend as render_backend
 from OpenGLContext.passes import _flat
 from OpenGLContext.render import immediate
 from OpenGLContext.scenegraph import basenodes
-from tests.unit import webgpu_scenes as scenes
-from tests.unit.test_webgpu_pick import picked
+from tests.helpers import scenes
+from tests.helpers.webgpu_pick import picked
 
 CENTRE = (48, 48)
 

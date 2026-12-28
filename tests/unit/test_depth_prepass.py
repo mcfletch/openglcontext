@@ -17,30 +17,14 @@ from OpenGLContext.passes.depthprepass import (
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.appearance import Appearance
 from OpenGLContext.scenegraph.imagedata import ImageDataTexture
-from OpenGLContext.scenegraph.pbrmesh import PBRMesh
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.scenegraph.water.surface import WaterStyle
-from OpenGLContext.testing.glcontext import profile_unavailable
 from OpenGLContext.testing.memo import check_memo_inputs
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from OpenGLContext.rendersettings import merged
+from tests.helpers.depth_prepass import quad, _shape
 
-
-def _quad(x=0.0, y=0.0, z=0.0, half=1.0):
-    """A quad facing +z, centred at ``(x, y, z)``; the vertices carry the place, so no two are alike"""
-    corners = np.array([(-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0)], 'f') * half
-    return PBRMesh(
-        positions=corners + np.array([x, y, z], 'f'),
-        normals=np.array([(0, 0, 1)] * 4, 'f'),
-        texcoords=np.array([(0, 0), (1, 0), (1, 1), (0, 1)], 'f'),
-        indices=np.array([0, 1, 2, 0, 2, 3], np.uint32))
-
-
-def _shape(mesh, colour=(0.8, 0.8, 0.8), **appearance):
-    shape = basenodes.Shape(geometry=mesh, appearance=Appearance(
-        material=PhysicalMaterial(baseColor=colour), **appearance))
-    shape.objectsReady = True    # drawn before, as the pre-pass draws only such shapes
-    return shape
+pytestmark = pytest.mark.needs_api('gl')
 
 
 def _half_clear_texture():
@@ -106,36 +90,36 @@ def test_the_answer_follows_every_input_it_is_made_from():
 
 
 def test_a_plain_mesh_shape_is_drawn_by_the_pre_pass():
-    mesh = _quad()
+    mesh = quad()
     assert depth_geometry(_shape(mesh), basenodes.Shape) is mesh
 
 
 def test_a_shape_not_yet_drawn_in_the_colour_pass_is_not_drawn_by_the_pre_pass():
-    shape = _shape(_quad())
+    shape = _shape(quad())
     shape.objectsReady = False
     assert depth_geometry(shape, basenodes.Shape) is None
 
 
 def test_a_shadow_only_shape_is_not():
-    shape = _shape(_quad())
+    shape = _shape(quad())
     shape.shadowOnly = True
     assert depth_geometry(shape, basenodes.Shape) is None
 
 
 def test_a_waving_mesh_is_not():
-    mesh = _quad()
+    mesh = quad()
     mesh.waveStyle = WaterStyle()
     assert depth_geometry(_shape(mesh), basenodes.Shape) is None
 
 
 def test_a_skinned_mesh_is_not():
-    mesh = _quad()
+    mesh = quad()
     mesh.skin_joints = np.zeros((4, 4), np.uint16)
     assert depth_geometry(_shape(mesh), basenodes.Shape) is None
 
 
 def test_a_masked_shape_is_not():
-    assert depth_geometry(_shape(_quad(), alphaMode='MASK'), basenodes.Shape) is None
+    assert depth_geometry(_shape(quad(), alphaMode='MASK'), basenodes.Shape) is None
 
 
 @pytest.mark.parametrize('geometry', [basenodes.Box, basenodes.Sphere, basenodes.Cone, basenodes.Cylinder])
@@ -157,20 +141,13 @@ def test_a_node_that_is_not_a_shape_is_not():
 
 # --- what it draws ------------------------------------------------------------
 
-@pytest.fixture(autouse=True)
-def core():
-    refused = profile_unavailable('core')
-    if refused:
-        pytest.skip(refused)
-
-
 def _scene(fillers):
     """A green backdrop with a half-clear masked card before it and `fillers` small quads"""
-    card = _shape(_quad(z=-6.0, half=2.0), alphaMode='MASK')
+    card = _shape(quad(z=-6.0, half=2.0), alphaMode='MASK')
     card.appearance.material.baseTexture = _half_clear_texture()
-    children = [_shape(_quad(z=-10.0, half=6.0), (0.1, 0.8, 0.1)), card]
+    children = [_shape(quad(z=-10.0, half=6.0), (0.1, 0.8, 0.1)), card]
     children.extend(
-        _shape(_quad(x=-3.0 + 0.45 * (index % 14), y=-3.0 + 0.45 * (index // 14), z=-3.0,
+        _shape(quad(x=-3.0 + 0.45 * (index % 14), y=-3.0 + 0.45 * (index // 14), z=-3.0,
                      half=0.15), (0.8, 0.2, 0.2))
         for index in range(fillers))
     return children
@@ -260,13 +237,13 @@ def test_the_cutout_answer_follows_every_input_it_is_made_from():
 
 
 def test_a_masked_mesh_shape_is_drawn_by_the_cutout_step_and_a_waving_or_skinned_one_is_not():
-    masked = _shape(_quad(), alphaMode='MASK')
+    masked = _shape(quad(), alphaMode='MASK')
     assert cutout_shape(masked, basenodes.Shape)
-    assert not cutout_shape(_shape(_quad()), basenodes.Shape)
-    waving = _shape(_quad(), alphaMode='MASK')
+    assert not cutout_shape(_shape(quad()), basenodes.Shape)
+    waving = _shape(quad(), alphaMode='MASK')
     waving.geometry.waveStyle = WaterStyle()
     assert not cutout_shape(waving, basenodes.Shape)
-    unready = _shape(_quad(), alphaMode='MASK')
+    unready = _shape(quad(), alphaMode='MASK')
     unready.objectsReady = False
     assert not cutout_shape(unready, basenodes.Shape)
 
@@ -274,13 +251,13 @@ def test_a_masked_mesh_shape_is_drawn_by_the_cutout_step_and_a_waving_or_skinned
 def _cards(count):
     """``count`` half-clear masked cards in a row before a green backdrop, and ``PREPASS_MINIMUM`` red quads before them"""
     texture = _half_clear_texture()
-    children = [_shape(_quad(z=-10.0, half=6.0), (0.1, 0.8, 0.1))]
+    children = [_shape(quad(z=-10.0, half=6.0), (0.1, 0.8, 0.1))]
     for index in range(count):
-        card = _shape(_quad(x=-3.0 + 1.5 * index, z=-6.0, half=0.7), (0.9, 0.9, 0.2), alphaMode='MASK')
+        card = _shape(quad(x=-3.0 + 1.5 * index, z=-6.0, half=0.7), (0.9, 0.9, 0.2), alphaMode='MASK')
         card.appearance.material.baseTexture = texture
         children.append(card)
     children.extend(
-        _shape(_quad(x=-3.0 + 0.45 * (index % 14), y=-3.0 + 0.45 * (index // 14), z=-3.0, half=0.15), (0.8, 0.2, 0.2))
+        _shape(quad(x=-3.0 + 0.45 * (index % 14), y=-3.0 + 0.45 * (index // 14), z=-3.0, half=0.15), (0.8, 0.2, 0.2))
         for index in range(PREPASS_MINIMUM))
     return children
 
@@ -362,9 +339,9 @@ def test_a_frame_the_pre_pass_cannot_take_is_drawn_without_one():
 
 def _coplanar_scene(first, second):
     """Two overlapping quads in one plane, drawn in the order given, and enough small ones that a pre-pass is made"""
-    children = [_shape(_quad(x=-0.3, z=-3.0, half=1.2), first), _shape(_quad(x=0.3, z=-3.0, half=1.2), second)]
+    children = [_shape(quad(x=-0.3, z=-3.0, half=1.2), first), _shape(quad(x=0.3, z=-3.0, half=1.2), second)]
     children.extend(
-        _shape(_quad(x=-3.0 + 0.45 * (index % 14), y=-3.4 - 0.45 * (index // 14), z=-3.0, half=0.15), (0.8, 0.8, 0.2))
+        _shape(quad(x=-3.0 + 0.45 * (index % 14), y=-3.4 - 0.45 * (index // 14), z=-3.0, half=0.15), (0.8, 0.8, 0.2))
         for index in range(PREPASS_MINIMUM))
     return children
 

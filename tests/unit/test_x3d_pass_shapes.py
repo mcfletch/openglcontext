@@ -19,10 +19,8 @@ BOX = (b"<Transform translation='6 0 6'><Shape><Appearance><Material diffuseColo
 
 def drawn(document, size=(32, 32)):
     from OpenGLContext.loaders.loader import Loader  # noqa: PLC0415 kept with its use
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
-    with scene_context(Loader.loads(document, 'a.x3d'), size=size) as context:
-        drawn_image(context)
-        return drawn_image(context).astype(int)
+    from OpenGLContext.testing.scenes import draw_scene  # noqa: PLC0415 GL
+    return draw_scene(Loader.loads(document, 'a.x3d'), size=size, frames=2).astype(int)
 
 
 def test_an_elevation_grids_colours(gl_context):

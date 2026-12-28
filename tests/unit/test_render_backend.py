@@ -6,66 +6,17 @@ no graphics API is involved.
 
 import sys
 import threading
-from contextlib import contextmanager
 
 import pytest
 
 from OpenGLContext import backends, plugins
 from OpenGLContext.render import api as render_api
 from OpenGLContext.render import backend as render_backend
-from OpenGLContext.render import capabilities
-from OpenGLContext.render.capabilities import DriverReport, RenderCapabilities
+from OpenGLContext.render.capabilities import RenderCapabilities
+from tests.helpers import render_backend as render_backend_helpers
+from tests.helpers.render_backend import FakeBackend, no_open_activation
 
-
-class FakeBackend:
-    drives_current_context = True
-
-    def __init__(self, api='gl', key=7, version='4.6 Mesa', **limits):
-        self.api = api
-        self.key = key
-        self.version = version
-        self.limits = limits
-        self.reads = 0
-
-    def context_key(self):
-        return self.key
-
-    def read_driver(self):
-        self.reads += 1
-        return DriverReport(self.version, ('GL_KHR_debug',), None, self.limits)
-
-
-@contextmanager
-def no_open_activation():
-    """Run the body with no activation open in the process, then put back the ones that were.
-
-    A test that builds a context and does not close it leaves an activation that answers for every
-    thread of the process until the context is collected, so a test of what the backend is with
-    nothing activated cannot assume the process starts that way.
-    """
-    thread_activation = getattr(render_backend._local, 'activation', None)
-    with render_backend._entered_lock:
-        entered = list(render_backend._entered)
-        newest = render_backend._newest
-        render_backend._entered[:] = []
-        render_backend._newest = None
-    render_backend._local.activation = None
-    try:
-        yield
-    finally:
-        render_backend._local.activation = thread_activation
-        with render_backend._entered_lock:
-            render_backend._entered[:] = entered
-            render_backend._newest = newest
-
-
-@pytest.fixture(autouse=True)
-def clean_activation():
-    capabilities.reset_detected()
-    with no_open_activation():
-        yield
-    render_backend._local.activation = None
-    capabilities.reset_detected()
+clean_activation = render_backend_helpers.clean_activation
 
 
 class TestNoOpenActivation:

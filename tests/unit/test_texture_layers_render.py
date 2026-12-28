@@ -22,13 +22,11 @@ def square(texture, coordinates=b'', material=b'<UnlitMaterial emissiveColor="1 
 
 def drawn(body, size=32, **definition):
     from OpenGLContext.loaders.loader import Loader  # noqa: PLC0415 kept with its use
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
+    from OpenGLContext.testing.scenes import draw_scene  # noqa: PLC0415 GL
     scene = Loader.loads(b'<X3D version="4.0"><Scene><Background skyColor="0 0 0"/>'
                          b'<Viewpoint position="0 0 2.4"/>' + body + b'</Scene></X3D>',
                          'scene.x3d')
-    with scene_context(scene, size=(size, size), **definition) as context:
-        context.OnDraw(force=1)
-        return drawn_image(context).astype(int)
+    return draw_scene(scene, size=(size, size), frames=2, **definition).astype(int)
 
 
 def centre(image):
@@ -153,14 +151,11 @@ def test_a_generator_makes_a_layers_coordinates(gl_context):
 
 def drawn_fixed(body, size=32):
     from OpenGLContext.loaders.loader import Loader  # noqa: PLC0415 kept with its use
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
+    from OpenGLContext.testing.scenes import draw_scene  # noqa: PLC0415 GL
     scene = Loader.loads(b'<X3D version="4.0"><Scene><Background skyColor="0 0 0"/>'
                          b'<Viewpoint position="0 0 2.4"/>' + body + b'</Scene></X3D>',
                          'scene.x3d')
-    with scene_context(scene, size=(size, size),
-                       environment={'OPENGLCONTEXT_PROFILE': 'compatibility'}) as context:
-        context.OnDraw(force=1)
-        return drawn_image(context).astype(int)
+    return draw_scene(scene, size=(size, size), environment={'OPENGLCONTEXT_PROFILE': 'compatibility'}, frames=2).astype(int)
 
 
 def test_the_compatibility_profile_draws_a_multitextures_first_layer(desktop_gl, gl_context):

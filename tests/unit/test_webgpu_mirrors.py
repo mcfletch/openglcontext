@@ -6,7 +6,6 @@ import pytest
 from OpenGLContext.passes import webgpumirrors, webgpuzones
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.zone import placed_zones
-from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.unit import webgpu_mirror_scenes as scenes
 from tests.unit import webgpu_zone_scenes as zone_scenes
@@ -91,13 +90,6 @@ class TestZonesThatSayWhichMirrorsDraw:
         assert frame.mirror_allowed(self.record(other), (40, 0, 0))
 
 
-@pytest.fixture
-def webgpu_is_available():
-    reason = api_unavailable('webgpu')
-    if reason:
-        pytest.skip(reason)
-
-
 def drawn(children, count=3, **definition):
     """The pass and the last picture of ``count`` frames of ``children``, the context still open to ``read``."""
     from OpenGLContext.passes.renderpass import webgpu_pass
@@ -112,7 +104,7 @@ def drawn(children, count=3, **definition):
         return pass_, image.astype(int), atlas, len(pass_._mirrors.lookups)
 
 
-@pytest.mark.usefixtures('webgpu_is_available')
+@pytest.mark.needs_api('webgpu')
 class TestWhatAMirrorViewDraws:
     """A surface reads the environment probe where its mirror view covers nothing."""
 
@@ -264,7 +256,7 @@ class TestOnTheDevice:
         assert any(draw.mirror for planned in made for draw in planned.draws)
 
 
-@pytest.mark.usefixtures('webgpu_is_available')
+@pytest.mark.needs_api('webgpu')
 class TestAMirrorWithAProbe:
     """A WebGPU frame does not read a mirror's probe: the mirror is drawn a view of the scene, and the pass says so once."""
 
@@ -294,7 +286,7 @@ class TestAMirrorWithAProbe:
         assert len(said) == 1
 
 
-@pytest.mark.usefixtures('webgpu_is_available')
+@pytest.mark.needs_api('webgpu')
 class TestTheMillisecondBudget:
     """``reflectionMilliseconds`` moves the time scale of the planner by what the mirror views cost on the GPU."""
 

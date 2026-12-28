@@ -6,7 +6,6 @@ import pytest
 from OpenGLContext.passes import webgpustate, webgpuzones, zonelayers
 from OpenGLContext.scenegraph import basenodes, nodepath
 from OpenGLContext.scenegraph.zone import placed_zones
-from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.unit import webgpu_zone_scenes as zone_scenes
 from OpenGLContext.render.device import TextureFormat
@@ -311,7 +310,8 @@ class TestObjectsThatMove:
                 assert np.allclose(batched.pack.to_local, single.pack.to_local) and batched.pack.count == single.pack.count
             assert batched.slack == pytest.approx(single.slack)
 
-    def test_a_scene_of_a_moving_crowd_asks_the_table_once_a_frame(self, calls, webgpu_is_available):
+    @pytest.mark.needs_api('webgpu')
+    def test_a_scene_of_a_moving_crowd_asks_the_table_once_a_frame(self, calls):
         scene = zone_scenes.SCENES['a zone dims the environment']()
         with scene_context(scene, size=(48, 48), api='webgpu', ibl='off') as context:
             for _ in range(3):
@@ -343,13 +343,6 @@ class TestTheLayersOfTheProbe:
         assert layers.keys_of(placed(zone)) == {zone, light}
 
 
-@pytest.fixture
-def webgpu_is_available():
-    reason = api_unavailable('webgpu')
-    if reason:
-        pytest.skip(reason)
-
-
 SIZE = (64, 64)
 
 
@@ -360,7 +353,7 @@ def frames(children, count=3, **definition):
         return context, image.astype(int)
 
 
-@pytest.mark.usefixtures('webgpu_is_available')
+@pytest.mark.needs_api('webgpu')
 class TestOnTheDevice:
     def test_a_scene_with_no_zones_has_no_table_of_zones_and_carries_no_index(self):
         from OpenGLContext.passes.renderpass import webgpu_pass

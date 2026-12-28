@@ -8,12 +8,7 @@ from OpenGLContext.context import Context
 from OpenGLContext.render.device import BufferUsage, DeviceClosed, TextureFormat
 from OpenGLContext.testing.glcontext import webgpu_unavailable
 
-
-@pytest.fixture(autouse=True)
-def a_webgpu_device_is_available():
-    reason = webgpu_unavailable()
-    if reason:
-        pytest.skip(reason)
+pytestmark = pytest.mark.needs_api('webgpu')
 
 
 @pytest.fixture

@@ -16,7 +16,10 @@ from OpenGLContext.render.device import (
     BindingKind, BindingLayout, BufferBinding, BufferUsage, DeviceUnavailable, PipelineDescription,
     ShaderStages, TextureFormat, TextureUsage,
 )
-from OpenGLContext.testing.glcontext import software_unavailable
+from tests.helpers import slang_modules as slang_modules_helpers
+from tests.helpers.slang_modules import device_of
+
+device = slang_modules_helpers.device
 
 # A full-screen triangle; each pixel's column picks what is written: a matrix
 # from a uniform block times a vector, one from a storage buffer, an override
@@ -59,34 +62,6 @@ def item_bytes():
     record = np.zeros(2, dtype=[('position', '<f4', 3), ('which', '<u4'), ('transform', '<f4', 16)])
     record[1] = ((1, 1, 1), 42, MATRIX.ravel())
     return record.tobytes()
-
-
-def device_of(api):
-    if api == 'webgpu':
-        reason = software_unavailable('webgpu')
-        if reason:
-            pytest.skip(reason)
-        from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
-
-        return WebGPUDevice.create('software')
-    pytest.importorskip('OpenGL.vk')
-    reason = software_unavailable('vulkan')
-    if reason:
-        pytest.skip(reason)
-    from OpenGLContext.backends.vulkan.device import VulkanDevice
-
-    return VulkanDevice.create('software', validation=True)
-
-
-@pytest.fixture(params=['webgpu', 'vulkan'])
-def device(request, monkeypatch):
-    monkeypatch.setenv('OPENGLCONTEXT_WEBGPU_ADAPTER', 'software')
-    monkeypatch.setenv('OPENGLCONTEXT_VULKAN_ADAPTER', 'software')
-    made = device_of(request.param)
-    yield made
-    messages = list(getattr(made, 'messages', []))
-    made.close()
-    assert not messages
 
 
 @pytest.fixture

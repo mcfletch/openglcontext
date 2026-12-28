@@ -25,6 +25,7 @@ from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.scenegraph.pbrmesh import PBRMesh
 from OpenGLContext.scenegraph.shape import Shape
 from OpenGLContext.scenegraph.appearance import Appearance
+from tests.helpers.scenegraphs import nodes_in
 
 
 def _box():
@@ -37,16 +38,8 @@ def _box():
     )
 
 
-def _walk(node, out=None):
-    out = [] if out is None else out
-    out.append(node)
-    for child in getattr(node, 'children', None) or []:
-        _walk(child, out)
-    return out
-
-
 def _emitters(scene):
-    return [node for node in _walk(scene.group)
+    return [node for node in nodes_in(scene.group)
             if isinstance(node, particles.ParticleEmitter)]
 
 
@@ -85,14 +78,14 @@ def test_the_effect_stands_under_the_object_that_carries_it():
     """The node's own placement carries the flame, so moving the empty moves it."""
     scene, (emitter,) = _loaded({'kind': 'fire'}, translation=(4.0, 1.0, -2.0))
     torch = scene.getDEF('torch')
-    assert emitter in _walk(torch)
+    assert emitter in nodes_in(torch)
     assert tuple(torch.translation) == pytest.approx((4.0, 1.0, -2.0))
 
 
 def test_a_tagged_mesh_keeps_its_mesh():
     """A brazier tagged ``fire`` is still a brazier, with a flame in it."""
     scene, (emitter,) = _loaded({'kind': 'fire'}, mesh=_box())
-    under = _walk(scene.getDEF('torch'))
+    under = nodes_in(scene.getDEF('torch'))
     assert emitter in under
     assert any(isinstance(node, Shape) for node in under)
 

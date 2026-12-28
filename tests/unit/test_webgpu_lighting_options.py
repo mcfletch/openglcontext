@@ -7,9 +7,10 @@ import pytest
 from OpenGLContext.events.mouseevents import MouseButtonEvent
 from OpenGLContext.loaders.loader import Loader
 from OpenGLContext.passes.renderpass import webgpu_pass
-from OpenGLContext.testing.glcontext import api_unavailable
-from OpenGLContext.testing.scenes import drawn_image, scene_context
-from tests.unit import webgpu_scenes as scenes
+from OpenGLContext.testing.scenes import draw_scene, drawn_image, scene_context
+from tests.helpers import scenes
+
+pytestmark = pytest.mark.needs_api('webgpu')
 
 SPHERE = b"""<X3D version='4.0'><Scene><Shape><Appearance><Material emissiveColor='1 1 1'/></Appearance>
 <Sphere radius='1.2'/></Shape></Scene></X3D>"""
@@ -17,18 +18,9 @@ SPHERE = b"""<X3D version='4.0'><Scene><Shape><Appearance><Material emissiveColo
 LOGGER = 'OpenGLContext.passes'
 
 
-@pytest.fixture(autouse=True)
-def webgpu_is_available():
-    reason = api_unavailable('webgpu')
-    if reason:
-        pytest.skip(reason)
-
-
 def drawn(count=1, base=None, **definition):
     scene = Loader.loads(SPHERE, 'sphere.x3d')
-    with scene_context(scene, size=(64, 64), api='webgpu', ibl='off', base=base, **definition) as context:
-        for _ in range(count):
-            image = drawn_image(context)
+    image = draw_scene(scene, size=(64, 64), api='webgpu', ibl='off', base=base, frames=count, **definition)
     return image.astype(int)
 
 

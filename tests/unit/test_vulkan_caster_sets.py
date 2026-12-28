@@ -133,20 +133,11 @@ from OpenGLContext.passes.devicepipelines import DevicePipelines  # noqa: E402 a
 from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
 from OpenGLContext.passes.webgpupass import WebGPUPass  # noqa: E402 after the skip
 from OpenGLContext.scenegraph import basenodes  # noqa: E402 after the skip
-from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
-from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
-from tests.unit import webgpu_scenes as scenes  # noqa: E402 after the skip
+from OpenGLContext.testing.scenes import draw_scene, drawn_image, scene_context  # noqa: E402 after the skip
+from tests.helpers import scenes  # noqa: E402 after the skip
 from tests.unit.requirednative import native_core, use_core
 
 SIZE = (96, 96)
-
-
-@pytest.fixture
-def available(monkeypatch):
-    reason = vulkan_unavailable(prefer='software')
-    if reason:
-        pytest.skip(reason)
-    monkeypatch.setenv('OPENGLCONTEXT_VULKAN_VALIDATION', '1')
 
 
 def casters(count=6):
@@ -166,7 +157,8 @@ def picture(nodes=None, **definition):
     return image
 
 
-def test_the_casters_of_a_map_are_one_draw_and_one_call_records_them(available, monkeypatch):
+@pytest.mark.needs_api('vulkan', prefer='software', validation=True)
+def test_the_casters_of_a_map_are_one_draw_and_one_call_records_them(monkeypatch):
     recorded = []
     original = vulkan_encoders._VulkanRenderEncoder.draw_mesh_set
     monkeypatch.setattr(vulkan_encoders._VulkanRenderEncoder, 'draw_mesh_set',
@@ -182,7 +174,8 @@ def test_the_casters_of_a_map_are_one_draw_and_one_call_records_them(available, 
     assert recorded and max(recorded) >= 6
 
 
-def test_the_draws_a_pass_makes_for_its_maps_do_not_grow_with_the_casters_they_see(available):
+@pytest.mark.needs_api('vulkan', prefer='software', validation=True)
+def test_the_draws_a_pass_makes_for_its_maps_do_not_grow_with_the_casters_they_see():
     """The draws a frame's maps ask the encoder to visit are one a map however many casters it sees (counted over eight casters and thirty-two)."""
     with contextlib.ExitStack() as stack:
         def prepare(count):
@@ -195,7 +188,8 @@ def test_the_draws_a_pass_makes_for_its_maps_do_not_grow_with_the_casters_they_s
     assert found.ratio == 1.0
 
 
-def test_a_picture_with_the_casters_recorded_as_a_set_is_the_picture_with_them_recorded_one_at_a_time(available, monkeypatch):
+@pytest.mark.needs_api('vulkan', prefer='software', validation=True)
+def test_a_picture_with_the_casters_recorded_as_a_set_is_the_picture_with_them_recorded_one_at_a_time(monkeypatch):
     together = picture()
     assert together.max() > 60
     monkeypatch.setattr(DevicePipelines, 'MESH_PLANS', False)
@@ -203,13 +197,15 @@ def test_a_picture_with_the_casters_recorded_as_a_set_is_the_picture_with_them_r
     assert np.abs(together - alone).max() == 0
 
 
-def test_a_picture_is_the_same_where_the_device_records_no_set_natively(available, monkeypatch):
+@pytest.mark.needs_api('vulkan', prefer='software', validation=True)
+def test_a_picture_is_the_same_where_the_device_records_no_set_natively(monkeypatch):
     native = picture()
     use_core(monkeypatch, None)
     assert np.abs(native - picture()).max() == 0
 
 
-def test_a_map_draws_the_same_blocks_as_the_casters_drawn_one_at_a_time(available):
+@pytest.mark.needs_api('vulkan', prefer='software', validation=True)
+def test_a_map_draws_the_same_blocks_as_the_casters_drawn_one_at_a_time():
     """The blocks a run holds, read as the draws of one caster each, are what one draw to each caster made."""
     with scene_context(casters(), size=SIZE, api='vulkan', software=True, ibl='off', shadows=True, shadowCascades=2) as context:
         drawn_image(context)
@@ -224,7 +220,8 @@ def test_a_map_draws_the_same_blocks_as_the_casters_drawn_one_at_a_time(availabl
             assert np.isfinite(matrices).all() and np.abs(matrices).max() > 0
 
 
-def test_the_draws_of_a_still_scene_are_not_made_again(available):
+@pytest.mark.needs_api('vulkan', prefer='software', validation=True)
+def test_the_draws_of_a_still_scene_are_not_made_again():
     with scene_context(casters(), size=SIZE, api='vulkan', software=True, ibl='off', shadows=True, shadowCascades=2) as context:
         for _ in range(3):
             drawn_image(context)
@@ -234,7 +231,8 @@ def test_the_draws_of_a_still_scene_are_not_made_again(available):
         assert pool.shadows.memory.casters is made
 
 
-def test_the_columns_of_casters_that_stand_still_are_made_once_and_again_where_one_moves(available):
+@pytest.mark.needs_api('vulkan', prefer='software', validation=True)
+def test_the_columns_of_casters_that_stand_still_are_made_once_and_again_where_one_moves():
     nodes = casters()
     mover = nodes[-1]
     with scene_context(nodes, size=SIZE, api='vulkan', software=True, ibl='off', shadows=True, shadowCascades=2) as context:
@@ -262,8 +260,9 @@ def props(places=((-2.0, 1.2, 1.0), (2.0, 1.2, 1.0))):
     return InstancedShape(geometry=basenodes.Box(size=(0.6, 0.6, 0.6)), appearance=basenodes.Appearance(material=basenodes.Material()), placements=placed)
 
 
+@pytest.mark.needs_api('vulkan', prefer='software', validation=True)
 @pytest.mark.parametrize('instancing', [True, False])
-def test_a_shape_of_placements_that_stands_still_is_in_the_columns_made_once(available, instancing):
+def test_a_shape_of_placements_that_stands_still_is_in_the_columns_made_once(instancing):
     shape = props()
     with scene_context([*casters(), shape], size=SIZE, api='vulkan', software=True, ibl='off', shadows=True, shadowCascades=2, instancing=instancing) as context:
         for _ in range(3):
@@ -286,11 +285,11 @@ def test_a_shape_of_placements_that_stands_still_is_in_the_columns_made_once(ava
         assert any(np.allclose(world[3, :3], (1.0, 1.2, 1.0)) for world in pool.shadows._steady_casters[3].worlds)
 
 
-def test_the_shadows_of_placements_are_the_same_kept_and_made_each_frame(available, monkeypatch):
+@pytest.mark.needs_api('vulkan', prefer='software', validation=True)
+def test_the_shadows_of_placements_are_the_same_kept_and_made_each_frame(monkeypatch):
     def drawn():
-        with scene_context([*casters(), props()], size=SIZE, api='vulkan', software=True, ibl='off', shadows=True, shadowCascades=2) as context:
-            for _ in range(4):
-                image = drawn_image(context)
+        image = draw_scene(
+            [*casters(), props()], size=SIZE, api='vulkan', software=True, ibl='off', shadows=True, shadowCascades=2, frames=4)
         return image.astype(int)
 
     kept = drawn()
@@ -298,7 +297,8 @@ def test_the_shadows_of_placements_are_the_same_kept_and_made_each_frame(availab
     assert np.abs(kept - drawn()).max() == 0
 
 
-def test_a_picture_is_the_same_with_the_columns_of_casters_that_stand_still_made_each_frame(available, monkeypatch):
+@pytest.mark.needs_api('vulkan', prefer='software', validation=True)
+def test_a_picture_is_the_same_with_the_columns_of_casters_that_stand_still_made_each_frame(monkeypatch):
     kept = picture()
     original = DeviceShadows.steady_casters
 
@@ -310,7 +310,8 @@ def test_a_picture_is_the_same_with_the_columns_of_casters_that_stand_still_made
     assert np.abs(kept - picture()).max() == 0
 
 
-def test_the_plans_of_a_set_are_given_back_to_the_native_loop_as_they_are_let_go(available):
+@pytest.mark.needs_api('vulkan', prefer='software', validation=True)
+def test_the_plans_of_a_set_are_given_back_to_the_native_loop_as_they_are_let_go():
     native = native_core()
     import gc
 
@@ -369,4 +370,3 @@ def test_the_native_loop_refuses_a_null_device_and_does_not_abort():
             native.record_run_rows(0, 0, 0, [], np.array([number], dtype=np.uint32), np.array([[0, 0, 0, 0, 1]], dtype=np.int64), 7, 16)
     finally:
         native.release_plans([number])
-

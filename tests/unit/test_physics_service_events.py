@@ -3,6 +3,7 @@
 Handlers are held weakly and called on the render thread, in the frame, unless
 the function is marked as a physics callback.
 """
+import functools
 import gc
 import threading
 import time
@@ -15,6 +16,9 @@ from OpenGLContext.physics.settings import PhysicsDefinition
 from OpenGLContext.scenegraph import surfaces
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing import physics as physics_testing
+from OpenGLContext.testing.physics import inline_physics
+
+run_for = functools.partial(physics_testing.run_for, frame=0.02)
 
 
 LOOK = PhysicalMaterial(baseColor=(0.5, 0.5, 0.5))
@@ -44,21 +48,9 @@ class Listener:
         self.threads.append(threading.get_ident())
 
 
-def make(**named) -> Physics:
-    named.setdefault('mode', 'inline')
-    named.setdefault('maxCatchUp', 2.0)
-    named.setdefault('tickHz', 100.0)
-    return Physics(PhysicsDefinition(**named))
-
-
-def run_for(physics, seconds, frame=0.02):
-    for _ in range(int(round(seconds / frame))):
-        physics.frame(frame)
-
-
 @pytest.fixture
 def world():
-    physics = make()
+    physics = inline_physics()
     floor = physics.add_static(block((20, 1, 20), at=(0, -0.5, 0)), restitution=0.0)
     yield physics, floor
     physics.close()
@@ -231,7 +223,7 @@ def test_removing_a_body_ends_its_handlers_after_the_last_end_event(world):
 
 
 def test_a_handler_that_raises_is_logged_once_and_the_others_still_hear(caplog):
-    physics = make(handlerErrors='log')
+    physics = inline_physics(handlerErrors='log')
     physics.add_static(block((20, 1, 20), at=(0, -0.5, 0)), restitution=0.0)
     good = Listener()
 
@@ -266,7 +258,7 @@ def test_the_testing_plugin_has_handler_errors_raised():
 
 @pytest.mark.parametrize('mode', ['inline', 'thread'])
 def test_a_handler_that_raises_is_raised_from_the_frame_once(mode):
-    physics = make(mode=mode, handlerErrors='raise')
+    physics = inline_physics(mode=mode, handlerErrors='raise')
     try:
         physics.add_static(block((20, 1, 20), at=(0, -0.5, 0)), restitution=0.0)
         body = physics.add_dynamic(ball(), restitution=0.0)
@@ -282,7 +274,7 @@ def test_a_handler_that_raises_is_raised_from_the_frame_once(mode):
 
 
 def test_step_code_and_posted_functions_that_raise_are_raised_from_the_frame():
-    physics = make(handlerErrors='raise')
+    physics = inline_physics(handlerErrors='raise')
     try:
         physics.add_dynamic(ball())
         hook = physics.on_step(refuse)
@@ -302,7 +294,7 @@ def test_step_code_and_posted_functions_that_raise_are_raised_from_the_frame():
 
 
 def test_with_handler_errors_logged_the_frame_goes_on(caplog):
-    physics = make(handlerErrors='log')
+    physics = inline_physics(handlerErrors='log')
     try:
         physics.add_dynamic(ball())
         physics.on_step(refuse)
@@ -371,7 +363,7 @@ def test_a_render_handler_is_not_called_on_the_world_thread():
 
 
 def test_inline_physics_callbacks_run_after_each_step_and_render_handlers_once_per_frame():
-    physics = make(maxCatchUp=1.0)
+    physics = inline_physics(maxCatchUp=1.0)
     physics.add_static(block((20, 1, 20), at=(0, -0.5, 0)))
     steps_seen, frames_seen = [], []
     body = physics.add_dynamic(ball(0.5, at=(0, 0.52, 0)), restitution=0.9)
@@ -395,7 +387,7 @@ def test_inline_physics_callbacks_run_after_each_step_and_render_handlers_once_p
 # -- before and after the step --------------------------------------------------
 
 def test_step_handlers_are_called_around_every_step_with_the_step():
-    physics = make()
+    physics = inline_physics()
     seen = []
 
     @physics_callback
@@ -415,14 +407,14 @@ def test_step_handlers_are_called_around_every_step_with_the_step():
 
 
 def test_a_step_handler_must_be_marked():
-    physics = make()
+    physics = inline_physics()
     with pytest.raises(ValueError, match='physics_callback'):
         physics.addEventHandler('before-step', function=print)
     physics.close()
 
 
 def test_a_step_handler_may_change_a_body_between_steps():
-    physics = make(gravity=(0, 0, 0))
+    physics = inline_physics(gravity=(0, 0, 0))
     body = physics.add_dynamic(ball(at=(0, 0, 0)), linear_damping=0.0)
 
     @physics_callback
@@ -438,7 +430,7 @@ def test_a_step_handler_may_change_a_body_between_steps():
 # -- scene changes from the world thread --------------------------------------------
 
 def test_render_set_from_a_marked_handler_reaches_the_scene_before_the_frame_ends():
-    physics = make()
+    physics = inline_physics()
     physics.add_static(block((20, 1, 20), at=(0, -0.5, 0)))
     paint = PhysicalMaterial(baseColor=(1, 1, 1))
     body = physics.add_dynamic(ball(at=(0, 1.0, 0)), restitution=0.0)
@@ -537,7 +529,7 @@ def test_the_journal_can_be_compared_on_replay():
 
 
 def test_a_step_handler_is_called_every_step_of_a_world_at_rest():
-    physics = make()
+    physics = inline_physics()
     physics.add_static(block((20, 1, 20), at=(0, -0.5, 0)))
     body = physics.add_dynamic(ball(at=(0, 0.5, 0)))
     for _ in range(2000):
@@ -559,13 +551,13 @@ def test_a_step_handler_is_called_every_step_of_a_world_at_rest():
 
 def test_no_bounce_is_lost_at_a_low_frame_rate():
     def bounces(frame):
-        physics = make(tickHz=120.0)
+        physics = inline_physics(tickHz=120.0)
         try:
             physics.add_static(block((20, 1, 20), at=(0, -0.5, 0)), restitution=0.6)
             listener = Listener()
             body = physics.add_dynamic(ball(0.2), restitution=0.6)
             body.addEventHandler('hit', function=listener.OnHit)
-            run_for(physics, 3.0, frame)
+            run_for(physics, 3.0, frame=frame)
             return [round(hit.time, 6) for hit in listener.heard]
         finally:
             physics.close()
@@ -577,7 +569,7 @@ def test_no_bounce_is_lost_at_a_low_frame_rate():
 
 @pytest.mark.parametrize('table', ['before_step', 'after_step', 'on_events'])
 def test_an_engine_hook_that_raises_is_logged_and_raised_from_the_frame(table, caplog):
-    physics = make(handlerErrors='raise')
+    physics = inline_physics(handlerErrors='raise')
     try:
         physics.add_static(block((20, 1, 20), at=(0, -0.5, 0)), restitution=0.0)
         body = physics.add_dynamic(ball(), restitution=0.0)
@@ -593,7 +585,7 @@ def test_an_engine_hook_that_raises_is_logged_and_raised_from_the_frame(table, c
 
 
 def test_step_code_that_raises_is_logged_once_and_cancelled_code_is_dropped(caplog):
-    physics = make(handlerErrors='log')
+    physics = inline_physics(handlerErrors='log')
     try:
         physics.add_dynamic(ball())
         failing = physics.on_step(refuse)
@@ -611,7 +603,7 @@ def test_step_code_that_raises_is_logged_once_and_cancelled_code_is_dropped(capl
 
 
 def test_the_error_that_stopped_the_world_is_raised_from_one_frame():
-    physics = make()
+    physics = inline_physics()
     try:
         physics.add_dynamic(ball())
         physics.frame(0.02)

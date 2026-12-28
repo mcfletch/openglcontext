@@ -152,7 +152,7 @@ class TestAContextOnWebGPU:
     def test_after_a_device_loss_the_renderer_is_made_again_on_the_new_device(self):
         from OpenGLContext.context import Context
         from OpenGLContext.ui.draw import OverlayRenderer
-        from tests.unit.test_webgpu_device_loss import lose
+        from tests.helpers.webgpu_device_loss import lose
 
         reason = webgpu_unavailable()
         if reason:

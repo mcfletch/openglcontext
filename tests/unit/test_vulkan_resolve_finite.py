@@ -4,24 +4,17 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
-from OpenGLContext.backends.vulkan.device import VulkanDevice  # noqa: E402 after the skip
 from OpenGLContext.passes import shadowmath, temporalaa  # noqa: E402 after the skip
 from OpenGLContext.passes.webgputemporal import HDR_FORMAT, WebGPUResolve  # noqa: E402 after the skip
 from OpenGLContext.render.device import TextureFormat, TextureUsage  # noqa: E402 after the skip
-from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
 
 SIZE = 16
 
 
 @pytest.fixture(scope='module')
-def device():
-    reason = vulkan_unavailable(prefer='software')
-    if reason:
-        pytest.skip(reason)
-    made = VulkanDevice.create('software', validation=True)
-    yield made
-    made.close()
-    assert not made.messages
+def device(open_vulkan_device):
+    with open_vulkan_device(validation=True) as made:
+        yield made
 
 
 def resolved(device, bad):

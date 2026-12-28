@@ -55,11 +55,10 @@ ROW = b'''<X3D version="4.0"><head><component name="X_ITE" level="1"/></head><Sc
 
 def test_an_instanced_shape_is_drawn_at_each_place(gl_context):
     from OpenGLContext.loaders.loader import Loader  # noqa: PLC0415 kept with its use
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
+    from OpenGLContext.testing.scenes import draw_scene  # noqa: PLC0415 GL
     scene = Loader.loads(ROW, 'row.x3d')
     assert isinstance(scene.children[2], InstancedShape)
-    with scene_context(scene, size=(64, 32)) as context:
-        image = drawn_image(context).astype(int)
+    image = draw_scene(scene, size=(64, 32)).astype(int)
     row = image[16]
     assert row[32].sum() < 30                        # nothing between them
     assert row[22][0] > 200 and row[42][0] > 200     # a box at each place

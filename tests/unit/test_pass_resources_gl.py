@@ -14,7 +14,7 @@ from OpenGL import GL
 
 from OpenGLContext.scenegraph import basenodes
 from tests.unit.glrender import base_env
-from tests.unit.test_planar_mirror_gl import _room
+from tests.helpers.planar_mirror_gl import room
 from OpenGLContext.passes import renderpass
 from OpenGLContext.render import targets
 
@@ -147,7 +147,7 @@ def _census(ceiling=4096):
 
 def _swap(context):
     """Draw a new scene; the old one's nodes are collected and their buffers go."""
-    context.sg = basenodes.sceneGraph(children=_room())
+    context.sg = basenodes.sceneGraph(children=room())
     context.OnDraw(force=1)
     gc.collect()
     context.OnDraw(force=1)
@@ -155,7 +155,7 @@ def _swap(context):
 
 @pytest.mark.usefixtures('env')
 def test_a_scene_swap_releases_the_outgoing_passs_gl_objects(render_scene):
-    rendered = render_scene(_room(), frames=3, size=SIZE)
+    rendered = render_scene(room(), frames=3, size=SIZE)
     context = rendered.context
     outgoing = renderpass.current_pass()
     held = _names(outgoing)
@@ -181,7 +181,7 @@ def test_a_scene_swap_releases_the_outgoing_passs_gl_objects(render_scene):
 
 @pytest.mark.usefixtures('env')
 def test_disposing_twice_is_harmless(render_scene):
-    render_scene(_room(), frames=2, size=SIZE)
+    render_scene(room(), frames=2, size=SIZE)
     pass_ = renderpass.current_pass()
     held = _names(pass_)
     pass_.disposeResources()
@@ -193,7 +193,7 @@ def test_disposing_twice_is_harmless(render_scene):
 @pytest.mark.usefixtures('env')
 def test_a_pass_draws_again_after_disposing(render_scene):
     """What disposing drops is made again on the next frame that needs it."""
-    rendered = render_scene(_room(), frames=2, size=SIZE)
+    rendered = render_scene(room(), frames=2, size=SIZE)
     pass_ = renderpass.current_pass()
     before = {kind for kind, _name in _names(pass_)}
     pass_.disposeResources()
@@ -209,7 +209,7 @@ def test_a_pass_draws_again_after_disposing(render_scene):
 
 @pytest.mark.usefixtures('env')
 def test_the_motion_buffer_of_instanced_groups_is_given_back_with_the_pass(render_scene, monkeypatch):
-    from tests.unit.test_motion_frame import crowd, place  # noqa: PLC0415 kept with its use
+    from tests.helpers.motion_frame import crowd, place  # noqa: PLC0415 kept with its use
     monkeypatch.setenv('OPENGLCONTEXT_INSTANCE_MIN', '4')
     children, movers = crowd()
     rendered = render_scene(children, frames=3, size=SIZE)

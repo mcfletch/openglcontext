@@ -101,7 +101,7 @@ class TestWhichFilesArePanoramas:
 
     def test_the_probe_still_decodes_radiance(self, tmp_path):
         from OpenGLContext.passes import ibl
-        from tests.unit.test_hdr_loader import encode_new_rle, float_to_rgbe
+        from tests.helpers.hdr_loader import encode_new_rle, float_to_rgbe
         rgb = _gradient()
         path = tmp_path / 'sky.hdr'
         path.write_bytes(encode_new_rle(rgb))

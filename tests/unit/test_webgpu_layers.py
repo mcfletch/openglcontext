@@ -8,9 +8,8 @@ import pytest
 
 from OpenGLContext.passes import webgpulayers, webgpuweather
 from OpenGLContext.scenegraph import texgen, texturelayers
-from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
-from tests.unit import webgpu_scenes as scenes
+from tests.helpers import scenes
 
 
 def layer(kind=texturelayers.KIND_2D, coordinate=texturelayers.COORD_SET, **named):
@@ -142,13 +141,6 @@ class TestTheProjectors:
         assert words(webgpulayers.pack_projectors(found), 448, 1)[0] == webgpulayers.MAX_PROJECTORS
 
 
-@pytest.fixture
-def webgpu_is_available():
-    reason = api_unavailable('webgpu')
-    if reason:
-        pytest.skip(reason)
-
-
 @contextlib.contextmanager
 def prepared(children, **definition):
     """A drawn context, its WebGPU pass and the pass's plan of one more frame."""
@@ -174,7 +166,7 @@ def projectors_of(scene):
 AFTER_PROJECTORS = 3 * 16 + webgpuweather.WEATHER_BYTES + 3 * 16
 
 
-@pytest.mark.usefixtures('webgpu_is_available')
+@pytest.mark.needs_api('webgpu')
 class TestInAFrame:
     def test_a_projector_is_walked_when_it_is_on_and_is_not_a_light(self):
         from OpenGLContext.passes import webgpuscene
@@ -295,7 +287,7 @@ class TestInAFrame:
             assert len([each for each in planned.draws if each.kind == 'mesh']) == 4
 
 
-@pytest.mark.usefixtures('webgpu_is_available')
+@pytest.mark.needs_api('webgpu')
 def test_the_glossiness_of_a_specular_glossiness_material_changes_the_picture():
     images = []
     for scene in (scenes.specular_glossiness_sphere(), scenes.rough_specular_glossiness_sphere()):

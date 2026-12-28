@@ -1,14 +1,14 @@
 """The character tutorials: each script's context, run in a hidden window, does what its page says.
 
 The scripts are loaded and drawn on the fixed clock of
-:mod:`tests.unit.test_physics_tutorials`, so a run is the same on every machine.
+:mod:`tests.helpers.physics_tutorials`, so a run is the same on every machine.
 """
 import numpy as np
 import pytest
 
 from OpenGLContext import entropy
 
-from .test_physics_tutorials import running
+from tests.helpers.physics_tutorials import running
 
 
 def loaded(run, attribute='model', seconds=30.0):

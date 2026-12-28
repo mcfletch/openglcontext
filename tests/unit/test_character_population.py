@@ -9,12 +9,12 @@ import pytest
 
 from OpenGLContext import entropy
 from OpenGLContext.character.animationlod import AnimationLOD, PoseSchedule, ViewCone
-from OpenGLContext.character.model import CharacterModel
 from OpenGLContext.character.population import Population
 from OpenGLContext.character.routes import Route
-from OpenGLContext.loaders.gltf import load_gltf, parse_gltf
+from OpenGLContext.loaders.gltf import parse_gltf
 from OpenGLContext.scenegraph.basenodes import Transform
 from tests.unit._character_assets import character_glb
+from tests.helpers.character_population import figure
 
 EYE = (0.0, 1.7, 0.0)
 
@@ -29,12 +29,6 @@ def seeded():
 @pytest.fixture(scope='module')
 def document():
     return parse_gltf(character_glb())
-
-
-def figure(document, x=0.0, z=-3.0):
-    model = CharacterModel(load_gltf(document=document))
-    node = Transform(translation=(x, 0.0, z), children=[model.group])
-    return model, node
 
 
 def versions(model):

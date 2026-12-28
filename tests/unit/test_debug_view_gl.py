@@ -5,7 +5,7 @@ import pytest
 from OpenGLContext import renderoptions
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import draw_scene
 
 SIZE = (96, 96)
 ROUGHNESS = 0.3
@@ -24,9 +24,7 @@ def ball():
 
 def view(name):
     environment = {'OPENGLCONTEXT_DEBUG_VIEW': name, 'OPENGLCONTEXT_IBL': 'off', 'OPENGLCONTEXT_TONE_MAPPING': 'none'}
-    with scene_context(ball(), size=SIZE, environment=environment) as context:
-        for _ in range(4):
-            image = drawn_image(context)
+    image = draw_scene(ball(), size=SIZE, environment=environment, frames=4)
     return np.asarray(image).astype(int)
 
 

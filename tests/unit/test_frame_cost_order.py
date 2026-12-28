@@ -13,9 +13,8 @@ from OpenGLContext.passes.variantdraw import VariantSelection
 from OpenGLContext.scenegraph import basenodes, rendermodes
 from OpenGLContext.scenegraph.appearance import Appearance
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
-from OpenGLContext.testing.glcontext import profile_unavailable
 from OpenGLContext.testing.scenes import scene_context
-from tests.unit.test_depth_prepass import _quad
+from tests.helpers.depth_prepass import quad
 
 ENVIRONMENT = {'OPENGLCONTEXT_RENDERER': 'pbr', 'OPENGLCONTEXT_DEPTH_PREPASS': '0',
                'OPENGLCONTEXT_SHADOW_CASCADES': '2'}
@@ -130,16 +129,9 @@ def test_the_shapes_batching_leaves_are_ordered_asking_each_its_program_once():
 
 # --- in a frame ----------------------------------------------------------------
 
-@pytest.fixture
-def core():
-    refused = profile_unavailable('core')
-    if refused:
-        pytest.skip(refused)
-
-
 def _scene(count, looks=4):
     appearances = [Appearance(material=PhysicalMaterial(baseColor=(0.2 + 0.2 * i, 0.6, 0.3))) for i in range(looks)]
-    return [basenodes.Shape(geometry=_quad(x=-2.4 + 4.8 * i / count, half=2.4 / count), appearance=appearances[i % looks])
+    return [basenodes.Shape(geometry=quad(x=-2.4 + 4.8 * i / count, half=2.4 / count), appearance=appearances[i % looks])
             for i in range(count)]
 
 
@@ -158,7 +150,8 @@ def _asked_in_a_moving_frame(monkeypatch, count):
     return len(asked)
 
 
-def test_a_moving_frame_asks_no_appearance_for_its_modes_again_for_each_shape(core, monkeypatch):
+@pytest.mark.needs_api('gl')
+def test_a_moving_frame_asks_no_appearance_for_its_modes_again_for_each_shape(monkeypatch):
     few, many = _asked_in_a_moving_frame(monkeypatch, 40), _asked_in_a_moving_frame(monkeypatch, 160)
     # The scene has four looks, each asked once by each of the three stages that order the shapes, whatever the number of shapes.
     assert max(few, many) <= 12, (few, many)
@@ -185,11 +178,13 @@ def _ordered_in_frames(monkeypatch, moves):
     return counts
 
 
-def test_frames_of_the_same_shapes_order_them_by_program_once(core, monkeypatch):
+@pytest.mark.needs_api('gl')
+def test_frames_of_the_same_shapes_order_them_by_program_once(monkeypatch):
     assert _ordered_in_frames(monkeypatch, 3) == [0, 0, 0]
 
 
-def test_a_shape_edited_between_frames_has_the_order_made_again(core, monkeypatch):
+@pytest.mark.needs_api('gl')
+def test_a_shape_edited_between_frames_has_the_order_made_again(monkeypatch):
     ordered = []
     real = VariantSelection.ordered
     monkeypatch.setattr(VariantSelection, 'ordered', lambda self, singles: ordered.append(len(singles)) or real(self, singles))

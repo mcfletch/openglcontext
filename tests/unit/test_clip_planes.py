@@ -212,11 +212,9 @@ def shadowed_floor(clipped):
 
 @pytest.mark.parametrize('clipped', [True, False])
 def test_the_part_clipped_away_casts_no_shadow(clipped):
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
-    with scene_context(shadowed_floor(clipped), environment={'OPENGLCONTEXT_SHADOWS': '1',
-                                    'OPENGLCONTEXT_SHADOW_CASCADES': '1'}) as context:
-        drawn_image(context)
-        image = drawn_image(context).astype(int)
+    from OpenGLContext.testing.scenes import draw_scene  # noqa: PLC0415 GL
+    image = draw_scene(shadowed_floor(clipped), environment={'OPENGLCONTEXT_SHADOWS': '1',
+                                    'OPENGLCONTEXT_SHADOW_CASCADES': '1'}, frames=2).astype(int)
     # The floor at x = -3 is in the shadow of the box's x < 0 half alone
     under = image[48, 13].sum()
     open_floor = image[48, 83].sum()
@@ -228,14 +226,12 @@ def test_the_part_clipped_away_casts_no_shadow(clipped):
 
 def test_shapes_that_would_be_instanced_are_each_clipped():
     from OpenGLContext.scenegraph.basenodes import Sphere, Transform, Viewpoint  # noqa: PLC0415 kept with its use
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
+    from OpenGLContext.testing.scenes import draw_scene  # noqa: PLC0415 GL
     ball = Shape(geometry=Sphere(radius=0.45), appearance=red())
     row = [Transform(translation=(x - 2.0, 0, 0), children=[ball]) for x in range(5)]
     plane = x3d.ClipPlane(plane=(0, 1, 0, 0))
     children = [Viewpoint(position=(0, 0, 6)), Group(children=[plane, *row])]
-    with scene_context(children, environment={'OPENGLCONTEXT_INSTANCING': '1'}) as context:
-        drawn_image(context)
-        image = drawn_image(context)
+    image = draw_scene(children, environment={'OPENGLCONTEXT_INSTANCING': '1'}, frames=2)
     middle = image[:, :, 0].astype(int)
     assert middle[38:47].max() > 200      # the balls' upper halves
     assert middle[50:60].max() < 40       # and nothing below the plane

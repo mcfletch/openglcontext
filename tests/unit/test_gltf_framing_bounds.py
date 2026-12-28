@@ -19,7 +19,7 @@ from OpenGLContext.loaders.gltf.transforms import (
 from OpenGLContext.loaders import gltf
 from OpenGLContext.loaders.gltf.scene import GLTFScene
 from OpenGLContext.scenegraph.basenodes import Transform
-from tests.unit.test_gltf_loader import _triangle_glb
+from tests.helpers.gltf_loader import triangle_glb
 
 
 def _part(centre, size=1.0, weight=100):
@@ -188,13 +188,13 @@ class TestLoadedScene:
 
     def test_an_ordinary_scene_reports_no_strays(self):
 
-        scene = gltf.load_gltf(_triangle_glb())
+        scene = gltf.load_gltf(triangle_glb())
         assert scene.strays == 0
         assert scene.radius > 0
 
     def test_the_framing_box_is_given_with_its_centre_and_radius(self):
 
-        scene = gltf.load_gltf(_triangle_glb())
+        scene = gltf.load_gltf(triangle_glb())
         low, high = np.asarray(scene.minimum), np.asarray(scene.maximum)
         assert np.all(low <= high)
         assert np.allclose((low + high) / 2.0, scene.center)

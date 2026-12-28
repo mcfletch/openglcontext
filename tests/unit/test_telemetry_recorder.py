@@ -13,23 +13,6 @@ import pytest
 from OpenGLContext.telemetry import Keeping, NOT_RECORDING, SessionRecorder, Tee
 
 
-class FakeClock:
-    def __init__(self, now=0.0):
-        self.now = now
-
-    def __call__(self):
-        return self.now
-
-    def advance(self, seconds):
-        self.now += seconds
-        return self.now
-
-
-@pytest.fixture
-def clock():
-    return FakeClock()
-
-
 @pytest.fixture
 def written():
     return []

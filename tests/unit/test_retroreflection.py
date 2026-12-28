@@ -39,10 +39,9 @@ PANEL = b'''<X3D version="4.0"><Scene>
 
 def panel(material):
     from OpenGLContext.loaders.loader import Loader  # noqa: PLC0415 kept with its use
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
+    from OpenGLContext.testing.scenes import draw_scene  # noqa: PLC0415 GL
     scene = Loader.loads(PANEL % material, 'panel.x3d')
-    with scene_context(scene, size=(48, 48), environment={'OPENGLCONTEXT_IBL': 'off'}) as context:
-        return drawn_image(context)[24, 24].astype(int)
+    return draw_scene(scene, size=(48, 48), environment={'OPENGLCONTEXT_IBL': 'off'})[24, 24].astype(int)
 
 
 BLACK = (b'<PixelTexture containerField="retroreflectionTexture" image="1 1 1 0x00"/>')

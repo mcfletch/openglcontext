@@ -4,9 +4,10 @@ import pytest
 
 from OpenGLContext import contextdefinition, renderoptions
 from OpenGLContext.passes import probegridbake, scenegrid
-from OpenGLContext.scenegraph.basenodes import Appearance, Box, NavigationInfo, Shape, Transform, Viewpoint
+from OpenGLContext.scenegraph.basenodes import Appearance, Box, Shape, Transform
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
-from OpenGLContext.testing.scenes import drawn_image, scene_context, settled_image
+from OpenGLContext.testing.scenes import draw_scene, drawn_image, scene_context, settled_image
+from tests.helpers.scene_probe_grid import panel_room
 
 
 @pytest.fixture(autouse=True)
@@ -86,24 +87,6 @@ def test_the_option_is_a_rendering_field_with_its_variable(monkeypatch):
     assert renderoptions.option_default('gi.sceneProbeGrid') is True
 
 
-def _panel_room(more=(), glow=4.0):
-    """A closed room of 4 m with a glowing panel on its ceiling, ``glow`` its strength, and no light: the walls are lit by the panel alone."""
-
-    def slab(at, size, emissive=(0.0, 0.0, 0.0)):
-        material = PhysicalMaterial(baseColor=(0.7, 0.7, 0.7), metallic=0.0, roughness=0.9, emissiveColor=emissive, emissiveStrength=glow)
-        return Transform(translation=at, children=[Shape(geometry=Box(size=size), appearance=Appearance(material=material))])
-
-    return [
-        Viewpoint(position=(0.0, 2.0, 1.9), orientation=(0.0, 1.0, 0.0, 0.0), fieldOfView=1.3),
-        NavigationInfo(headlight=False),
-        slab((0.0, -0.1, 0.0), (4.4, 0.2, 4.4)), slab((0.0, 4.1, 0.0), (4.4, 0.2, 4.4)),
-        slab((-2.1, 2.0, 0.0), (0.2, 4.0, 4.0)), slab((2.1, 2.0, 0.0), (0.2, 4.0, 4.0)),
-        slab((0.0, 2.0, -2.1), (4.0, 4.0, 0.2)), slab((0.0, 2.0, 2.1), (4.0, 4.0, 0.2)),
-        slab((0.0, 3.98, 0.0), (1.0, 0.04, 1.0), emissive=(1.0, 1.0, 1.0)),
-        *more,
-    ]
-
-
 def _settled(on, more=()):
     """The picture of the panel room with ``gi.sceneProbeGrid`` as ``on``, once the grid has filled and swept again.
 
@@ -112,9 +95,7 @@ def _settled(on, more=()):
     layout = scenegrid.grid_layout((-2.2, -0.2, -2.2), (2.2, 4.2, 2.2), spacing=scenegrid.SPACING)
     assert layout is not None
     frames = 2 * int(np.prod(layout.resolution)) // scenegrid.PER_FRAME + 8
-    with scene_context(_panel_room(more), size=(96, 96), ibl='off', bloom=False, gi={'sceneProbeGrid': on}) as context:
-        for _ in range(frames):
-            picture = drawn_image(context)
+    picture = draw_scene(panel_room(more), size=(96, 96), ibl='off', bloom=False, gi={'sceneProbeGrid': on}, frames=frames)
     return np.asarray(picture, dtype=float)[..., :3]
 
 
@@ -142,7 +123,7 @@ def test_a_metal_block_with_no_environment_reflects_the_light_of_the_grid(monkey
 def test_a_scene_grid_asks_for_frames_until_its_light_has_settled(monkeypatch):
     """A context drawing only on change, or a settled capture, draws until the grid has swept the scene enough times for its light to settle."""
     monkeypatch.setattr(scenegrid, 'SPACING', 1.0)
-    with scene_context(_panel_room(), size=(96, 96), ibl='off', bloom=False, gi={'sceneProbeGrid': True}) as context:
+    with scene_context(panel_room(), size=(96, 96), ibl='off', bloom=False, gi={'sceneProbeGrid': True}) as context:
         drawn_image(context)
         assert context.framesToConverge() > 0
         picture = np.asarray(settled_image(context), dtype=float)[..., :3]
@@ -162,7 +143,7 @@ def test_a_clear_coat_in_a_dark_closed_room_reflects_the_room_not_the_sky(monkey
     assert layout is not None
     seen = {}
     for on in (False, True):
-        with scene_context(_panel_room([coated], glow=0.0), size=(96, 96), ibl=ibl, iblIntensity=4.0, bloom=False,
+        with scene_context(panel_room([coated], glow=0.0), size=(96, 96), ibl=ibl, iblIntensity=4.0, bloom=False,
                            gi={'sceneProbeGrid': on}) as context:
             picture = np.asarray(settled_image(context), dtype=float)[..., :3]
         seen[on] = picture[78:94, 26:70].mean()

@@ -16,21 +16,13 @@ from OpenGLContext.passes import materialpool, pbrpass
 from OpenGLContext.passes.pbrpass import PBRShaderProgram, pack_material_block
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
-from OpenGLContext.testing.glcontext import profile_unavailable
 from OpenGLContext.testing.memo import check_memo_inputs
 from OpenGLContext.testing.scaling import check_scaling
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from OpenGLContext.testing.stillframe import check_still_frame, counting_gl
 
 # desktop GL is what this module reads and counts
-pytestmark = pytest.mark.usefixtures('desktop_gl')
-
-
-@pytest.fixture(autouse=True)
-def core():
-    refused = profile_unavailable('core')
-    if refused:
-        pytest.skip(refused)
+pytestmark = [pytest.mark.usefixtures('desktop_gl'), pytest.mark.needs_api('gl')]
 
 
 def _recorded(slot):

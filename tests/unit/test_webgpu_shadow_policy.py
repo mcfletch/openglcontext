@@ -8,7 +8,7 @@ import pytest
 
 from OpenGLContext.passes import shadowmath, webgpuscene, webgpushadow
 from OpenGLContext.scenegraph import basenodes
-from tests.unit import webgpu_scenes as scenes
+from tests.helpers import scenes
 from OpenGLContext.rendersettings import merged
 
 PROJECTION = np.asarray(shadowmath.perspective_matrix(0.8, 1.0, 0.1, 100.0), dtype='d')

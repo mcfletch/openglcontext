@@ -14,7 +14,7 @@ from OpenGLContext import apioption, backends, renderoptions
 from OpenGLContext.contextdefinition import ContextDefinition
 from OpenGLContext.render import api as render_api
 from OpenGLContext.render import backend as render_backend
-from tests.unit.test_render_backend import no_open_activation
+from tests.helpers.render_backend import no_open_activation
 
 LOG = 'OpenGLContext.render.api'
 

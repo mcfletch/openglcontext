@@ -11,20 +11,14 @@ from OpenGLContext.loaders import gltf
 from OpenGLContext.passes.renderpass import webgpu_pass
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
-from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.unit._character_assets import skinned_bar_glb
-from tests.unit.test_webgpu_temporal_frame import drawn
+from tests.helpers.webgpu_temporal_frame import drawn
 from OpenGLContext.rendersettings import merged
 
+pytestmark = pytest.mark.needs_api('webgpu')
+
 SIZE = 96
-
-
-@pytest.fixture(autouse=True)
-def webgpu_is_available():
-    reason = api_unavailable('webgpu')
-    if reason:
-        pytest.skip(reason)
 
 
 def ball():
@@ -325,7 +319,7 @@ def test_the_placements_of_a_node_that_moves_have_the_motion_of_each():
 
 
 def test_a_crowd_of_skinned_figures_has_motion_at_the_figure_whose_pose_changed_and_none_at_the_others():
-    from tests.unit import webgpu_scenes as scenes  # noqa: PLC0415 kept with its use
+    from tests.helpers import scenes  # noqa: PLC0415 kept with its use
 
     children = scenes.skinned_bars_of_their_own(6)
     bars = [node.children[0].geometry for node in children if isinstance(node, basenodes.Transform)]
@@ -343,7 +337,7 @@ def test_a_crowd_of_skinned_figures_has_motion_at_the_figure_whose_pose_changed_
 
 
 def test_a_skinned_shape_of_placements_has_the_motion_of_its_pose():
-    from tests.unit import webgpu_scenes as scenes  # noqa: PLC0415 kept with its use
+    from tests.helpers import scenes  # noqa: PLC0415 kept with its use
 
     children = scenes.a_skinned_bar_at_three_placements()
     node = children[-1]
@@ -357,7 +351,7 @@ def test_a_skinned_shape_of_placements_has_the_motion_of_its_pose():
 
 
 def test_a_group_whose_figures_keep_their_poses_and_places_draws_no_motion():
-    from tests.unit import webgpu_scenes as scenes  # noqa: PLC0415 kept with its use
+    from tests.helpers import scenes  # noqa: PLC0415 kept with its use
 
     with scene_context(scenes.skinned_bars_of_their_own(6), size=(SIZE, SIZE), api='webgpu', quality={'temporalAA': 'taa'}) as context:
         for _frame in range(3):
@@ -366,7 +360,7 @@ def test_a_group_whose_figures_keep_their_poses_and_places_draws_no_motion():
 
 
 def test_a_crowd_a_compute_pass_poses_has_the_motion_of_the_same_crowd_the_processor_poses():
-    from tests.unit.test_webgpu_crowd_rows import a_crowd  # noqa: PLC0415 kept with its use
+    from tests.helpers.webgpu_crowd_rows import a_crowd  # noqa: PLC0415 kept with its use
 
     found = []
     for compute in (True, False):

@@ -110,8 +110,8 @@ def test_shapes_that_arrive_after_the_first_frames_and_take_ten_milliseconds_eac
     from OpenGLContext.testing.glcontext import vulkan_unavailable
     from OpenGLContext.testing.scenes import drawn_image, scene_context
     from tests.unit import webgpu_mirror_scenes
-    from tests.unit import webgpu_scenes as scenes
-    from tests.unit.test_webgpu_mesh_pool import triangle
+    from tests.helpers import scenes
+    from tests.helpers.webgpu_mesh_pool import triangle
 
     reason = vulkan_unavailable(prefer='software')
     if reason:

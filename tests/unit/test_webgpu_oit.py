@@ -6,8 +6,8 @@ import pytest
 from OpenGLContext.passes import webgpuoit as oit
 from OpenGLContext.render.device import TextureFormat, TextureUsage
 from OpenGLContext.testing.glcontext import api_unavailable
-from OpenGLContext.testing.scenes import drawn_image, scene_context
-from tests.unit import webgpu_scenes as scenes
+from OpenGLContext.testing.scenes import draw_scene, drawn_image, scene_context
+from tests.helpers import scenes
 
 
 class TestRuns:
@@ -133,17 +133,13 @@ class TestPlanningAFrame:
 
     def test_surfaces_of_equal_opacity_look_the_same_in_whichever_order_they_are_drawn(self):
         def picture(children):
-            with scene_context(children, size=(48, 48), api='webgpu', ibl='off',
-                               orderIndependentTransparency=True) as context:
-                return drawn_image(context).astype(int)
+            return draw_scene(children, size=(48, 48), api='webgpu', ibl='off', orderIndependentTransparency=True).astype(int)
 
         one, other = picture(scenes.overlapping_veils()), picture(scenes.overlapping_veils_in_another_order())
         assert np.abs(one - other).max() <= 1
 
     def test_surfaces_blended_in_order_are_drawn_farthest_first_whatever_the_order_of_the_scene(self):
         def picture(children):
-            with scene_context(children, size=(48, 48), api='webgpu', ibl='off',
-                               orderIndependentTransparency=False) as context:
-                return drawn_image(context).astype(int)
+            return draw_scene(children, size=(48, 48), api='webgpu', ibl='off', orderIndependentTransparency=False).astype(int)
 
         assert (picture(scenes.overlapping_veils()) == picture(scenes.overlapping_veils_in_another_order())).all()

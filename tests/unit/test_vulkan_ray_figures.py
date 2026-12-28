@@ -103,20 +103,10 @@ def test_a_figure_whose_skin_does_not_name_every_vertex_or_that_is_not_a_mesh_of
 # -- on a device ---------------------------------------------------------------------------------------------------------------------
 
 @pytest.fixture(scope='module')
-def shared():
+def shared(open_vulkan_device):
     pytest.importorskip('OpenGL.vk')
-    from OpenGLContext.backends.vulkan.device import VulkanDevice  # noqa: PLC0415 after the skip
-    from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: PLC0415 after the skip
-    reason = vulkan_unavailable()
-    if reason:
-        pytest.skip(reason)
-    device = VulkanDevice.create(validation=True)
-    if not device.ray_queries:
-        device.close()
-        pytest.skip('%s offers no ray queries' % (device.description,))
-    yield device
-    device.close()
-    assert not device.messages
+    with open_vulkan_device(prefer='', validation=True, ray_queries=True) as device:
+        yield device
 
 
 @pytest.fixture
@@ -290,7 +280,7 @@ def test_a_figure_whose_pose_is_not_written_is_not_built_anew(device):
 def _bars_on_a_floor():
     """Two skinned bars of their own in two poses, casting onto a floor under a sun whose map is fine enough to draw their shadows' edges."""
     from OpenGLContext.scenegraph import basenodes
-    from tests.unit import webgpu_scenes as scenes
+    from tests.helpers import scenes
 
     bars = []
     for index, angle in enumerate((0.9, -0.6)):
@@ -307,7 +297,7 @@ def _bar_shadows(traced_figures, bend_to=None, frames=4):
     from OpenGLContext.passes.renderpass import webgpu_pass
     from OpenGLContext.testing.glcontext import vulkan_unavailable
     from OpenGLContext.testing.scenes import drawn_image, scene_context
-    from tests.unit import webgpu_scenes as scenes
+    from tests.helpers import scenes
 
     reason = vulkan_unavailable(prefer='software')
     if reason:

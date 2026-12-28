@@ -50,10 +50,8 @@ WALL = b'''<X3D version="3.3"><Scene>
 
 def lit(attenuation):
     from OpenGLContext.loaders.loader import Loader  # noqa: PLC0415 kept with its use
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
-    with scene_context(Loader.loads(WALL % attenuation, 'a.x3d'), size=(32, 32)) as context:
-        drawn_image(context)
-        return drawn_image(context)[16, 16].astype(int)
+    from OpenGLContext.testing.scenes import draw_scene  # noqa: PLC0415 GL
+    return draw_scene(Loader.loads(WALL % attenuation, 'a.x3d'), size=(32, 32), frames=2)[16, 16].astype(int)
 
 
 def test_close_to_an_x3d_light_it_is_its_intensity(gl_context):

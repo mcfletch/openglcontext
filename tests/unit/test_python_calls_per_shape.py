@@ -21,10 +21,11 @@ from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.appearance import Appearance
 from OpenGLContext.scenegraph.particles import ParticleEmitter
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
-from OpenGLContext.testing.glcontext import profile_unavailable
 from OpenGLContext.testing.scaling import python_calls
 from OpenGLContext.testing.scenes import scene_context
-from tests.unit.test_depth_prepass import _quad
+from tests.helpers.depth_prepass import quad
+
+pytestmark = pytest.mark.needs_api('gl')
 
 ENVIRONMENT = {'OPENGLCONTEXT_RENDERER': 'pbr', 'OPENGLCONTEXT_DEPTH_PREPASS': '0', 'OPENGLCONTEXT_INSTANCING': '0'}
 
@@ -34,16 +35,9 @@ STILL_BUDGET = 29
 MOVING_BUDGET = 37
 RENDER_BUDGET = 62
 
-@pytest.fixture
-def core():
-    refused = profile_unavailable('core')
-    if refused:
-        pytest.skip(refused)
-
-
 def _scene(count, extra, looks=3):
     appearances = [Appearance(material=PhysicalMaterial(baseColor=(0.2 + 0.3 * i, 0.6, 0.3))) for i in range(looks)]
-    shapes = [basenodes.Shape(geometry=_quad(x=-2.4 + 4.8 * i / count, half=2.4 / count), appearance=appearances[i % looks])
+    shapes = [basenodes.Shape(geometry=quad(x=-2.4 + 4.8 * i / count, half=2.4 / count), appearance=appearances[i % looks])
               for i in range(count)]
     return [*(extra() if extra else []), *shapes]
 
@@ -109,21 +103,21 @@ EXTRAS = [None, _grid, _emitter]
 
 
 @pytest.mark.parametrize('extra', EXTRAS, ids=['alone', 'with a grid', 'with an emitter'])
-def test_a_shape_adds_few_python_calls_to_a_frame_the_camera_did_not_move_in(core, extra):
+def test_a_shape_adds_few_python_calls_to_a_frame_the_camera_did_not_move_in(extra):
     assert _per_shape(extra=extra) <= STILL_BUDGET
 
 
 @pytest.mark.parametrize('extra', EXTRAS, ids=['alone', 'with a grid', 'with an emitter'])
-def test_a_shape_adds_few_python_calls_to_a_frame_the_camera_moved_in(core, extra):
+def test_a_shape_adds_few_python_calls_to_a_frame_the_camera_moved_in(extra):
     assert _per_shape(moving=True, extra=extra) <= MOVING_BUDGET
 
 
-def test_a_shape_drawn_through_shape_render_adds_few_python_calls_to_a_frame(core):
+def test_a_shape_drawn_through_shape_render_adds_few_python_calls_to_a_frame():
     assert _per_shape(records=False) <= RENDER_BUDGET
 
 
 @pytest.mark.parametrize('kind', [{}, {'moving': True}, {'records': False}], ids=['still', 'moved', 'Shape.Render'])
-def test_a_shape_runs_no_import_statement_in_a_frame(core, monkeypatch, kind):
+def test_a_shape_runs_no_import_statement_in_a_frame(monkeypatch, kind):
     """A program that imports PySide6 has every ``import`` statement answered by Python code of PySide6's.
 
     An ``import`` in a function a shape runs costs 5 Python calls there, so each shape would add one

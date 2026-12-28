@@ -14,25 +14,19 @@ from OpenGLContext.passes.shaderpass import SceneShaderProgram
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.appearance import Appearance
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
-from OpenGLContext.testing.glcontext import profile_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
-from tests.unit.test_depth_prepass import _quad
+from tests.helpers.depth_prepass import quad
+
+pytestmark = pytest.mark.needs_api('gl')
 
 ENVIRONMENT = {'OPENGLCONTEXT_RENDERER': 'pbr', 'OPENGLCONTEXT_DEPTH_PREPASS': '0', 'OPENGLCONTEXT_INSTANCING': '0',
                'OPENGLCONTEXT_SHAPE_RECORDS': '0'}
 PER_SHAPE_STATE = ('applyZones', 'applyLightGrid', 'applyPlanarReflection', '_writeShapeId', '_restoreShapeId')
 
 
-@pytest.fixture
-def core():
-    refused = profile_unavailable('core')
-    if refused:
-        pytest.skip(refused)
-
-
 def _scene(count=12, extra=(), looks=3):
     appearances = [Appearance(material=PhysicalMaterial(baseColor=(0.2 + 0.3 * i, 0.6, 0.3))) for i in range(looks)]
-    shapes = [basenodes.Shape(geometry=_quad(x=-2.4 + 4.8 * i / count, half=2.4 / count), appearance=appearances[i % looks])
+    shapes = [basenodes.Shape(geometry=quad(x=-2.4 + 4.8 * i / count, half=2.4 / count), appearance=appearances[i % looks])
               for i in range(count)]
     return [*extra, *shapes]
 
@@ -61,7 +55,7 @@ class _Counted:
         monkeypatch.setattr(FlatPass, name, counting)
 
 
-def test_a_frame_with_no_zones_grid_clips_fog_or_mirrors_asks_for_none_of_them(core, monkeypatch):
+def test_a_frame_with_no_zones_grid_clips_fog_or_mirrors_asks_for_none_of_them(monkeypatch):
     with scene_context(_scene(), size=(96, 96), environment=ENVIRONMENT) as context:
         _warm(context)
         counted = _Counted(monkeypatch, *PER_SHAPE_STATE)
@@ -70,7 +64,7 @@ def test_a_frame_with_no_zones_grid_clips_fog_or_mirrors_asks_for_none_of_them(c
         assert counted.counts == dict.fromkeys(PER_SHAPE_STATE, 0)
 
 
-def test_a_clip_plane_enabled_after_quiet_frames_clips_the_next_one(core):
+def test_a_clip_plane_enabled_after_quiet_frames_clips_the_next_one():
     plane = x3d.ClipPlane(plane=(0, 1, 0, 0), enabled=False)
     children = [basenodes.Viewpoint(position=(0, 0, 6)), plane, *_scene()]
     with scene_context(children, size=(96, 96), environment=ENVIRONMENT) as context:
@@ -86,7 +80,7 @@ def test_a_clip_plane_enabled_after_quiet_frames_clips_the_next_one(core):
     assert np.array_equal(restored, whole)
 
 
-def test_an_unchanged_int_or_float_uniform_is_answered_from_the_uniform_cache(core, monkeypatch):
+def test_an_unchanged_int_or_float_uniform_is_answered_from_the_uniform_cache(monkeypatch):
     asked = []
     real = SceneShaderProgram._uniform_unchanged
 
@@ -111,7 +105,7 @@ def test_an_unchanged_int_or_float_uniform_is_answered_from_the_uniform_cache(co
         assert asked == ['unlit', 'shininess']
 
 
-def test_a_frame_of_unskinned_meshes_never_asks_for_the_joint_palette(core, monkeypatch):
+def test_a_frame_of_unskinned_meshes_never_asks_for_the_joint_palette(monkeypatch):
     from OpenGLContext.scenegraph import skinning
     asked = []
     real = skinning.palette_for
@@ -129,7 +123,7 @@ def test_a_frame_of_unskinned_meshes_never_asks_for_the_joint_palette(core, monk
     assert not asked
 
 
-def test_a_run_of_plain_meshes_does_not_set_their_state_again(core, monkeypatch):
+def test_a_run_of_plain_meshes_does_not_set_their_state_again(monkeypatch):
     from OpenGLContext.passes.pbrpass import PBRShaderProgram
     set_calls = []
     for name in ('set_skinning', 'set_vertex_color', 'set_fog_depths'):
@@ -145,7 +139,7 @@ def test_a_run_of_plain_meshes_does_not_set_their_state_again(core, monkeypatch)
     assert len(set_calls) <= 3
 
 
-def test_a_mesh_with_vertex_colours_between_plain_ones_still_sets_its_switch(core):
+def test_a_mesh_with_vertex_colours_between_plain_ones_still_sets_its_switch():
     children = _scene(count=9, looks=1)
     children[4].geometry.colors = np.tile(np.array([1.0, 0.0, 0.0, 1.0], 'f'), (4, 1))
     with scene_context(children, size=(96, 96), environment=ENVIRONMENT) as context:

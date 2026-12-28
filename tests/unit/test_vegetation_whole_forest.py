@@ -6,9 +6,9 @@ from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.shape import Shape
 from OpenGLContext.scenegraph.vegetation.billboards import InstancedBillboards
 from OpenGLContext.testing.glcontext import api_unavailable
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import draw_scene, drawn_image, scene_context
 from tests.unit import webgpu_layer_scenes as scenes
-from tests.unit.test_vegetation_field import _field, _forest
+from tests.helpers.vegetation_field import _field, _forest
 
 HERE, THERE = (0.0, 2.0, 0.0), (300.0, 2.0, -200.0)
 
@@ -133,8 +133,8 @@ def test_the_whole_forest_draws_the_picture_the_chosen_cards_draw(api: str, yaw:
         node = InstancedBillboards(source.pos, source.yaws, source.scales, made.texture, near_fade=True)
         node.disc = source.disc
         shape = Shape(geometry=node)
-        with scene_context([basenodes.Viewpoint(position=eye, orientation=(0, 1, 0, yaw), fieldOfView=0.9), scenes.sun(), shape], size=(96, 96), api=api, ibl='off') as context:
-            return drawn_image(context)
+        return draw_scene(
+            [basenodes.Viewpoint(position=eye, orientation=(0, 1, 0, yaw), fieldOfView=0.9), scenes.sun(), shape], size=(96, 96), api=api, ibl='off')
 
     field.update(eye)
     chosen = picture()

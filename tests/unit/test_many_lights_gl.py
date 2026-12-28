@@ -12,55 +12,12 @@ import math
 import numpy as np
 import pytest
 
-from OpenGLContext.scenegraph.basenodes import (
-    Appearance, Background, Box, Material, NavigationInfo, PhysicalMaterial,
-    PointLight, Shape, SpotLight, Transform, Viewpoint, Zone, ZoneLights,
-)
-
-SIZE = 160
-FOV = 0.785
-#: Camera height over the floor, whose half-width in view is HEIGHT * tan(FOV / 2).
-HEIGHT = 32.0
-#: Lamp positions along x and along z: 36 lamps, 4 units apart.
-ROW = (-10.0, -6.0, -2.0, 2.0, 6.0, 10.0)
-LAMPS = [(x, z) for z in ROW for x in ROW]
-
-
-def floor(material):
-    return Transform(translation=(0, -0.5, 0), children=[
-        Shape(appearance=Appearance(material=material), geometry=Box(size=(40, 1, 40)))])
+from OpenGLContext.scenegraph.basenodes import Appearance, Box, Material, PointLight, Shape, SpotLight, Transform, Zone, ZoneLights
+from tests.helpers.many_lights_gl import FOV, HEIGHT, LAMPS, SIZE, drawn, floor, lamp, physical, surroundings
 
 
 def matte():
     return Material(diffuseColor=(0.8, 0.8, 0.8), specularColor=(0, 0, 0), ambientIntensity=0.0)
-
-
-def physical():
-    return PhysicalMaterial(baseColor=(0.8, 0.8, 0.8), metallic=0.0, roughness=1.0)
-
-
-def camera(x=0.0, z=0.0):
-    return Viewpoint(position=(x, HEIGHT, z), orientation=(1, 0, 0, -math.pi / 2), fieldOfView=FOV)
-
-
-def lamp(x, z, **named):
-    named.setdefault('radius', 1.9)
-    named.setdefault('intensity', 1.0)
-    return PointLight(location=(x, 0.6, z), shadows=False, **named)
-
-
-def surroundings(x=0.0, z=0.0):
-    return [camera(x, z), NavigationInfo(headlight=False), Background(skyColor=[(0, 0, 0)])]
-
-
-def drawn(children, **definition):
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
-    definition.setdefault('ibl', 'off')
-    definition.setdefault('renderer', 'pbr')
-    with scene_context(children, size=(SIZE, SIZE), **definition) as context:
-        context.gltf_scene_ambient = 0.0
-        drawn_image(context)
-        return np.asarray(drawn_image(context), dtype=float)
 
 
 def patch(image, x, z, camera_x=0.0, camera_z=0.0):
@@ -172,13 +129,10 @@ def test_a_still_frame_of_listed_lights_makes_and_fills_nothing(gl_context, chec
 def test_where_lights_cannot_be_listed_it_is_said_once_and_the_scene_is_drawn(
         gl_context, monkeypatch, caplog):
     from OpenGLContext.passes.pbrpass import PBRShaderProgram  # noqa: PLC0415 GL
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
+    from OpenGLContext.testing.scenes import draw_scene  # noqa: PLC0415 GL
     monkeypatch.setattr(PBRShaderProgram, 'clusters_supported', lambda self: False)
     children = surroundings() + [floor(matte())] + [lamp(x, z) for x, z in LAMPS]
-    with scene_context(children, size=(SIZE, SIZE), ibl='off', renderer='pbr') as context:
-        drawn_image(context)
-        drawn_image(context)
-        image = np.asarray(drawn_image(context), dtype=float)
+    image = np.asarray(draw_scene(children, size=(SIZE, SIZE), ibl='off', renderer='pbr', frames=3), dtype=float)
     said = [record for record in caplog.records
             if record.name == 'OpenGLContext.passes.lightclusterpass']
     assert len(said) == 1, said

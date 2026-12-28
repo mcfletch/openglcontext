@@ -10,46 +10,11 @@ import pytest
 from vrml import x3d as vrml_x3d
 
 from OpenGLContext.loaders import background
-from OpenGLContext.loaders.x3d import prototypes
 from OpenGLContext.testing.glcontext import profile_unavailable
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import draw_scene, drawn_image, scene_context
+from tests.helpers.x3d_shaders import FLAT, GEOMETRIES, GREEN_HEAT, VERTEX, composed, document, load
 
-
-VERTEX = """<![CDATA[#version 330 core
-in vec4 x3d_Vertex;
-uniform mat4 x3d_ModelViewMatrix;
-uniform mat4 x3d_ProjectionMatrix;
-void main() { gl_Position = x3d_ProjectionMatrix * x3d_ModelViewMatrix * x3d_Vertex; }
-]]>"""
-
-FLAT = """<![CDATA[#version 330 core
-uniform vec3 colour;
-out vec4 fragColour;
-void main() { fragColour = vec4(colour, 1.0); }
-]]>"""
-
-
-def composed(fragment=FLAT, vertex=VERTEX, fields='', attributes='', language='GLSL'):
-    """A ComposedShader of a vertex and a fragment part"""
-    return ('<ComposedShader DEF="S" language="%s" %s>%s'
-            '<ShaderPart type="VERTEX">%s</ShaderPart>'
-            '<ShaderPart type="FRAGMENT">%s</ShaderPart></ComposedShader>'
-            % (language, attributes, fields, vertex, fragment))
-
-
-def document(shaders, geometry='<Box size="4 4 4"/>',
-             material='<Material diffuseColor="0 0 1"/>', texture='', scene=''):
-    return ('<X3D profile="Full" version="4.0"><Scene>'
-            '<Viewpoint position="0 0 10"/><NavigationInfo headlight="false"/>%s'
-            '<Shape DEF="SHAPE"><Appearance>%s%s%s</Appearance>%s</Shape>'
-            '</Scene></X3D>' % (scene, material, texture, shaders, geometry))
-
-
-def load(text):
-    scene = vrml_x3d.loads(text, prototypes=prototypes())
-    errors = [str(problem) for problem in scene.problems if problem.severity == 'error']
-    assert not errors, errors
-    return scene
+pytestmark = pytest.mark.needs_api('gl')
 
 
 def named(scene, name):
@@ -98,13 +63,6 @@ def greenish(pixel):
 
 def bluish(pixel):
     return pixel[2] > 100 and pixel[0] < 80 and pixel[1] < 80
-
-
-@pytest.fixture(autouse=True)
-def core():
-    refused = profile_unavailable('core')
-    if refused:
-        pytest.skip(refused)
 
 
 class TestTheShaderDraws:
@@ -354,8 +312,7 @@ class TestTessellation:
 
     def test_tessellation_stages_draw_in_a_4_context(self):
         scene = load(document(self._shader(), material='<Material diffuseColor="1 0 0"/>'))
-        with scene_context(scene, size=(64, 64), version=(4, 1)) as context:
-            pixel = drawn_image(context)[32, 32]
+        pixel = draw_scene(scene, size=(64, 64), version=(4, 1))[32, 32]
         assert greenish(pixel)
         assert named(scene, 'S').isValid is True
 
@@ -371,8 +328,7 @@ class TestTessellation:
         monkeypatch.setattr(api, 'glCreateShader', lambda kind: 0 if kind == api.GL_TESS_CONTROL_SHADER else real(kind))
         scene = load(document(
             self._shader(), material='<Material diffuseColor="0 0 1" emissiveColor="0 0 1"/>'))
-        with scene_context(scene, size=(64, 64), version=(4, 1)) as context:
-            pixel = drawn_image(context)[32, 32]
+        pixel = draw_scene(scene, size=(64, 64), version=(4, 1))[32, 32]
         assert bluish(pixel)
         assert named(scene, 'S').isValid is False
 
@@ -465,25 +421,9 @@ void main() {
 }
 ]]>"""
 
-QUAD = '-2 -2 0 2 -2 0 2 2 0 -2 2 0'
-GREEN_HEAT = ('<FloatVertexAttribute name="heat" numComponents="3" '
-              'value="0 1 0 0 1 0 0 1 0 0 1 0"/>')
 # Column 1 of each matrix is green; X3D gives a matrix's values column by column.
 GREEN_FRAME = ('<Matrix4VertexAttribute name="frame" value="%s"/>'
                % ' '.join(['0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0'] * 4))
-GEOMETRIES = {
-    'IndexedFaceSet': ('<IndexedFaceSet solid="false" coordIndex="0 1 2 3 -1">'
-                       '<Coordinate point="%s"/>%%s</IndexedFaceSet>' % QUAD),
-    'IndexedTriangleSet': ('<IndexedTriangleSet solid="false" index="0 1 2 0 2 3">'
-                           '<Coordinate point="%s"/>%%s</IndexedTriangleSet>' % QUAD),
-    'TriangleSet (normal per face)': (
-        '<IndexedTriangleSet solid="false" index="0 1 2 0 2 3" normalPerVertex="false">'
-        '<Coordinate point="%s"/><Normal vector="0 0 1 0 0 1"/>%%s</IndexedTriangleSet>' % QUAD),
-    'ElevationGrid': ('<Transform rotation="1 0 0 -1.5708" translation="-2 -2 0">'
-                      '<Shape><Appearance>%(look)s</Appearance><ElevationGrid solid="false" '
-                      'xDimension="2" zDimension="2" xSpacing="4" zSpacing="4" height="0 0 0 0">'
-                      '%%s</ElevationGrid></Shape></Transform>'),
-}
 
 
 def _attribute_scene(geometry, attribute, vertex):
@@ -594,9 +534,7 @@ void main() {
             '<Transform translation="2.5 0 -1"><Shape><Appearance USE="LOOK"/>'
             '<Box size="1.5 1.5 1.5"/></Shape></Transform>'
             '</Scene></X3D>' % (textured, composed(fragment)))
-        with scene_context(scene, size=(96, 64)) as context:
-            for _ in range(3):
-                image = drawn_image(context)
+        image = draw_scene(scene, size=(96, 64), frames=3)
         left, middle, right = image[32, 29], image[32, 48], image[32, 67]
         assert reddish(left), left
         assert greenish(middle), middle
@@ -741,9 +679,7 @@ def test_shapes_sharing_a_shader_and_geometry_are_each_drawn_by_it():
     boxes = boxes.replace('<Box  size="0.8 0.8 0.8"/>', '<Box USE="BOX"/>')
     scene = load('<X3D profile="Full" version="4.0"><Scene><Viewpoint position="0 0 10"/>'
                  '<NavigationInfo headlight="false"/>%s</Scene></X3D>' % boxes)
-    with scene_context(scene, size=(128, 64),
-                       environment={'OPENGLCONTEXT_INSTANCING': '1'}) as context:
-        image = drawn_image(context)
+    image = draw_scene(scene, size=(128, 64), environment={'OPENGLCONTEXT_INSTANCING': '1'})
     row = image[32]
     lit = [pixel for pixel in row if pixel.max() > 100]
     assert lit and all(greenish(pixel.astype(int)) for pixel in lit)
@@ -756,7 +692,7 @@ def test_the_batching_memo_follows_an_appearances_shaders(monkeypatch):
     from OpenGLContext.testing.memo import check_memo_inputs
     monkeypatch.delenv('OPENGLCONTEXT_INSTANCE_COLLAPSE', raising=False)
     passing = PBRPass.__new__(PBRPass)
-    from tests.unit.test_memo_inputs import _mesh
+    from tests.helpers.memo_inputs import _mesh
     shape = basenodes.Shape(geometry=_mesh(),
                             appearance=basenodes.Appearance(material=basenodes.Material()))
 
@@ -787,9 +723,7 @@ class TestTheCompatibilityProfile:
     """GLSL 1.x reads the fixed-function state the compatibility pass sets"""
 
     def _centre(self, scene, environment):
-        with scene_context(scene, size=(64, 64), environment=environment) as context:
-            drawn_image(context)
-            return drawn_image(context)[32, 32].astype(int)
+        return draw_scene(scene, size=(64, 64), environment=environment, frames=2)[32, 32].astype(int)
 
     def test_a_glsl_1_shader_runs_as_written(self, compatibility):
         vertex = '<![CDATA[void main() { gl_Position = ftransform(); }]]>'

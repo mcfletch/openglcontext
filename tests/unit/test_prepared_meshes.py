@@ -13,18 +13,12 @@ from OpenGLContext.gpuupload import UploadThread
 from OpenGLContext.render import backend as render_backend
 from OpenGLContext.scenegraph import pbrmesh
 from OpenGLContext.scenegraph.pbrmesh import PBRMesh
-from OpenGLContext.testing.glcontext import profile_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
-from tests.unit.test_repeat_draw import _scene
+from tests.helpers.repeat_draw import _scene
+
+pytestmark = pytest.mark.needs_api('gl')
 
 ENVIRONMENT = {'OPENGLCONTEXT_RENDERER': 'pbr', 'OPENGLCONTEXT_DEPTH_PREPASS': '0', 'OPENGLCONTEXT_INSTANCING': '0'}
-
-
-@pytest.fixture
-def core():
-    refused = profile_unavailable('core')
-    if refused:
-        pytest.skip(refused)
 
 
 @pytest.fixture
@@ -63,7 +57,7 @@ def _frame(context):
     return drawn_image(context)
 
 
-def test_a_prepared_mesh_is_drawn_as_the_frame_an_unprepared_one_is(core):
+def test_a_prepared_mesh_is_drawn_as_the_frame_an_unprepared_one_is():
     scene = _scene()
     with scene_context(scene, size=(96, 96), environment=ENVIRONMENT) as context:
         plain = _frame(context)
@@ -79,7 +73,7 @@ def test_a_prepared_mesh_is_drawn_as_the_frame_an_unprepared_one_is(core):
     assert np.array_equal(prepared, plain)
 
 
-def test_the_render_thread_fills_no_buffer_of_a_prepared_mesh(core, counted):
+def test_the_render_thread_fills_no_buffer_of_a_prepared_mesh(counted):
     scene = _scene()
     meshes = _meshes(scene)
     with scene_context(scene, size=(96, 96), environment=ENVIRONMENT) as context:
@@ -95,7 +89,7 @@ def test_the_render_thread_fills_no_buffer_of_a_prepared_mesh(core, counted):
     assert threading.get_ident() not in counted
 
 
-def test_an_unprepared_mesh_fills_its_buffers_on_the_render_thread(core, counted):
+def test_an_unprepared_mesh_fills_its_buffers_on_the_render_thread(counted):
     scene = _scene()
     with scene_context(scene, size=(96, 96), environment=ENVIRONMENT) as context:
         _frame(context)
@@ -103,7 +97,7 @@ def test_an_unprepared_mesh_fills_its_buffers_on_the_render_thread(core, counted
     assert set(counted) == {threading.get_ident()}
 
 
-def test_buffers_made_in_another_group_of_contexts_are_not_drawn_from(core, counted):
+def test_buffers_made_in_another_group_of_contexts_are_not_drawn_from(counted):
     scene = _scene()
     meshes = _meshes(scene)
     with scene_context(scene, size=(96, 96), environment=ENVIRONMENT) as context:
@@ -119,7 +113,7 @@ def test_buffers_made_in_another_group_of_contexts_are_not_drawn_from(core, coun
     assert len(counted) > made
 
 
-def test_a_mesh_is_prepared_once(core, counted):
+def test_a_mesh_is_prepared_once(counted):
     scene = _scene()
     meshes = _meshes(scene)
     with scene_context(scene, size=(96, 96), environment=ENVIRONMENT) as context:
@@ -133,7 +127,7 @@ def test_a_mesh_is_prepared_once(core, counted):
     assert len(counted) == made
 
 
-def test_a_mesh_that_deforms_is_left_for_the_render_thread(core, counted):
+def test_a_mesh_that_deforms_is_left_for_the_render_thread(counted):
     scene = _scene()
     meshes = _meshes(scene)
     meshes[0].static = False
@@ -147,7 +141,7 @@ def test_a_mesh_that_deforms_is_left_for_the_render_thread(core, counted):
     assert all(mesh._prepared is not None for mesh in meshes[1:])
 
 
-def test_a_job_made_for_meshes_prepares_them_when_it_runs_and_not_before(core):
+def test_a_job_made_for_meshes_prepares_them_when_it_runs_and_not_before():
     scene = _scene()
     meshes = _meshes(scene)
     with scene_context(scene, size=(96, 96), environment=ENVIRONMENT) as context:
@@ -161,7 +155,7 @@ def test_a_job_made_for_meshes_prepares_them_when_it_runs_and_not_before(core):
             uploads.close()
 
 
-def test_a_mesh_drawn_again_reads_no_render_option_to_find_its_buffers(core, monkeypatch):
+def test_a_mesh_drawn_again_reads_no_render_option_to_find_its_buffers(monkeypatch):
     """The pooling option is asked when a mesh's GPU object is made, not on each draw"""
     from OpenGLContext import renderoptions
 

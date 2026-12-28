@@ -11,18 +11,11 @@ without knowing anything about how text is drawn.
 The multi-line block itself is :class:`OpenGLContext.ui.hudwidgets.TextBlock`,
 checked here through the caption because that is what asks for it.
 """
-import pytest
 
 from OpenGLContext.ui.hudwidgets import HUDLayer, TextBlock
-from OpenGLContext.ui.metrics import FontMetrics
 from OpenGLContext.viewer import caption as caption_module
 from OpenGLContext.viewer.caption import CaptionLayer, CaptionMixin
 from OpenGLContext.ui.debugoverlay import DebugPanel
-
-
-@pytest.fixture
-def metrics():
-    return FontMetrics(char_width=8, char_height=16, line_gap=2)
 
 
 class _Host(CaptionMixin):

@@ -5,7 +5,7 @@ import pytest
 from OpenGLContext.passes.webgpupassstate import PassReads, PassState
 from OpenGLContext.testing.glcontext import api_unavailable, vulkan_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
-from tests.unit import webgpu_scenes as scenes
+from tests.helpers import scenes
 
 
 def test_equal_states_are_one_key():
@@ -44,7 +44,7 @@ def test_a_state_of_the_frame_says_what_the_frame_is_and_what_the_caller_says_of
 def test_a_run_of_stored_shapes_is_drawn_wet_where_the_weather_is_switched_on_after_it_was_first_drawn(monkeypatch):
     """The plan a run was given in dry frames is not the one the frames with weather draw it with."""
     from OpenGLContext.scenegraph import basenodes
-    from tests.unit.test_webgpu_mesh_pool import field
+    from tests.helpers.webgpu_mesh_pool import field
 
     reason = vulkan_unavailable(prefer='software')
     if reason:
@@ -75,7 +75,7 @@ def test_the_textures_of_what_a_pass_reads_are_each_named_once():
 
 def test_a_glass_pass_reads_the_backdrop_and_the_opaque_pass_before_it_does_not(monkeypatch):
     from OpenGLContext.passes import devicepipelines
-    from tests.unit.webgpu_scenes import sun
+    from tests.helpers.scenes import sun
     from OpenGLContext.scenegraph.basenodes import Appearance, Box, Shape, Transform
     from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 

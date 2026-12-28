@@ -9,17 +9,11 @@ import pytest
 
 from OpenGLContext.bin import x3d_shaders_demo
 from OpenGLContext.loaders import background
-from OpenGLContext.testing.glcontext import profile_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 
+pytestmark = pytest.mark.needs_api('gl')
+
 SHADERS = ('Toon', 'Marble', 'Apart', 'Stripes', 'Heat', 'Ripple')
-
-
-@pytest.fixture(autouse=True)
-def core():
-    refused = profile_unavailable('core')
-    if refused:
-        pytest.skip(refused)
 
 
 @pytest.fixture(scope='module')

@@ -520,7 +520,7 @@ jobs:
           tests/unit/test_nativecore.py tests/unit/test_render_core*.py
           tests/unit/test_levelchoice.py tests/unit/test_webgpu_emitters.py
           tests/unit/test_webgpu_lights.py tests/unit/test_vulkan_light_grid.py
-          tests/unit/test_vulkan_taped_frames.py tests/unit/test_vulkan_run_rows.py
+          tests/unit/test_vulkan_run_rows.py
           tests/unit/test_vulkan_mesh_plans.py tests/unit/test_vulkan_caster_sets.py
           tests/unit/test_vulkan_stored_figures.py tests/unit/test_webgpu_static_store.py
           tests/unit/test_particle_scale.py

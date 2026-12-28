@@ -110,7 +110,7 @@ def test_the_viewer_in_the_parents_coordinates():
 
 def test_drawn_facing_the_viewer(gl_context):
     from OpenGLContext.loaders.loader import Loader  # noqa: PLC0415 kept with its use
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
+    from OpenGLContext.testing.scenes import draw_scene  # noqa: PLC0415 GL
     scene = Loader.loads(
         b"<X3D version='3.3'><Scene><Viewpoint position='6 0 0' orientation='0 1 0 1.5708'/>"
         b"<Billboard axisOfRotation='0 1 0'><Shape><Appearance>"
@@ -118,9 +118,7 @@ def test_drawn_facing_the_viewer(gl_context):
         b"<IndexedFaceSet coordIndex='0 1 2 3'>"
         b"<Coordinate point='-1 -1 0 1 -1 0 1 1 0 -1 1 0'/></IndexedFaceSet>"
         b"</Shape></Billboard></Scene></X3D>", 'scene.x3d')
-    with scene_context(scene, size=(32, 32)) as context:
-        drawn_image(context)
-        centre = drawn_image(context)[16, 16].astype(int)
+    centre = draw_scene(scene, size=(32, 32), frames=2)[16, 16].astype(int)
     assert centre[0] > 150 and centre[1] < 80, centre
 
 

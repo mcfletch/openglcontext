@@ -22,11 +22,8 @@ def document(body):
 
 def drawn(body, size=SIZE, frames=2):
     """The frame a document draws, top row first"""
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
-    with scene_context(document(body), size=size) as context:
-        for _ in range(frames):
-            context.OnDraw(force=1)
-        return drawn_image(context)
+    from OpenGLContext.testing.scenes import draw_scene  # noqa: PLC0415 GL
+    return draw_scene(document(body), size=size, frames=frames + 1)
 
 
 def at(image, x, y):
@@ -176,7 +173,7 @@ class TestLayout:
         """Four views, three orthographic along the axes and one perspective:
         the square faces each camera, six pixels a side in every view"""
         from OpenGLContext.context import MultiViewContext  # noqa: PLC0415 GL
-        from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
+        from OpenGLContext.testing.scenes import draw_scene  # noqa: PLC0415 GL
 
         class Quad(MultiViewContext):
             def setupViews(self):
@@ -184,10 +181,7 @@ class TestLayout:
 
         scene = document('<Viewpoint position="0 0 10"/><ScreenGroup>%s</ScreenGroup>'
                          % glowing(BLUE, '<Rectangle2D size="6 6"/>'))
-        with scene_context(scene, base=Quad, size=(128, 128)) as context:
-            for _ in range(2):
-                context.OnDraw(force=1)
-            image = drawn_image(context)
+        image = draw_scene(scene, base=Quad, size=(128, 128), frames=3)
         blue = (image[:, :, 2] > 128) & (image[:, :, 0] < 64)
         quarters = [blue[:64, :64], blue[:64, 64:], blue[64:, :64], blue[64:, 64:]]
         assert [int(quarter.sum()) for quarter in quarters] == [36] * 4
@@ -198,7 +192,7 @@ class TestLayout:
         import dataclasses  # noqa: PLC0415 kept with its use
 
         from OpenGLContext.context import MultiViewContext  # noqa: PLC0415 GL
-        from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
+        from OpenGLContext.testing.scenes import draw_scene  # noqa: PLC0415 GL
 
         class Quad(MultiViewContext):
             def setupViews(self):
@@ -207,10 +201,7 @@ class TestLayout:
                         view.style = dataclasses.replace(view.style, layers=False)
 
         scene = document(HUD_OVER_RED)
-        with scene_context(scene, base=Quad, size=(128, 128)) as context:
-            for _ in range(2):
-                context.OnDraw(force=1)
-            image = drawn_image(context)
+        image = draw_scene(scene, base=Quad, size=(128, 128), frames=3)
         blue = (image[:, :, 2] > 128) & (image[:, :, 0] < 64)
         quarters = [blue[:64, :64], blue[:64, 64:], blue[64:, :64], blue[64:, 64:]]
         assert [int(quarter.sum()) for quarter in quarters] == [0, 0, 0, 200]

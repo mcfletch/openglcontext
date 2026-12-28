@@ -5,7 +5,6 @@ import pytest
 from OpenGLContext.passes import webgpustate
 from OpenGLContext.render import slang
 from OpenGLContext.scenegraph import basenodes, octahedral
-from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.unit import webgpu_lod_scenes as scenes
 
@@ -35,13 +34,6 @@ class TestTheCardOfADraw:
         assert octahedral.direction_to_uv((0.3, 0.8, 0.5)) == pytest.approx(octahedral.direction_to_uv((0.6, 1.6, 1.0)))
 
 
-@pytest.fixture
-def webgpu_is_available():
-    reason = api_unavailable('webgpu')
-    if reason:
-        pytest.skip(reason)
-
-
 def frames(children, edit, count=3):
     with scene_context(children, size=SIZE, api='webgpu', ibl='off') as context:
         for _ in range(count):
@@ -52,7 +44,7 @@ def frames(children, edit, count=3):
     return before, after
 
 
-@pytest.mark.usefixtures('webgpu_is_available')
+@pytest.mark.needs_api('webgpu')
 class TestEditingAnInput:
     def test_the_object_turned_reads_another_tile(self):
         turn = basenodes.Transform(children=[scenes.impostor()])

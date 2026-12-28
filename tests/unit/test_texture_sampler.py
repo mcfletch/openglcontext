@@ -6,7 +6,7 @@ from vrml.x3d import nodes as x3d
 
 from OpenGLContext.loaders.loader import Loader
 from OpenGLContext.scenegraph import basenodes, sampler
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import draw_scene
 
 CHECKER = '2 2 1 0xff 0x00 0x00 0xff'
 
@@ -52,9 +52,7 @@ def test_a_documents_pixel_texture_is_drawn_crisp(gl_context):
     """Magnified, a 2x2 checker is four flat squares: nothing between black and white"""
     scene, texture = document_texture(
         '<UnlitMaterial emissiveColor="1 1 1"/><PixelTexture image="%s"/>' % CHECKER)
-    with scene_context(scene, size=(64, 64)) as context:
-        drawn_image(context)
-        image = drawn_image(context).astype(int)[16:48, 16:48, 0]
+    image = draw_scene(scene, size=(64, 64), frames=2).astype(int)[16:48, 16:48, 0]
     bright = image.max()
     assert bright > 150
     between = ((image > 0.15 * bright) & (image < 0.85 * bright)).mean()

@@ -13,8 +13,8 @@ pytest.importorskip('OpenGL.vk')
 from OpenGLContext.scenegraph import basenodes  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.basenodes import DirectionalLight, NavigationInfo, Viewpoint  # noqa: E402 after the skip
 from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
-from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
-from tests.unit import webgpu_scenes as scenes  # noqa: E402 after the skip
+from OpenGLContext.testing.scenes import draw_scene, drawn_image, scene_context  # noqa: E402 after the skip
+from tests.helpers import scenes  # noqa: E402 after the skip
 
 SIZE = (64, 64)
 #: The columns of the middle rows under the shadow of the card's opaque half, and of its clear half.
@@ -142,9 +142,7 @@ def test_a_leaf_in_shade_does_not_glow():
     covered = basenodes.Transform(translation=(0.0, 3.0, 0.0), children=[shade])
     children = [Viewpoint(position=(0.0, 0.0, 0.0), orientation=(1.0, 0.0, 0.0, math.pi / 2), fieldOfView=0.6), NavigationInfo(headlight=False),
                 DirectionalLight(direction=(0.0, -1.0, 0.0), intensity=3.0), leaf_card('OPAQUE', transmission=0.8), covered]
-    with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', shadowing={'method': 'rays'}) as context:
-        for _ in range(3):
-            picture = drawn_image(context)
+    picture = draw_scene(children, size=SIZE, api='vulkan', software=True, ibl='off', shadowing={'method': 'rays'}, frames=3)
     assert picture[24:40, 24:40].astype(float).mean() < 10
 
 

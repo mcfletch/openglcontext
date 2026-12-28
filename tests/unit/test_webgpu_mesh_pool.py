@@ -10,41 +10,14 @@ from OpenGLContext.passes import webgpumeshpool, webgpuscene  # noqa: E402 after
 from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
 from OpenGLContext.render.device import BufferUsage  # noqa: E402 after the skip
 from OpenGLContext.scenegraph import basenodes  # noqa: E402 after the skip
-from OpenGLContext.scenegraph.pbrmesh import PBRMesh  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial  # noqa: E402 after the skip
-from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
 from tests.unit import webgpu_mirror_scenes as mirrors  # noqa: E402 after the skip
-from tests.unit import webgpu_scenes as scenes  # noqa: E402 after the skip
+from tests.helpers.webgpu_mesh_pool import field, triangle  # noqa: E402 after the skip
+
+pytestmark = pytest.mark.needs_api('vulkan', prefer='software', validation=True)
 
 SIZE = (64, 64)
-
-
-@pytest.fixture(autouse=True)
-def available(monkeypatch):
-    reason = vulkan_unavailable(prefer='software')
-    if reason:
-        pytest.skip(reason)
-    monkeypatch.setenv('OPENGLCONTEXT_VULKAN_VALIDATION', '1')
-
-
-def triangle(x, y, size=0.8, unique=True):
-    """A static triangle at ``(x, y)``, as a tile loader leaves a mesh; ``unique`` false as a glTF document's is, which a shape of
-    equal triangles shares."""
-    positions = np.array([(x, y, 0), (x + size, y, 0), (x, y + size, 0)], np.float32)
-    mesh = PBRMesh(positions=positions, normals=np.tile((0.0, 0.0, 1.0), (3, 1)).astype(np.float32),
-                   texcoords=positions[:, :2], indices=np.array((0, 1, 2), np.uint32), unique=unique)
-    mesh.static = True
-    return mesh
-
-
-def field(material_of=None, unique=True):
-    """Nine static triangles, each a mesh of its own, drawn with one material unless ``material_of`` names one each."""
-    shared = basenodes.Appearance(material=PhysicalMaterial(baseColor=(0.9, 0.3, 0.2), roughness=0.9, metallic=0.0))
-    shapes = [basenodes.Shape(geometry=triangle(-3.0 + 2.0 * (n % 3), -3.0 + 2.0 * (n // 3), unique=unique),
-                              appearance=shared if material_of is None else material_of(n))
-              for n in range(9)]
-    return [scenes.sun(), *shapes]
 
 
 def drawn(children, monkeypatch, pooled=True, **definition):

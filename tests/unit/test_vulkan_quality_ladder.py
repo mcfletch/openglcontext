@@ -35,14 +35,6 @@ def unpinned(monkeypatch):
 
 
 @pytest.fixture
-def software(monkeypatch):
-    reason = vulkan_unavailable(prefer='software')
-    if reason:
-        pytest.skip(reason)
-    monkeypatch.setenv('OPENGLCONTEXT_VULKAN_VALIDATION', '1')
-
-
-@pytest.fixture
 def hardware(monkeypatch):
     reason = vulkan_unavailable(prefer='hardware')
     if reason:
@@ -178,7 +170,8 @@ def merge_distances(monkeypatch):
     return seen
 
 
-@pytest.mark.usefixtures('software', 'built_at_once')
+@pytest.mark.needs_api('vulkan', prefer='software', validation=True)
+@pytest.mark.usefixtures('built_at_once')
 class TestTheLastRungMergesDistantLights:
     def test_a_frame_with_lamps_and_no_traced_shadows_ends_on_it(self, readings, monkeypatch):
         seen = merge_distances(monkeypatch)
@@ -218,7 +211,8 @@ def with_levels():
     return [*scenes.neon_street(), lod.ScreenCoverageLOD(level=levels, screenCoverage=[0.5, 0.01], radius=0.5)]
 
 
-@pytest.mark.usefixtures('software', 'built_at_once')
+@pytest.mark.needs_api('vulkan', prefer='software', validation=True)
+@pytest.mark.usefixtures('built_at_once')
 class TestTheLastRungDrawsCoarserLevels:
     def drawn(self, readings, monkeypatch, scene, **definition):
         shares = []
@@ -253,7 +247,8 @@ class TestTheLastRungDrawsCoarserLevels:
         assert set(shares) == {0.8}
 
 
-@pytest.mark.usefixtures('software', 'built_at_once')
+@pytest.mark.needs_api('vulkan', prefer='software', validation=True)
+@pytest.mark.usefixtures('built_at_once')
 class TestWhetherItRuns:
     def test_it_is_off_unless_asked_for(self, readings):
         readings(100.0)
@@ -298,7 +293,8 @@ class TestWhetherItRuns:
         assert found and all(each.gpu_milliseconds > 0.0 and each.cpu_milliseconds > 0.0 for each in found), found
 
 
-@pytest.mark.usefixtures('software', 'built_at_once')
+@pytest.mark.needs_api('vulkan', prefer='software', validation=True)
+@pytest.mark.usefixtures('built_at_once')
 class TestWhatARungChanges:
     def test_a_gpu_over_its_time_draws_with_the_cheaper_settings(self, readings, monkeypatch):
         readings(100.0)
@@ -413,7 +409,8 @@ class TestWhatARungChanges:
             assert scale() < 0.75
 
 
-@pytest.mark.usefixtures('software', 'built_at_once')
+@pytest.mark.needs_api('vulkan', prefer='software', validation=True)
+@pytest.mark.usefixtures('built_at_once')
 class TestADeviceThatShadesEveryPixel:
     def test_its_ladder_has_no_coarse_rung_and_says_nothing_alarming(self, readings, caplog):
         readings(100.0)

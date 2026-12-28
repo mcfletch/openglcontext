@@ -1,5 +1,5 @@
 """The keys of tutorials/physics/physics_ragdoll.py reach the yard's actions."""
-from .test_physics_tutorials import press, running
+from tests.helpers.physics_tutorials import press, running
 
 
 def test_the_keys_get_up_knock_down_and_toggle_power(gl_context):

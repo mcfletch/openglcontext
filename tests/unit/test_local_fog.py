@@ -54,7 +54,7 @@ def test_a_disabled_fog_fogs_nothing():
 
 def test_a_local_fog_tints_only_its_group(gl_context):
     from OpenGLContext.loaders.loader import Loader  # noqa: PLC0415 kept with its use
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
+    from OpenGLContext.testing.scenes import draw_scene  # noqa: PLC0415 GL
     box = b'<Shape><Appearance><UnlitMaterial emissiveColor="1 1 1"/></Appearance><Box/></Shape>'
     scene = Loader.loads(b'''<X3D version="4.0"><Scene>
       <Background skyColor="0 0 0"/><Viewpoint position="0 0 8"/>
@@ -62,8 +62,7 @@ def test_a_local_fog_tints_only_its_group(gl_context):
                          + box + b'''</Transform>
       <Transform translation="2 0 0">''' + box + b'''</Transform>
     </Scene></X3D>''', 'scene.x3d')
-    with scene_context(scene, size=(64, 32)) as context:
-        image = drawn_image(context).astype(int)
+    image = draw_scene(scene, size=(64, 32)).astype(int)
     fogged, clear = image[16, 16], image[16, 48]
     assert fogged[0] > fogged[1] + 100
     assert abs(clear[0] - clear[1]) < 10 and clear[1] > 200

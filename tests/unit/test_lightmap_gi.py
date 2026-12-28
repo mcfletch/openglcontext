@@ -11,7 +11,7 @@ import pytest
 
 from OpenGLContext.passes import lightmapcapture, lightmapcoding
 from OpenGLContext.scenegraph import basenodes
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import draw_scene, drawn_image, scene_context
 from tests.unit.lightmap_box import box_room
 from tests.unit.lightmap_scenes import DARK
 
@@ -46,8 +46,7 @@ def bake(bounces, capture='auto', size=(32, 32)):
 
 def clean_image(size=(32, 32)):
     children, _receivers = box_room()
-    with scene_context(children, size=size, environment=DARK) as context:
-        return drawn_image(context).astype('d')
+    return draw_scene(children, size=size, environment=DARK).astype('d')
 
 
 def irradiance(baked, where):

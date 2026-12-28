@@ -10,17 +10,11 @@ import pytest
 
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.text.toolsfont import ToolsSolidFont
-from OpenGLContext.testing.glcontext import profile_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 
+pytestmark = pytest.mark.needs_api('gl')
+
 PBR = {'OPENGLCONTEXT_RENDERER': 'pbr'}
-
-
-@pytest.fixture(autouse=True)
-def _core_profile():
-    reason = profile_unavailable('core')
-    if reason:
-        pytest.skip(reason)
 
 
 def _drawn():

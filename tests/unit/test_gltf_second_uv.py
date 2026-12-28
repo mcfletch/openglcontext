@@ -22,7 +22,8 @@ from pygltflib import (
 from OpenGLContext.loaders import gltf
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.passes.pbrpass import pack_material_block, MATERIAL_BLOCK_WORDS
-from tests.unit.test_gltf_loader import _triangle_glb
+from tests.helpers.gltf_loader import triangle_glb
+from tests.helpers.scenegraphs import first_with_geometry
 
 
 
@@ -80,20 +81,10 @@ def _multi_uv_glb(base_tex_coord=1):
     return b"".join(g.save_to_bytes())
 
 
-def _find_shape(node):
-    for child in getattr(node, 'children', []) or []:
-        if getattr(child, 'geometry', None) is not None:
-            return child
-        found = _find_shape(child)
-        if found is not None:
-            return found
-    return None
-
-
 class TestSecondUVSet:
     def test_mesh_carries_second_uv(self):
         scene = gltf.load_gltf(_multi_uv_glb())
-        mesh = _find_shape(scene.group).geometry
+        mesh = first_with_geometry(scene.group).geometry
         assert mesh.texcoords1 is not None
         assert mesh.texcoords1.shape == (4, 2)
         # UV1 differs from UV0
@@ -101,19 +92,19 @@ class TestSecondUVSet:
 
     def test_material_records_texcoord1_for_basecolor(self):
         scene = gltf.load_gltf(_multi_uv_glb(base_tex_coord=1))
-        mat = _find_shape(scene.group).appearance.material
+        mat = first_with_geometry(scene.group).appearance.material
         assert isinstance(mat, PhysicalMaterial)
         assert mat.baseTextureMapping == 'TEXCOORD_1'
 
     def test_texcoord0_leaves_mask_clear(self):
         scene = gltf.load_gltf(_multi_uv_glb(base_tex_coord=0))
-        mat = _find_shape(scene.group).appearance.material
+        mat = first_with_geometry(scene.group).appearance.material
         assert mat.baseTextureMapping == ''        # the first set
 
     def test_no_second_uv_when_absent(self):
         # a plain single-UV model must not sprout a texcoords1 array
-        scene = gltf.load_gltf(_triangle_glb())
-        mesh = _find_shape(scene.group).geometry
+        scene = gltf.load_gltf(triangle_glb())
+        mesh = first_with_geometry(scene.group).geometry
         assert getattr(mesh, 'texcoords1', None) is None
 
 

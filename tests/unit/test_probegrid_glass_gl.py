@@ -4,7 +4,7 @@ import numpy as np
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.lightprobegrid import LightProbeGrid
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
-from OpenGLContext.testing.scenes import drawn_image
+from OpenGLContext.testing.scenes import draw_scene
 
 SIZE = (64, 64)
 
@@ -27,9 +27,7 @@ def test_glass_reflects_what_the_grid_says_is_there(scene_context):
         children = [basenodes.NavigationInfo(headlight=False), basenodes.SimpleBackground(color=(0.0, 0.0, 0.0)), pane(), *grid]
         # Full transmission by name: a CPU rasteriser's default is the blended pane, which reflects a twelfth as much.
         environment = {'OPENGLCONTEXT_RENDERER': 'pbr', 'OPENGLCONTEXT_TRANSMISSION': 'full'}
-        with scene_context(children, size=SIZE, environment=environment) as context:
-            for _ in range(3):
-                picture = drawn_image(context)
+        picture = draw_scene(children, size=SIZE, environment=environment, frames=3)
         return int(picture[24:40, 24:40].max())
 
     assert middle() > 40, 'the pane reflects no environment, so the scene shows nothing'

@@ -8,10 +8,9 @@ from OpenGLContext.passes import shadowmath, webgpushadow  # noqa: E402 after th
 from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
 from OpenGLContext.scenegraph import basenodes  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial  # noqa: E402 after the skip
-from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
-from tests.unit import webgpu_scenes as scenes  # noqa: E402 after the skip
-from tests.unit.test_webgpu_mesh_pool import triangle  # noqa: E402 after the skip
+from tests.helpers import scenes  # noqa: E402 after the skip
+from tests.helpers.webgpu_mesh_pool import triangle  # noqa: E402 after the skip
 
 
 class _Volume:
@@ -81,13 +80,6 @@ def test_rows_answer_what_the_batch_of_shadowmath_answers():
     assert shadowmath.caster_geometry_batch(records)[2] is None
 
 
-@pytest.fixture
-def available(monkeypatch):
-    reason = vulkan_unavailable(prefer='software')
-    if reason:
-        pytest.skip(reason)
-
-
 def _shape(n, y, alpha=0.0):
     material = PhysicalMaterial(baseColor=(0.1 * (n % 9), 0.6, 0.5), roughness=0.9, metallic=0.0, transparency=alpha)
     return basenodes.Shape(geometry=triangle(0.05 * n, y, 0.04), appearance=basenodes.Appearance(material=material))
@@ -111,7 +103,8 @@ def _rows_made_by_an_arrival(settled, arrivals):
         return pool.shadows._caster_rows.made - before
 
 
-def test_a_shape_arriving_in_a_scene_costs_rows_for_the_shape_and_not_for_the_scene(available):
+@pytest.mark.needs_api('vulkan', prefer='software')
+def test_a_shape_arriving_in_a_scene_costs_rows_for_the_shape_and_not_for_the_scene():
     small = _rows_made_by_an_arrival(16, 4)
     large = _rows_made_by_an_arrival(64, 4)
     assert 0 < small <= 4 * 4

@@ -13,10 +13,11 @@ from OpenGLContext.passes import webgpupass
 from OpenGLContext.passes.devicestate import FrameState
 from OpenGLContext.passes.webgpuquality import QualityPacer
 from OpenGLContext.passes.renderstats import RenderStats
-from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.unit import webgpu_mirror_scenes as mirror_scenes
-from tests.unit import webgpu_scenes as scenes
+from tests.helpers import scenes
+
+pytestmark = pytest.mark.needs_api('webgpu')
 
 SIZE = (48, 48)
 DEPTH = 6
@@ -71,13 +72,6 @@ SCENES = {
     'blended surfaces': scenes.transparency,
     'text': scenes.text,
 }
-
-
-@pytest.fixture(autouse=True)
-def available():
-    reason = api_unavailable('webgpu')
-    if reason:
-        pytest.skip(reason)
 
 
 class TestForgettingTheDevice:

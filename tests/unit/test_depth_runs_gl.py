@@ -11,8 +11,8 @@ from OpenGLContext.scenegraph.basenodes import DirectionalLight
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.glcontext import profile_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
-from tests.unit.test_depth_prepass import _quad
-from tests.unit.test_draw_runs_gl import drawruns_available, same_picture
+from tests.helpers.depth_prepass import quad
+from tests.helpers.draw_runs_gl import drawruns_available, same_picture
 
 #: The lit pass alone, one directional cascade, and no pre-pass or batching of repeats.
 ENVIRONMENT = {'OPENGLCONTEXT_RENDERER': 'pbr', 'OPENGLCONTEXT_DEPTH_PREPASS': '0', 'OPENGLCONTEXT_INSTANCING': '0',
@@ -34,13 +34,13 @@ def _scene(count=24):
              for colour in ((0.8, 0.3, 0.2), (0.2, 0.7, 0.3), (0.3, 0.4, 0.9))]
     children = []
     for index in range(count):
-        mesh = _quad(half=0.3)
+        mesh = quad(half=0.3)
         mesh.static = True
         children.append(basenodes.Transform(
             translation=(-3.0 + 0.7 * (index % 9), -1.4 + 1.0 * (index // 9), -0.3 * (index % 3)),
             scale=(1.0 + 0.05 * index, 1.0, 1.0),
             children=[basenodes.Shape(geometry=mesh, appearance=looks[index % 3])]))
-    ground = _quad(half=8.0)
+    ground = quad(half=8.0)
     ground.static = True
     children.append(basenodes.Transform(translation=(0.0, 0.0, -2.0), children=[
         basenodes.Shape(geometry=ground, appearance=Appearance(material=PhysicalMaterial(baseColor=(0.7, 0.7, 0.7), roughness=0.9)))]))

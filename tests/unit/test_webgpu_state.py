@@ -10,9 +10,8 @@ from OpenGLContext.scenegraph import basenodes, meshgeometry
 from OpenGLContext.scenegraph.billboard import UNTURNED, Billboard
 from OpenGLContext.scenegraph.fog import FOG_LINEAR, LocalFog
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
-from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
-from tests.unit import webgpu_scenes as scenes
+from tests.helpers import scenes
 from OpenGLContext.render.device import ShaderStage
 
 
@@ -140,13 +139,6 @@ class TestTheWalk:
         assert [path[-1] for path in found.billboards] == [turned]
 
 
-@pytest.fixture
-def webgpu_is_available():
-    reason = api_unavailable('webgpu')
-    if reason:
-        pytest.skip(reason)
-
-
 SIZE = (48, 48)
 
 
@@ -187,7 +179,7 @@ def entry_of(description, stage):
     return None if found is None else found.entry
 
 
-@pytest.mark.usefixtures('webgpu_is_available')
+@pytest.mark.needs_api('webgpu')
 class TestWhatTheDrawsCarry:
     def draws_of(self, children, **definition):
         from OpenGLContext.passes.renderpass import webgpu_pass
@@ -236,7 +228,7 @@ class TestWhatTheDrawsCarry:
         assert sum(1 for d in planned.draws if d.instanced) >= 1
 
 
-@pytest.mark.usefixtures('webgpu_is_available')
+@pytest.mark.needs_api('webgpu')
 class TestEditingAnInput:
     """Each field a draw's state is made from, set, changes the next frame."""
 
@@ -334,7 +326,7 @@ class TestShaderFeatures:
             assert 'static const uint %s = %du;' % (name, bit) in source
 
 
-@pytest.mark.usefixtures('webgpu_is_available')
+@pytest.mark.needs_api('webgpu')
 class TestPipelinesAreMadeForWhatTheirDrawsRead:
     """A lit pipeline compiles out the state reads, the planes, the zones and the mirror that none of its draws has."""
 

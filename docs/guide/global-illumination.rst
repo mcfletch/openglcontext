@@ -293,8 +293,7 @@ Targets and tests
 
 Four targets are readable (:ref:`frame-debug-targets`). ``gi.traced`` is the gather at half size. ``gi.filtered`` is that after the filter
 and the history. ``gi.corrected`` is the lit colour with the bounce light, at frame size. ``gi.diffuse`` is the ambient light left uncovered,
-at frame size. The tests are ``tests/unit/test_screen_space_gi_frame.py`` (GL), ``tests/unit/test_webgpu_screen_space_gi_frame.py`` (WebGPU and
-Vulkan), and the screen-pass cases of ``tests/unit/test_slang_screen_passes.py``.
+at frame size. The tests are ``tests/unit/test_screen_space_gi_frame.py`` (GL, WebGPU and Vulkan), and the screen-pass cases of ``tests/unit/test_slang_screen_passes.py``.
 
 .. figure:: ../images/frame/gi.traced.jpg
    :alt: The half-size gather of the screen-space bounce light, noisy where the search found few surfaces

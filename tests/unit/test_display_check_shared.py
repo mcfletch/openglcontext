@@ -6,17 +6,12 @@ EGL/OSMesa offscreen detection the others have. On a headless runner with
 PYOPENGL_PLATFORM=egl the visual regressions therefore silently skipped and read
 as green. All copies now route through OpenGLContext.testing.display.
 """
-import sys
+import ast
+from pathlib import Path
 
-from OpenGLContext.testing.paths import tests_root
 from OpenGLContext.testing.display import display_available
 
-# test_all_scripts sits in the tests root.
-sys.path.insert(0, str(tests_root(__file__)))
-
-import test_all_scripts as tas
-
-from . import test_visual_regression as tvr
+from tests.helpers import script_suite as tas
 
 
 class TestSharedHelper:
@@ -55,7 +50,9 @@ class TestCopiesAgreeOnOffscreen:
         `tests/test_all_scripts.py` is what runs the scripts now, and its copy
         is the one below.
         """
-        assert not hasattr(tvr, '_check_display_available')
+        source = Path(__file__).with_name('test_visual_regression.py').read_text(encoding='utf-8')
+        defined = {node.name for node in ast.walk(ast.parse(source)) if isinstance(node, ast.FunctionDef)}
+        assert '_check_display_available' not in defined
 
     def test_all_scripts_counts_egl(self, monkeypatch):
         monkeypatch.delenv('DISPLAY', raising=False)

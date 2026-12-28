@@ -13,46 +13,15 @@ from OpenGLContext.passes.devicepipelines import GROUP_FRAMES, DevicePipelines  
 from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
 from OpenGLContext.passes.webgpupass import WebGPUPass  # noqa: E402 after the skip
 from OpenGLContext.scenegraph import basenodes  # noqa: E402 after the skip
-from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial  # noqa: E402 after the skip
-from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
-from tests.unit import webgpu_scenes as scenes  # noqa: E402 after the skip
+from tests.helpers import scenes  # noqa: E402 after the skip
 from tests.unit.requirednative import native_core, use_core
+from tests.helpers.vulkan_mesh_plans import SIZE, picture, scene  # noqa: E402 after the skip
 
-SIZE = (96, 96)
 
 # The pictures compared here hold every shape from their first frame: temporal anti-aliasing keeps what each frame drew, and the pass builds in
 # slices of wall-clock time.
-pytestmark = pytest.mark.usefixtures('built_at_once')
-
-
-@pytest.fixture(autouse=True)
-def available(monkeypatch):
-    reason = vulkan_unavailable(prefer='software')
-    if reason:
-        pytest.skip(reason)
-    monkeypatch.setenv('OPENGLCONTEXT_VULKAN_VALIDATION', '1')
-
-
-def scene():
-    """Two skinned bars in two poses, a mirrored one, and spheres and a box of materials of their own."""
-    figures = scenes.two_skinned_bars_in_two_poses()
-    mirrored = basenodes.Transform(translation=(0.0, 0.0, -1.0), scale=(-0.5, 0.5, 0.5), children=[scenes.skinned_bar([np.eye(4), scenes.bend(0.4)])])
-    plain = [basenodes.Transform(translation=(-2.0 + 2.0 * n, -1.6, 0.0), children=[
-        scenes.lit(basenodes.Sphere(radius=0.4) if n % 2 else basenodes.Box(size=(0.6, 0.6, 0.6)), scenes.tint(n, 3))]) for n in range(3)]
-    texture = basenodes.PixelTexture(image=[2, 2, 3, 0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00])
-    painted = basenodes.Shape(appearance=basenodes.Appearance(material=PhysicalMaterial(baseColor=(1, 1, 1), baseTexture=texture)),
-                              geometry=basenodes.Box(size=(0.5, 0.5, 0.5)))
-    return [*figures, mirrored, *plain, basenodes.Transform(translation=(2.0, 1.6, 0.0), children=[painted])]
-
-
-def picture(**definition):
-    with scene_context(scene(), size=SIZE, api='vulkan', software=True, ibl='off', **definition) as context:
-        for _ in range(3):
-            drawn_image(context)
-        image = drawn_image(context).astype(int)
-        assert not context.windowsystem.device.messages
-    return image
+pytestmark = [pytest.mark.usefixtures('built_at_once'), pytest.mark.needs_api('vulkan', prefer='software', validation=True)]
 
 
 @pytest.mark.parametrize('definition', [{}, {'occlusion': {'method': 'rays'}, 'shadowing': {'method': 'rays'}}], ids=['plain', 'traced'])
@@ -145,7 +114,7 @@ def test_the_native_loop_holds_a_device_while_it_lives():
 
 def test_the_draws_of_a_crowd_name_their_static_and_do_not_hold_it():
     from OpenGLContext.passes.devicedraw import Static
-    from tests.unit.test_vulkan_settled_with_crowds import crowd, statics
+    from tests.helpers.vulkan_settled_with_crowds import crowd, statics
 
     with scene_context([scenes.sun(), *statics(4), *crowd()], size=SIZE, api='vulkan', software=True, ibl='off') as context:
         for _ in range(3):

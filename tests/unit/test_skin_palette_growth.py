@@ -4,9 +4,7 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
-from OpenGLContext.backends.vulkan.device import VulkanDevice  # noqa: E402 after the skip
 from OpenGLContext.passes import webgpuskin  # noqa: E402 after the skip
-from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
 
 
 class Owner:
@@ -14,13 +12,9 @@ class Owner:
 
 
 @pytest.fixture
-def device():
-    reason = vulkan_unavailable(prefer='software')
-    if reason:
-        pytest.skip(reason)
-    made = VulkanDevice.create('software')
-    yield made
-    made.close()
+def device(open_vulkan_device):
+    with open_vulkan_device() as made:
+        yield made
 
 
 def test_a_palette_made_larger_submits_the_open_batch_before_the_copy_of_the_ranges_it_filled_and_does_not_count_the_copy(device, monkeypatch):

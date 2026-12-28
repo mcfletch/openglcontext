@@ -12,7 +12,7 @@ from OpenGLContext.loaders.loader import Loader
 from OpenGLContext.passes import lightscope
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.nodepath import NodePath
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import draw_scene, drawn_image, scene_context
 
 
 def path(*nodes):
@@ -158,8 +158,6 @@ def test_shapes_batched_under_different_scoped_lights_are_each_lit(gl_context):
       <Transform translation="5 0 0"><DirectionalLight direction="0 0 -1"/>
         <Transform USE="Row"/></Transform>
     </Scene></X3D>''', 'scene.x3d')
-    with scene_context(scene, size=(96, 64)) as context:
-        drawn_image(context)
-        image = drawn_image(context).astype(int)
+    image = draw_scene(scene, size=(96, 64), frames=2).astype(int)
     columns = image[:, :, 0].max(axis=0)
     assert columns[:48].max() > 150 and columns[48:].max() > 150, columns

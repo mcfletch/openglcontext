@@ -23,6 +23,7 @@ from OpenGL.GL import (
 
 from OpenGLContext.scenegraph import spherebackground
 from OpenGLContext.scenegraph.background import Background
+from tests.helpers.cameras import perspective
 
 
 RED = (1.0, 0.0, 0.0)
@@ -38,18 +39,6 @@ def gl_context(gl_window):
     return gl_window('sphere-bg', size=(SIZE, SIZE))
 
 
-def _perspective(fovy, aspect, near, far):
-    """Row-vector perspective (clip = vertex_row . P), matching the engine."""
-    f = 1.0 / math.tan(fovy / 2.0)
-    P = np.zeros((4, 4), dtype='f')
-    P[0, 0] = f / aspect
-    P[1, 1] = f
-    P[2, 2] = (far + near) / (near - far)
-    P[2, 3] = -1.0
-    P[3, 2] = (2 * far * near) / (near - far)
-    return P
-
-
 class _Mode:
     """What ``RenderShader`` reads of a rendering pass."""
 
@@ -58,7 +47,7 @@ class _Mode:
     def __init__(self):
         self.cache = cache.Cache()
         self.matrix = np.identity(4, dtype='f')
-        self.projection = _perspective(math.radians(60), 1.0, 0.5, 500.0)
+        self.projection = perspective(math.radians(60), 1.0, 0.5, 500.0, dtype='f')
 
 
 def _frame(background, clear=True):

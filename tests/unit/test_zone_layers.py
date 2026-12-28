@@ -12,22 +12,7 @@ from OpenGLContext.scenegraph.basenodes import (
     PointLight, Zone, ZoneAudio, ZoneEnvironment, ZoneLights, ZoneReverb,
 )
 from OpenGLContext.scenegraph.zone import AUDIO, placed_zones
-
-
-def translated(x, y=0.0, z=0.0):
-    matrix = np.identity(4)
-    matrix[3, :3] = (x, y, z)
-    return matrix
-
-
-def place(*pairs):
-    """Zones placed from ``(zone, (x, y, z))`` pairs."""
-    return placed_zones([(zone, translated(*where)) for zone, where in pairs])
-
-
-def room(size=10.0, blend=0.0, priority=0, **settings):
-    return Zone(size=(size, size, size), blend=blend, priority=priority,
-                settings=list(settings.values()))
+from tests.helpers.zone_layers import place, room
 
 
 def scene_probe(_zone):

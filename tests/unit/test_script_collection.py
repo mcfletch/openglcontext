@@ -4,14 +4,7 @@ A leading underscore marks a module that is imported by a demo rather than run a
 one -- a font helper, a texture generator, a subprocess driver. Launching one as a
 script renders nothing, so the collector leaves them alone.
 """
-import sys
-
-from OpenGLContext.testing.paths import tests_root
-
-# test_all_scripts stays in the tests root, beside the demos it collects.
-sys.path.insert(0, str(tests_root(__file__)))
-
-import test_all_scripts as tas
+from tests.helpers import script_suite as tas
 
 
 class TestUnderscoreModulesAreNotScripts:

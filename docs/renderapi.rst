@@ -1773,7 +1773,7 @@ be read as a 2D array.
 The face-set probe (``test_a_face_set_lights_the_scene_as_it_does_on_desktop_gl``) differs from desktop GL by up to 42 of 255 on 26
 pixels of 9216 on the OpenGL backend, and by 1 on Vulkan.
 
-The tolerances of the comparison are those of ``test_webgpu_parity.py`` on lavapipe.  The OpenGL backend adds 2 to the largest
+The tolerances of the comparison are those of ``tests/helpers/webgpu_parity.py`` on lavapipe.  The OpenGL backend adds 2 to the largest
 difference, a mean of 0.3 and 2% of the pixels over 1 (naga's GLSL and the driver round floats alone, a mean of 0.34 on the zones); a GPU adds
 a largest difference of 22 on up to 32 pixels (a GPU filters a texture in 8 bits, 17 on the sharp map of ``every map``), a mean of 0.3
 and 6% of the pixels over 1.  Desktop GL is llvmpipe for those pictures wherever the machine's own GL is a GPU
@@ -2644,10 +2644,10 @@ Bounce light
   ahead of it.
 
 Tests: ``tests/unit/test_webgpu_gbuffer.py`` (the sphere of ``test_gbuffer.py``, instanced and skinned draws, a planar reflector, document materials),
-``tests/unit/test_webgpu_layer_gbuffer.py`` (the meadow's terrain and plants in the G-buffer, and the darkening occlusion makes of it against the GL pass's),
+``tests/unit/test_layer_gbuffer.py`` (the meadow's terrain and plants in the G-buffer, and the darkening occlusion makes of it against the GL pass's),
 ``tests/unit/test_webgpu_ambient_occlusion.py`` and ``tests/unit/test_webgpu_screen_space_reflections.py`` (the synthetic
-frames of the GL tests, and the pyramid at odd sizes), ``tests/unit/test_webgpu_ambient_occlusion_frame.py``,
-``tests/unit/test_webgpu_screen_space_reflections_frame.py`` and ``tests/unit/test_webgpu_screen_space_gi_frame.py`` (context frames),
+frames of the GL tests, and the pyramid at odd sizes), ``tests/unit/test_ambient_occlusion_frame.py``,
+``tests/unit/test_screen_space_reflections_frame.py`` and ``tests/unit/test_screen_space_gi_frame.py`` (context frames on GL, WebGPU and Vulkan),
 ``tests/unit/test_webgpu_dynamic_resolution.py`` and ``tests/unit/test_webgpu_lighting_options.py``.
 
 
@@ -2761,7 +2761,7 @@ scaled by the alpha of the specular-glossiness map, there is no metal, and the s
 reflectance at normal incidence in place of the index of refraction's.  Its diffuse, emissive, occlusion and normal maps are the
 core channels.
 
-The scenes of ``tests/unit/webgpu_scenes.py`` (``MULTITEXTURE_SCENES``, ``PROJECTOR_SCENES``,
+The scenes of ``tests/helpers/scenes/`` (``MULTITEXTURE_SCENES``, ``PROJECTOR_SCENES``,
 ``SPECULAR_GLOSSINESS_SCENES``) match desktop GL to 1 of 255 in every channel.
 
 .. _webgpu-backgrounds:

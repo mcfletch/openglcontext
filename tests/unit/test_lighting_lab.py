@@ -81,8 +81,7 @@ def test_help_prints_usage_and_opens_no_window(capsys):
 
 
 def test_the_lab_draws_with_every_option_on():
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
-    with scene_context(LightingLab().children, size=(160, 90), reflections={'method': 'screen'}, occlusion={'method': 'screen'}, quality={'temporalAA': 'taa'}) as context:
-        for _ in range(4):
-            image = drawn_image(context)
+    from OpenGLContext.testing.scenes import draw_scene  # noqa: PLC0415 GL
+    image = draw_scene(
+        LightingLab().children, size=(160, 90), reflections={'method': 'screen'}, occlusion={'method': 'screen'}, quality={'temporalAA': 'taa'}, frames=4)
     assert image.max() > 60

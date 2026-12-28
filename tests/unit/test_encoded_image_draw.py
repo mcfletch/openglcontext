@@ -9,7 +9,7 @@ from OpenGLContext.loaders.gltf import EncodedImage
 from OpenGLContext.render import api as render_api
 from OpenGLContext.scenegraph.basenodes import Appearance, Box, Shape
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import draw_scene
 
 
 def green_png():
@@ -34,8 +34,7 @@ def test_a_material_draws_with_it(api, monkeypatch):
     renderoptions.reset_env_cache()
     material = PhysicalMaterial(baseColor=(1, 1, 1), baseTexture=EncodedImage(green_png()),
                                 emissiveColor=(1, 1, 1), emissiveTexture=EncodedImage(green_png()))
-    with scene_context([Shape(geometry=Box(size=(3, 3, 1)), appearance=Appearance(material=material))]) as context:
-        context.OnDraw(force=1)
-        red, green, blue = drawn_image(context)[40:56, 40:56].reshape(-1, 3).mean(axis=0)
+    red, green, blue = draw_scene(
+        [Shape(geometry=Box(size=(3, 3, 1)), appearance=Appearance(material=material))], frames=2)[40:56, 40:56].reshape(-1, 3).mean(axis=0)
     renderoptions.reset_env_cache()
     assert green > 150 > red + blue

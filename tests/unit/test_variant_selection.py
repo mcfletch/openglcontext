@@ -15,7 +15,7 @@ from OpenGLContext.passes.variantdraw import PASS_MEMOS, SHARED_MEMOS, STALE_MEM
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.appearance import Appearance
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
-from tests.unit.test_depth_prepass import _quad
+from tests.helpers.depth_prepass import quad
 
 
 class Variant:
@@ -71,7 +71,7 @@ class Owner:
 
 
 def _shape(**material):
-    return basenodes.Shape(geometry=_quad(), appearance=Appearance(
+    return basenodes.Shape(geometry=quad(), appearance=Appearance(
         material=PhysicalMaterial(**material)))
 
 

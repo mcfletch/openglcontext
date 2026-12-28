@@ -5,14 +5,12 @@ is: the pixels are stored, the mipmaps made and the sampler set. The frame is
 the one the texture draws with no preparation.
 """
 import gc
-import io
 import threading
 import types
 
 import numpy as np
 import pytest
 from OpenGL.GL import glIsTexture
-from PIL import Image
 
 from OpenGLContext import contextresources, texture
 from OpenGLContext.gpuupload import UploadThread
@@ -21,36 +19,22 @@ from OpenGLContext.scenegraph.appearance import Appearance
 from OpenGLContext.scenegraph.imagetexture import ImageTexture, prepare_textures
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.scenegraph import basenodes
-from OpenGLContext.testing.glcontext import profile_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
-from tests.unit.test_depth_prepass import _quad
+from tests.helpers.depth_prepass import quad
+from tests.helpers.prepared_textures import image_texture
+
+pytestmark = pytest.mark.needs_api('gl')
 
 ENVIRONMENT = {'OPENGLCONTEXT_RENDERER': 'pbr', 'OPENGLCONTEXT_DEPTH_PREPASS': '0', 'OPENGLCONTEXT_INSTANCING': '0'}
 
 
-@pytest.fixture
-def core():
-    refused = profile_unavailable('core')
-    if refused:
-        pytest.skip(refused)
-
-
-def _image_texture(seed):
-    pixels = (np.random.RandomState(seed).rand(32, 32, 3) * 255).astype(np.uint8)
-    data = io.BytesIO()
-    Image.fromarray(pixels, 'RGB').save(data, 'PNG')
-    node = ImageTexture()
-    node.loadFromData(data.getvalue(), url='texture%d.png' % seed)
-    return node
-
-
 def _scene():
     """Four quads, each with a texture of its own"""
-    textures = [_image_texture(seed) for seed in range(4)]
+    textures = [image_texture(seed) for seed in range(4)]
     children = []
     for index, node in enumerate(textures):
         look = Appearance(material=PhysicalMaterial(baseTexture=node))
-        children.append(basenodes.Shape(geometry=_quad(x=-1.2 + 0.8 * index, half=0.35), appearance=look))
+        children.append(basenodes.Shape(geometry=quad(x=-1.2 + 0.8 * index, half=0.35), appearance=look))
     return children, textures
 
 
@@ -86,7 +70,7 @@ def _frame(context):
     return drawn_image(context)
 
 
-def test_prepared_textures_are_drawn_as_the_frame_unprepared_ones_are(core):
+def test_prepared_textures_are_drawn_as_the_frame_unprepared_ones_are():
     children, _textures = _scene()
     with scene_context(children, size=(96, 96), environment=ENVIRONMENT) as context:
         plain = _frame(context)
@@ -102,7 +86,7 @@ def test_prepared_textures_are_drawn_as_the_frame_unprepared_ones_are(core):
     assert len(np.unique(plain.reshape(-1, 3), axis=0)) > 100     # noise textures were drawn, not a clear colour
 
 
-def test_the_render_thread_stores_and_samples_no_prepared_texture(core, made):
+def test_the_render_thread_stores_and_samples_no_prepared_texture(made):
     stored, sampled = made
     children, textures = _scene()
     with scene_context(children, size=(96, 96), environment=ENVIRONMENT) as context:
@@ -117,7 +101,7 @@ def test_the_render_thread_stores_and_samples_no_prepared_texture(core, made):
     assert threading.get_ident() not in stored + sampled
 
 
-def test_unprepared_textures_are_stored_and_sampled_on_the_render_thread(core, made):
+def test_unprepared_textures_are_stored_and_sampled_on_the_render_thread(made):
     stored, sampled = made
     children, _textures = _scene()
     with scene_context(children, size=(96, 96), environment=ENVIRONMENT) as context:
@@ -125,7 +109,7 @@ def test_unprepared_textures_are_stored_and_sampled_on_the_render_thread(core, m
     assert set(stored + sampled) == {threading.get_ident()}
 
 
-def test_a_texture_is_prepared_once(core, made):
+def test_a_texture_is_prepared_once(made):
     stored, _sampled = made
     children, textures = _scene()
     with scene_context(children, size=(96, 96), environment=ENVIRONMENT) as context:
@@ -138,7 +122,7 @@ def test_a_texture_is_prepared_once(core, made):
     assert len(stored) == 4
 
 
-def test_a_node_with_no_image_is_left_alone(core):
+def test_a_node_with_no_image_is_left_alone():
     children, textures = _scene()
     textures.append(ImageTexture())
     with scene_context(children, size=(96, 96), environment=ENVIRONMENT) as context:
@@ -149,7 +133,7 @@ def test_a_node_with_no_image_is_left_alone(core):
             uploads.close()
 
 
-def test_a_texture_prepared_for_another_cache_is_not_taken(core, made):
+def test_a_texture_prepared_for_another_cache_is_not_taken(made):
     stored, _sampled = made
     children, textures = _scene()
     with scene_context(children, size=(96, 96), environment=ENVIRONMENT) as context:
@@ -165,7 +149,7 @@ def test_a_texture_prepared_for_another_cache_is_not_taken(core, made):
     assert stored.count(threading.get_ident()) == 4
 
 
-def test_a_taken_texture_is_not_held_by_its_node_beyond_the_compile(core):
+def test_a_taken_texture_is_not_held_by_its_node_beyond_the_compile():
     children, textures = _scene()
     with scene_context(children, size=(96, 96), environment=ENVIRONMENT) as context:
         uploads = _uploads(context)
@@ -177,7 +161,7 @@ def test_a_taken_texture_is_not_held_by_its_node_beyond_the_compile(core):
     assert all(node._prepared is None for node in textures)
 
 
-def test_the_textures_an_upload_thread_made_are_the_windows_once_it_closes(core):
+def test_the_textures_an_upload_thread_made_are_the_windows_once_it_closes():
     """The thread's context is gone, and the driver hands its address to the next one."""
     children, textures = _scene()
     with scene_context(children, size=(96, 96), environment=ENVIRONMENT) as context:
@@ -191,7 +175,7 @@ def test_the_textures_an_upload_thread_made_are_the_windows_once_it_closes(core)
         assert [list(each._texture_names.by_context) for each in held] == [[window]] * 4
 
 
-def test_a_job_made_for_textures_prepares_them_when_it_runs_and_not_before(core):
+def test_a_job_made_for_textures_prepares_them_when_it_runs_and_not_before():
     children, textures = _scene()
     with scene_context(children, size=(96, 96), environment=ENVIRONMENT) as context:
         uploads = _uploads(context)
@@ -204,7 +188,7 @@ def test_a_job_made_for_textures_prepares_them_when_it_runs_and_not_before(core)
             uploads.close()
 
 
-def test_a_texture_prepared_from_an_image_is_not_taken_once_the_node_has_another(core, made):
+def test_a_texture_prepared_from_an_image_is_not_taken_once_the_node_has_another(made):
     stored, _sampled = made
     children, textures = _scene()
     with scene_context(children, size=(96, 96), environment=ENVIRONMENT) as context:
@@ -214,7 +198,7 @@ def test_a_texture_prepared_from_an_image_is_not_taken_once_the_node_has_another
         finally:
             uploads.close()
         prepared = [node._prepared.texture for node in textures]
-        replaced = _image_texture(99).image
+        replaced = image_texture(99).image
         textures[0].image = replaced
         taken = textures[0]._taken(types.SimpleNamespace(context=context))
         untouched = textures[1]._taken(types.SimpleNamespace(context=context))
@@ -222,7 +206,7 @@ def test_a_texture_prepared_from_an_image_is_not_taken_once_the_node_has_another
     assert untouched is prepared[1]
 
 
-def test_names_made_on_the_upload_thread_are_not_left_with_its_context(core):
+def test_names_made_on_the_upload_thread_are_not_left_with_its_context():
     """The upload thread's context ends with it, and a later one may be given its handle: what was made there is
     the window's, which shares it, and nothing is left to be deleted in the later context."""
     children, textures = _scene()

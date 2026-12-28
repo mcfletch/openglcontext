@@ -101,13 +101,11 @@ SQUARE = (b'<Shape DEF="Square"><Appearance><UnlitMaterial emissiveColor="1 1 1"
 
 def drawn(body, size=64):
     from OpenGLContext.loaders.loader import Loader  # noqa: PLC0415 kept with its use
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
+    from OpenGLContext.testing.scenes import draw_scene  # noqa: PLC0415 GL
     scene = Loader.loads(b'<X3D version="4.0"><Scene><Background skyColor="0 0 0"/>'
                          b'<Viewpoint position="0 0 2.4"/>' + body + b'</Scene></X3D>',
                          'scene.x3d')
-    with scene_context(scene, size=(size, size)) as context:
-        context.OnDraw(force=1)
-        return drawn_image(context).astype(int)
+    return draw_scene(scene, size=(size, size), frames=2).astype(int)
 
 
 def close(found, expected, tolerance=8):
@@ -174,14 +172,11 @@ def test_a_projector_sends_its_pictures_proportions(gl_context):
 
 def drawn_compat(body, size=64):
     from OpenGLContext.loaders.loader import Loader  # noqa: PLC0415 kept with its use
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
+    from OpenGLContext.testing.scenes import draw_scene  # noqa: PLC0415 GL
     scene = Loader.loads(b'<X3D version="4.0"><Scene><Background skyColor="0 0 0"/>'
                          b'<Viewpoint position="0 0 2.4"/>' + body + b'</Scene></X3D>',
                          'scene.x3d')
-    with scene_context(scene, size=(size, size),
-                       environment={'OPENGLCONTEXT_PROFILE': 'compatibility'}) as context:
-        context.OnDraw(force=1)
-        return drawn_image(context).astype(int)
+    return draw_scene(scene, size=(size, size), environment={'OPENGLCONTEXT_PROFILE': 'compatibility'}, frames=2).astype(int)
 
 
 def test_the_compatibility_profile_casts_a_projectors_picture(gl_context_compat):

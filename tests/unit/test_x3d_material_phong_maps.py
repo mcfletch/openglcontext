@@ -24,12 +24,10 @@ def pixel(field_name, color):
 
 
 def drawn(material, maps='', intensity='1', ambient='0', at=(16, 16), **definition):
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
+    from OpenGLContext.testing.scenes import draw_scene  # noqa: PLC0415 GL
     document = SCENE % dict(material=material, maps=maps, intensity=intensity, ambient=ambient)
     scene = Loader.loads(document.encode('utf-8'), 'scene.x3d')
-    with scene_context(scene, size=(32, 32), **definition) as context:
-        drawn_image(context)
-        return drawn_image(context)[at].astype(int)
+    return draw_scene(scene, size=(32, 32), frames=2, **definition)[at].astype(int)
 
 
 def test_the_ambient_texture_colours_the_ambient_term(gl_context):

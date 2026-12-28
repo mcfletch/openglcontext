@@ -5,8 +5,8 @@ import pytest
 from OpenGLContext.passes.glscreenpass import ScreenPass
 from OpenGLContext.render import blocks, programs, targets, uniforms
 from OpenGLContext.render.device import TextureTarget
-from tests.unit.test_screen_space_reflections import make_texture
-from tests.unit.test_ambient_occlusion import read
+from tests.helpers.screen_space_reflections import make_texture
+from tests.helpers.ambient_occlusion import read
 
 SIZE = 8
 

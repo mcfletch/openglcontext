@@ -14,8 +14,8 @@ import pytest
 
 import OpenGLContext
 from OpenGLContext.testing.glcontext import api_unavailable, describe_gl, webgpu_unavailable
-from tests.unit import test_webgpu_parity as parity
-from tests.unit import webgpu_scenes as scenes
+from tests.helpers import webgpu_parity as parity
+from tests.helpers import scenes
 from tests.unit import webgpu_volume_scenes as volumes
 from tests.unit.webgpu_picks import POINTS, picked
 

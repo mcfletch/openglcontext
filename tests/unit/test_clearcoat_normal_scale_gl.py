@@ -15,7 +15,7 @@ from PIL import Image
 from OpenGLContext.loaders.gltf import load_gltf
 from OpenGLContext.loaders.gltf.writer import _pack_glb
 from OpenGLContext.scenegraph import basenodes
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import draw_scene
 
 QUAD = np.array([[-1, -1, 0], [1, -1, 0], [1, 1, 0], [-1, 1, 0]], np.float32)
 UV = np.array([[0, 0], [1, 0], [1, 1], [0, 1]], np.float32)
@@ -61,9 +61,7 @@ def _document(scale):
 def _drawn(scale):
     scene = load_gltf(_document(scale))
     children = [basenodes.Viewpoint(position=(0, 0, 2.5)), scene.group]
-    with scene_context(children, size=(64, 64)) as context:
-        drawn_image(context)
-        return drawn_image(context).astype(float)[16:48, 16:48, :3]
+    return draw_scene(children, size=(64, 64), frames=2).astype(float)[16:48, 16:48, :3]
 
 
 def test_the_coat_normal_map_is_drawn_at_its_scale(gl_context):  # noqa: ARG001 the context the scenes are drawn in

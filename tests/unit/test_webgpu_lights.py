@@ -8,20 +8,8 @@ from OpenGLContext.testing.scaling import check_scaling, python_calls
 
 from OpenGLContext.passes import webgpulights as lights
 from OpenGLContext.passes import webgpuscene as scene
-
-AREA = (0.0, 0.0, 640.0, 480.0)
-
-
-def perspective(fov=1.0, aspect=640 / 480, near=0.1, far=100.0):
-    """The projection as the engine stores it: row-vector, WebGPU's depth range."""
-    f = 1.0 / np.tan(fov / 2.0)
-    m = np.zeros((4, 4))
-    m[0, 0] = f / aspect
-    m[1, 1] = f
-    m[2, 2] = (far + near) / (near - far)
-    m[2, 3] = -1.0
-    m[3, 2] = 2.0 * far * near / (near - far)
-    return scene.webgpu_clip(m)
+from tests.unit.requirednative import use_core
+from tests.helpers.webgpu_lights import AREA, lamp, perspective
 
 
 def orthographic(half=4.0):
@@ -30,11 +18,6 @@ def orthographic(half=4.0):
     m[1, 1] = 1.0 / half
     m[2, 2] = -0.01
     return m
-
-
-def lamp(x=0.0, y=0.0, z=-5.0, intensity=1.0, **fields):
-    fields.setdefault('attenuation', (0.0, 0.0, 1.0))
-    return scene.LightRecord(kind=2, position=(x, y, z), intensity=intensity, **fields)
 
 
 class TestReach:

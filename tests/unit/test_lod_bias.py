@@ -12,7 +12,7 @@ from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.imagedata import ImageDataTexture
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.glcontext import gl_available, hidden_window
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import draw_scene, drawn_image, scene_context
 
 MIPPED = SamplerDescription(FilterMode.LINEAR, FilterMode.LINEAR, MipmapMode.LINEAR)
 FLAT = SamplerDescription(FilterMode.LINEAR, FilterMode.LINEAR, MipmapMode.NONE)
@@ -155,9 +155,8 @@ def slanted_plane(image):
 
 def contrast(bias):
     """The standard deviation of the plane's pixels, at ``quality.textureLodBias`` ``bias``."""
-    with scene_context(slanted_plane(stripes()), size=(96, 96), quality={'temporalAA': 'taa', 'textureLodBias': bias}) as context:
-        drawn_image(context)
-        image = drawn_image(context).astype(float).mean(axis=2)
+    image = draw_scene(
+        slanted_plane(stripes()), size=(96, 96), quality={'temporalAA': 'taa', 'textureLodBias': bias}, frames=2).astype(float).mean(axis=2)
     return float(image[40:90].std())
 
 

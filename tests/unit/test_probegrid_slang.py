@@ -16,8 +16,8 @@ from OpenGLContext.render.device import (
     BindingKind, BindingLayout, BufferBinding, BufferUsage, PipelineDescription, ShaderStages, TextureFormat, TextureUsage,
 )
 from OpenGLContext.scenegraph.lightprobegrid import LightProbeGrid
-from tests.unit.test_probegrid import wall_grid
-from tests.unit.test_slang_modules import device  # noqa: F401 the fixture, on each API's software adapter
+from tests.helpers.probegrid import wall_grid
+from tests.helpers.slang_modules import device  # noqa: F401 the fixture, on each API's software adapter
 
 COUNT = 64
 

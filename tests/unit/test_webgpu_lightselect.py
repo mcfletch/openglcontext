@@ -117,20 +117,11 @@ class TestWhichViewsSelect:
 pytest.importorskip('OpenGL.vk')
 
 from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
-from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
 from tests.unit import webgpu_light_scenes as scenes  # noqa: E402 after the skip
 from OpenGLContext.rendersettings import merged
 
 SIZE = (128, 96)
-
-
-@pytest.fixture
-def available(monkeypatch):
-    reason = vulkan_unavailable(prefer='software')
-    if reason:
-        pytest.skip(reason)
-    monkeypatch.setenv('OPENGLCONTEXT_VULKAN_VALIDATION', '1')
 
 
 def frames(children, count, skip=8, size=SIZE, **definition):
@@ -161,7 +152,7 @@ def crowd(count=200):
     return scenes.lit_floor(scenes.lamps(count, side=10.0, radius=5.0, intensity=1.5))
 
 
-@pytest.mark.usefixtures('available')
+@pytest.mark.needs_api('vulkan', prefer='software', validation=True)
 class TestEquivalence:
     def test_a_frame_with_no_more_lights_than_the_limit_is_what_the_exact_pass_draws(self):
         lamps = scenes.lamps(12, side=10.0, radius=5.0, intensity=1.5)
@@ -207,7 +198,7 @@ class TestEquivalence:
         assert 0.0 < np.abs(first - second).mean()
 
 
-@pytest.mark.usefixtures('available')
+@pytest.mark.needs_api('vulkan', prefer='software', validation=True)
 class TestMetal:
     """A brushed metal column between two neon strips under 40 bulbs: all of its light is specular, which the choice among the lights
     estimates from a few of them, so the frames of a metal are many levels from their mean unless the metal is shaded by every light."""
@@ -233,7 +224,7 @@ class TestMetal:
         assert abs(selected.mean() - exact.mean()) < 1.0, (selected.mean(), exact.mean())
 
 
-@pytest.mark.usefixtures('available')
+@pytest.mark.needs_api('vulkan', prefer='software', validation=True)
 def test_the_environment_names_the_length_of_a_list_that_is_sampled_from(monkeypatch):
     exact = frames(crowd(), 1, lights={'sampleFrom': 0})[0]
     monkeypatch.setenv('OPENGLCONTEXT_SAMPLE_LIGHTS_FROM', '0')
@@ -261,7 +252,7 @@ class TestWhichBlocksAFrameChoosesFor:
         assert [alternation.next(1, ('view', 200)) for _ in range(3)] == [0, 0, 0]
 
 
-@pytest.mark.usefixtures('available')
+@pytest.mark.needs_api('vulkan', prefer='software', validation=True)
 class TestHalfTheBlocksAFrame:
     def test_a_still_view_draws_as_when_every_block_is_chosen_every_frame(self):
         halved = np.mean(frames(crowd(), 16, lights={'sampleFrom': 24, 'sampleShare': 2}), axis=0)
@@ -336,7 +327,7 @@ def thin_walls():
     return [*crowd(), *walls]
 
 
-@pytest.mark.usefixtures('available')
+@pytest.mark.needs_api('vulkan', prefer='software', validation=True)
 class TestSurfaceNoBlockShows:
     """``lights.sampleNearest``: a pixel whose surface none of the four nearest blocks shows (the blocks all lie on a surface at least a quarter
     of the pixel's distance nearer or farther) takes the nearest of them in place of shading every light of its tile."""
@@ -391,26 +382,26 @@ class TestTilesMadeOnTheDevice:
         children[0] = OrthoViewpoint(position=(0.0, 9.0, 0.0), orientation=(1.0, 0.0, 0.0, -np.pi / 2), fieldOfView=[-7.0, -7.0, 7.0, 7.0])
         return children
 
-    @pytest.mark.usefixtures('available')
+    @pytest.mark.needs_api('vulkan', prefer='software', validation=True)
     def test_a_perspective_view_lists_the_lights_the_host_lists(self, monkeypatch):
         device = self.lit(monkeypatch, scenes.lit_floor(scenes.lamps(60, side=14.0, radius=2.0, intensity=2.0)), True, size=(160, 120))
         host = self.lit(monkeypatch, scenes.lit_floor(scenes.lamps(60, side=14.0, radius=2.0, intensity=2.0)), False, size=(160, 120))
         assert np.abs(device - host).max() <= 1.0, np.abs(device - host).max()
 
-    @pytest.mark.usefixtures('available')
+    @pytest.mark.needs_api('vulkan', prefer='software', validation=True)
     def test_an_orthographic_view_lists_the_lights_the_host_lists(self, monkeypatch):
         device = self.lit(monkeypatch, self.overhead_ortho(scenes.lamps(60, side=14.0, radius=2.0, intensity=2.0)), True, size=(160, 120))
         host = self.lit(monkeypatch, self.overhead_ortho(scenes.lamps(60, side=14.0, radius=2.0, intensity=2.0)), False, size=(160, 120))
         assert np.abs(device - host).max() <= 1.0, np.abs(device - host).max()
 
-    @pytest.mark.usefixtures('available')
+    @pytest.mark.needs_api('vulkan', prefer='software', validation=True)
     def test_lights_that_reach_every_tile_are_listed_in_every_tile(self, monkeypatch):
         lamps = scenes.lamps(30, side=2.0, radius=40.0, intensity=0.5)
         device = self.lit(monkeypatch, scenes.lit_floor(lamps), True)
         host = self.lit(monkeypatch, scenes.lit_floor(scenes.lamps(30, side=2.0, radius=40.0, intensity=0.5)), False)
         assert np.abs(device - host).max() <= 1.0 and device.mean() > 10.0
 
-    @pytest.mark.usefixtures('available')
+    @pytest.mark.needs_api('vulkan', prefer='software', validation=True)
     def test_a_view_whose_lists_overflow_the_room_has_the_same_lights_listed_each_way(self, monkeypatch):
         """Thirty lights that reach all twenty tiles want 600 words and the lists have room for 359: the device does not make them, so which tiles find no room is not left to the order its groups run in."""
         monkeypatch.setattr(webgpulights, 'TILE_WORDS', 400)

@@ -61,7 +61,7 @@ CHECKER = b'''<PixelTexture repeatS="false" repeatT="false" image="2 1 3 0xFF000
 
 def drawn(mode, eye=b'0.5 0.5 2', profile='core'):
     from OpenGLContext.loaders.loader import Loader  # noqa: PLC0415 kept with its use
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
+    from OpenGLContext.testing.scenes import draw_scene  # noqa: PLC0415 GL
     scene = Loader.loads(b'''<X3D version="4.0"><Scene>
       <Background skyColor="0 0 0"/><Viewpoint position="''' + eye + b'''"/>
       <Shape><Appearance><Material diffuseColor="1 1 1"/>''' + CHECKER + b'''</Appearance>
@@ -70,10 +70,7 @@ def drawn(mode, eye=b'0.5 0.5 2', profile='core'):
           <TextureCoordinateGenerator mode="''' + mode + b'''"/>
         </IndexedTriangleSet></Shape>
     </Scene></X3D>''', 'scene.x3d')
-    with scene_context(scene, size=(64, 64),
-                       environment={'OPENGLCONTEXT_PROFILE': profile}) as context:
-        drawn_image(context)
-        return drawn_image(context).astype(int)
+    return draw_scene(scene, size=(64, 64), environment={'OPENGLCONTEXT_PROFILE': profile}, frames=2).astype(int)
 
 
 def test_coord_maps_the_texture_across_the_geometry(gl_context):

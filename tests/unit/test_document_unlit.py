@@ -33,10 +33,8 @@ def test_in_code_it_is_lit():
 
 def test_drawn_as_its_texture(gl_context):
     from OpenGLContext.loaders.loader import Loader  # noqa: PLC0415 kept with its use
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
-    with scene_context(Loader.loads(DOCUMENT, 'a.x3d'), size=(32, 32)) as context:
-        drawn_image(context)
-        centre = drawn_image(context)[16, 16].astype(int)
+    from OpenGLContext.testing.scenes import draw_scene  # noqa: PLC0415 GL
+    centre = draw_scene(Loader.loads(DOCUMENT, 'a.x3d'), size=(32, 32), frames=2)[16, 16].astype(int)
     assert tuple(centre) == pytest.approx((0, 255, 0), abs=3)
 
 
@@ -64,10 +62,8 @@ BARE = (b"<X3D version='3.3'><Scene><Viewpoint position='0 0 0'/><Shape>"
 def test_a_shape_with_no_appearance_in_a_document_is_unlit_white(gl_context):
     """X3D: a Shape with no Appearance is drawn as an unlit white"""
     from OpenGLContext.loaders.loader import Loader  # noqa: PLC0415 kept with its use
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
-    with scene_context(Loader.loads(BARE, 'a.x3d'), size=(32, 32)) as context:
-        drawn_image(context)
-        centre = drawn_image(context)[16, 16].astype(int)
+    from OpenGLContext.testing.scenes import draw_scene  # noqa: PLC0415 GL
+    centre = draw_scene(Loader.loads(BARE, 'a.x3d'), size=(32, 32), frames=2)[16, 16].astype(int)
     assert tuple(centre) == pytest.approx((255, 255, 255), abs=3)
 
 
@@ -99,22 +95,18 @@ DARK = (b"<X3D version='3.3'><Scene><Viewpoint position='0 0 0'/>"
 
 def test_a_document_with_no_light_is_dark(gl_context):
     from OpenGLContext.loaders.loader import Loader  # noqa: PLC0415 kept with its use
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
-    with scene_context(Loader.loads(DARK, 'a.x3d'), size=(32, 32)) as context:
-        drawn_image(context)
-        centre = drawn_image(context)[16, 16].astype(int)
+    from OpenGLContext.testing.scenes import draw_scene  # noqa: PLC0415 GL
+    centre = draw_scene(Loader.loads(DARK, 'a.x3d'), size=(32, 32), frames=2)[16, 16].astype(int)
     assert max(centre) < 12, centre
 
 
 def test_an_unlit_material_is_its_emissive_colour(gl_context):
     from OpenGLContext.loaders.loader import Loader  # noqa: PLC0415 kept with its use
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
+    from OpenGLContext.testing.scenes import draw_scene  # noqa: PLC0415 GL
     scene = Loader.loads(b'<X3D version="4.0"><Scene><Viewpoint position="0 0 3"/><Shape>'
                          b'<Appearance><UnlitMaterial emissiveColor="1 0.5 0"/></Appearance>'
                          b'<Box size="2 2 0.1"/></Shape></Scene></X3D>', 'scene.x3d')
-    with scene_context(scene, size=(32, 32)) as context:
-        drawn_image(context)
-        red, green, blue = drawn_image(context).astype(int)[16, 16]
+    red, green, blue = draw_scene(scene, size=(32, 32), frames=2).astype(int)[16, 16]
     assert red > 245 and 110 < green < 200 and blue < 10
 
 
@@ -135,12 +127,10 @@ PLAIN = (b"<IndexedFaceSet coordIndex='0 1 2 3'>"
 def test_unlit_colours_are_drawn_as_given(gl_context, shape):
     """X3D's unlit colours are display values, as X_ITE draws them: 0.2 is 51"""
     from OpenGLContext.loaders.loader import Loader  # noqa: PLC0415 kept with its use
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
+    from OpenGLContext.testing.scenes import draw_scene  # noqa: PLC0415 GL
     scene = Loader.loads(b"<X3D version='4.0'><Scene><Viewpoint position='0 0 0'/>"
                          + shape + b"</Scene></X3D>", 'a.x3d')
-    with scene_context(scene, size=(32, 32)) as context:
-        drawn_image(context)
-        centre = drawn_image(context)[16, 16].astype(int)
+    centre = draw_scene(scene, size=(32, 32), frames=2)[16, 16].astype(int)
     assert tuple(centre) == pytest.approx((51, 128, 77), abs=3)
 
 
@@ -157,7 +147,7 @@ def test_instanced_shapes_with_no_appearance_are_unlit(gl_context):
     """One Shape used twice is drawn as one instanced batch, unlit as given
     (Vrml2Sourcebook Siggraph98Course/Log's flames)"""
     from OpenGLContext.loaders.loader import Loader  # noqa: PLC0415 kept with its use
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
+    from OpenGLContext.testing.scenes import draw_scene  # noqa: PLC0415 GL
     square = (b"<IndexedFaceSet coordIndex='0 1 2 3' colorPerVertex='false'>"
               b"<Coordinate point='-1 -1 0 1 -1 0 1 1 0 -1 1 0'/>"
               b"<Color color='0.2 0.5 0.3'/></IndexedFaceSet>")
@@ -166,9 +156,7 @@ def test_instanced_shapes_with_no_appearance_are_unlit(gl_context):
     scene = Loader.loads(
         b"<X3D version='3.3'><Scene><Viewpoint position='0 0 12'/>"
         b"<Shape DEF='S'>" + square + b"</Shape>" + uses + b"</Scene></X3D>", 'a.x3d')
-    with scene_context(scene, size=(96, 32), instancing=True) as context:
-        drawn_image(context)
-        image = drawn_image(context).astype(int)
+    image = draw_scene(scene, size=(96, 32), instancing=True, frames=2).astype(int)
     for column in (35, 42, 48, 54, 61):
         assert tuple(image[16, column]) == pytest.approx((51, 128, 77), abs=3), column
 

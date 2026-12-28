@@ -18,7 +18,7 @@ from OpenGLContext.scenegraph.gaussiansplats import (
 from OpenGLContext.testing.glcontext import profile_unavailable
 from OpenGLContext.testing.layers import check_failing_layer
 from OpenGLContext.testing.memo import check_memo_inputs
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import draw_scene, scene_context
 from OpenGLContext.testing.stillframe import check_still_frame
 
 SIZE = 96
@@ -27,13 +27,6 @@ FOCAL = SIZE / 2 / math.tan(0.785398 / 2)
 IDENTITY = (0.0, 0.0, 0.0, 1.0)
 PBR = {'OPENGLCONTEXT_RENDERER': 'pbr'}
 FLAT = {'OPENGLCONTEXT_RENDERER': 'flat'}
-
-
-@pytest.fixture
-def core():
-    refused = profile_unavailable('core')
-    if refused:
-        pytest.skip(refused)
 
 
 def _dc(rgb):
@@ -57,10 +50,7 @@ def _scene(*children, background=None):
 
 
 def _draw(children, environment=PBR, frames=2):
-    with scene_context(children, size=(SIZE, SIZE), environment=environment) as context:
-        for _ in range(frames):
-            context.OnDraw(force=1)
-        return drawn_image(context).astype(float)
+    return draw_scene(children, size=(SIZE, SIZE), environment=environment, frames=frames + 1).astype(float)
 
 
 def _placed(node, translation=(0.0, 0.0, -4.0), **named):
@@ -188,7 +178,7 @@ def _half_maximum_radius(image, channel=0):
     return math.sqrt(np.count_nonzero(values > values.max() / 2.0) / math.pi)
 
 
-@pytest.mark.usefixtures('core')
+@pytest.mark.needs_api('gl')
 @pytest.mark.parametrize('environment', [PBR, FLAT], ids=['pbr', 'flat'])
 def test_a_round_splat_falls_off_as_its_gaussian(environment):
     sigma, distance = 0.25, 4.0
@@ -200,7 +190,7 @@ def test_a_round_splat_falls_off_as_its_gaussian(environment):
     assert image[SIZE // 2, SIZE // 2, 0] >= 245            # 0.99 of white
 
 
-@pytest.mark.usefixtures('core')
+@pytest.mark.needs_api('gl')
 def test_every_part_of_a_splat_has_its_colour():
     """The quad's two triangles take their flat colour from two vertices; neither half is left black."""
     node = _splats([(0, 0, 0)], [(0.4,) * 3], [(1, 0, 0)])
@@ -210,7 +200,7 @@ def test_every_part_of_a_splat_has_its_colour():
     assert all(pixel[0] > 100 and pixel[1] < 20 for pixel in corners), corners
 
 
-@pytest.mark.usefixtures('core')
+@pytest.mark.needs_api('gl')
 def test_a_long_splat_is_drawn_along_its_axis():
     node = from_arrays([(0, 0, 0)], [(0, 0, 0.3826834, 0.9238795)],   # 45 degrees about z
                        [(0.5, 0.05, 0.05)], [1.0], [[_dc((1, 1, 1))]])
@@ -220,7 +210,7 @@ def test_a_long_splat_is_drawn_along_its_axis():
     assert np.corrcoef(x, y)[0, 1] > 0.95
 
 
-@pytest.mark.usefixtures('core')
+@pytest.mark.needs_api('gl')
 def test_opacity_blends_over_what_is_behind():
     node = _splats([(0, 0, 0)], [(0.5,) * 3], [(1, 0, 0)], opacities=[0.5])
     image = _draw(_scene(_placed(node), background=(0, 0, 1)))
@@ -229,7 +219,7 @@ def test_opacity_blends_over_what_is_behind():
     assert centre[2] == pytest.approx(0.5 * 255, abs=6)
 
 
-@pytest.mark.usefixtures('core')
+@pytest.mark.needs_api('gl')
 def test_the_nearer_splat_is_drawn_over_the_farther():
     node = _splats([(0, 0, 1), (0, 0, -1)], [(0.4,) * 3] * 2, [(1, 0, 0), (0, 0, 1)])
     front = _draw(_scene(_placed(node, (0, 0, -5))))
@@ -255,7 +245,7 @@ def _composited(centres, sigma, colours, order):
     return frame * 255.0
 
 
-@pytest.mark.usefixtures('core')
+@pytest.mark.needs_api('gl')
 def test_the_splats_are_drawn_farthest_from_the_camera_first():
     """Off to the side, the red splat is nearer by depth and farther by distance."""
     centres = [(0.8, 0, -2.0), (0.3, 0, -2.1)]
@@ -268,7 +258,7 @@ def test_the_splats_are_drawn_farthest_from_the_camera_first():
     assert np.abs(image - by_distance).max() < 8
 
 
-@pytest.mark.usefixtures('core')
+@pytest.mark.needs_api('gl')
 def test_the_colour_turns_with_the_splats_and_is_not_bent_by_their_scale():
     """A degree 1 coefficient on x, seen off axis through a stretch along x."""
     harmonics = [[_dc((0.5, 0.5, 0.5))], [(0, 0, 0)], [(0, 0, 0)], [(-2.0, 0, 0)]]
@@ -282,7 +272,7 @@ def test_the_colour_turns_with_the_splats_and_is_not_bent_by_their_scale():
     assert image[SIZE // 2, column, 0] == pytest.approx(0.99 * 255 * seen[0], abs=8)
 
 
-@pytest.mark.usefixtures('core')
+@pytest.mark.needs_api('gl')
 def test_turning_round_sorts_the_splats_again():
     node = _splats([(0, 0, 1), (0, 0, -1)], [(0.4,) * 3] * 2, [(1, 0, 0), (0, 0, 1)])
     turn = basenodes.Transform(rotation=(0, 1, 0, math.pi), children=[node])
@@ -291,7 +281,7 @@ def test_turning_round_sorts_the_splats_again():
     assert centre[2] > 200 and centre[0] < 20
 
 
-@pytest.mark.usefixtures('core')
+@pytest.mark.needs_api('gl')
 def test_the_linear_colour_space_is_encoded_for_the_display():
     colour = (0.2140, 0.2140, 0.2140)                        # sRGB 0.5
     shown = {}
@@ -302,7 +292,7 @@ def test_the_linear_colour_space_is_encoded_for_the_display():
     assert shown['LIN_REC709_DISPLAY'] == pytest.approx(0.99 * 0.5 * 255, abs=4)
 
 
-@pytest.mark.usefixtures('core')
+@pytest.mark.needs_api('gl')
 def test_the_colour_changes_with_the_side_it_is_seen_from():
     """A degree 1 coefficient on z: red seen along -z, cyan along +z."""
     harmonics = [[_dc((0.5, 0.5, 0.5))], [(0, 0, 0)], [(-0.8, 0.8, 0.8)], [(0, 0, 0)]]
@@ -314,13 +304,13 @@ def test_the_colour_changes_with_the_side_it_is_seen_from():
     assert behind[1] > behind[0] + 60
 
 
-@pytest.mark.usefixtures('core')
+@pytest.mark.needs_api('gl')
 def test_an_invisible_set_is_not_drawn():
     node = _splats([(0, 0, 0)], [(0.5,) * 3], [(1, 1, 1)], visible=False)
     assert _draw(_scene(_placed(node))).max() == 0
 
 
-@pytest.mark.usefixtures('core')
+@pytest.mark.needs_api('gl')
 def test_bloom_shows_the_same_colour():
     node = _splats([(0, 0, 0)], [(0.6,) * 3], [(0.8, 0.4, 0.2)])
     plain = _draw(_scene(_placed(node)))[SIZE // 2, SIZE // 2]
@@ -328,7 +318,7 @@ def test_bloom_shows_the_same_colour():
     assert np.allclose(bloomed[SIZE // 2, SIZE // 2], plain, atol=8)
 
 
-@pytest.mark.usefixtures('core')
+@pytest.mark.needs_api('gl')
 def test_a_mirrored_set_is_its_mirror_image():
     rng = np.random.default_rng(11)
     count = 40
@@ -345,7 +335,7 @@ def test_a_mirrored_set_is_its_mirror_image():
     assert differing <= 0.02
 
 
-@pytest.mark.usefixtures('core')
+@pytest.mark.needs_api('gl')
 def test_a_still_frame_asks_nothing_new_of_gl():
     node = _splats([(0, 0, 0), (1, 0, 0)], [(0.3,) * 3] * 2, [(1, 0, 0), (0, 1, 0)])
     with scene_context(_scene(_placed(node)), environment=PBR) as context:
@@ -353,7 +343,7 @@ def test_a_still_frame_asks_nothing_new_of_gl():
     assert work.allocations == work.uploads == work.compiles == 0
 
 
-@pytest.mark.usefixtures('core')
+@pytest.mark.needs_api('gl')
 def test_a_still_frame_packs_no_harmonics(monkeypatch):
     node = _splats([(0, 0, 0), (1, 0, 0)], [(0.3,) * 3] * 2, [(1, 0, 0), (0, 1, 0)])
     packed = []
@@ -384,7 +374,7 @@ def _flushes(count, monkeypatch):
     return len(log)
 
 
-@pytest.mark.usefixtures('core')
+@pytest.mark.needs_api('gl')
 def test_a_draw_of_many_splats_is_sent_to_the_gpu_as_it_is_issued(monkeypatch):
     from OpenGLContext.scenegraph.gaussiansplats import SEND_AT
 
@@ -398,7 +388,7 @@ def _sorts(node):
                for key, entry in held.items() if key[0] == 'order')
 
 
-@pytest.mark.usefixtures('core')
+@pytest.mark.needs_api('gl')
 def test_only_a_move_that_could_change_the_order_sorts_again():
     rng = np.random.default_rng(6)
     node = _splats(rng.normal(size=(200, 3)), [(0.1,) * 3] * 200, [(1, 1, 1)] * 200)
@@ -413,7 +403,7 @@ def test_only_a_move_that_could_change_the_order_sorts_again():
         assert _sorts(node) == 2
 
 
-@pytest.mark.usefixtures('core')
+@pytest.mark.needs_api('gl')
 def test_shadow_maps_draw_without_sorting():
     environment = dict(PBR, OPENGLCONTEXT_SHADOWS='1', OPENGLCONTEXT_SHADOW_CASCADES='2')
     with scene_context(_shadow_scene(True), size=(SIZE, SIZE), environment=environment) as context:
@@ -424,7 +414,7 @@ def test_shadow_maps_draw_without_sorting():
         assert _sorts(node) == 1
 
 
-@pytest.mark.usefixtures('core')
+@pytest.mark.needs_api('gl')
 def test_turning_back_finds_the_order_kept_for_that_view():
     rng = np.random.default_rng(6)
     node = _splats(rng.normal(size=(200, 3)), [(0.1,) * 3] * 200, [(1, 1, 1)] * 200)
@@ -436,7 +426,7 @@ def test_turning_back_finds_the_order_kept_for_that_view():
         assert _sorts(node) == 3
 
 
-@pytest.mark.usefixtures('core')
+@pytest.mark.needs_api('gl')
 def test_a_failing_draw_is_reported_once_and_left_off():
     node = _splats([(0, 0, 0)], [(0.3,) * 3], [(1, 0, 0)])
     with scene_context(_scene(_placed(node)), environment=PBR) as context:
@@ -446,7 +436,7 @@ def test_a_failing_draw_is_reported_once_and_left_off():
     assert node.failed
 
 
-@pytest.mark.usefixtures('core')
+@pytest.mark.needs_api('gl')
 def test_the_compatibility_profile_draws_the_splats():
     refused = profile_unavailable('compatibility')
     if refused:
@@ -484,7 +474,7 @@ def _caster_scene(light, caster):
 CORE = math.sqrt(2.0 * math.log(2.0 * 0.99))
 
 
-@pytest.mark.usefixtures('core')
+@pytest.mark.needs_api('gl')
 @pytest.mark.parametrize('light', [
     lambda: basenodes.DirectionalLight(direction=(0.1, -1, 0), intensity=1.0),
     lambda: basenodes.PointLight(location=(0.2, 8, 0), intensity=1.0, radius=50),
@@ -508,7 +498,7 @@ def test_a_splats_shadow_is_the_shadow_of_its_core(light):
     assert shaded['splat'] == pytest.approx(shaded['ball'], rel=0.12)
 
 
-@pytest.mark.usefixtures('core')
+@pytest.mark.needs_api('gl')
 @pytest.mark.parametrize('fields', [{'castShadow': False}, {'visible': False}],
                          ids=['castShadow', 'visible'])
 def test_a_set_casts_no_shadow_where_its_fields_say_not(fields):
@@ -520,7 +510,7 @@ def test_a_set_casts_no_shadow_where_its_fields_say_not(fields):
     assert np.abs(_draw(_caster_scene(light, node), environment, 3) - lit).max() <= 2
 
 
-@pytest.mark.usefixtures('core')
+@pytest.mark.needs_api('gl')
 def test_a_set_casts_its_cores_shadow():
     environment = dict(PBR, OPENGLCONTEXT_SHADOWS='1', OPENGLCONTEXT_SHADOW_CASCADES='1')
     lit = _draw(_shadow_scene(False), environment, frames=3)
@@ -555,7 +545,7 @@ def _pick(node):
     return found
 
 
-@pytest.mark.usefixtures('core')
+@pytest.mark.needs_api('gl')
 def test_a_pick_finds_the_splats():
     node = _splats([(0, 0, 0)], [(0.5,) * 3], [(1, 0, 0)])
     found = _pick(node)
@@ -563,7 +553,7 @@ def test_a_pick_finds_the_splats():
     assert found['depth'] < 1.0
 
 
-@pytest.mark.usefixtures('core')
+@pytest.mark.needs_api('gl')
 def test_a_pick_passes_through_splats_without_pointer_events():
     node = _splats([(0, 0, 0)], [(0.5,) * 3], [(1, 0, 0)], pointerEvents=False)
     assert _pick(node).get('node') is not node

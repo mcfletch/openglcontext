@@ -17,23 +17,16 @@ from OpenGLContext.scenegraph.basenodes import (  # noqa: E402 after the skip
 )
 from OpenGLContext.scenegraph.hdrbackground import HDRBackground  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial  # noqa: E402 after the skip
-from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 after the skip
 from OpenGLContext.rendersettings import merged
+
+pytestmark = pytest.mark.needs_api('vulkan', prefer='software', validation=True)
 
 SIZE = (64, 64)
 #: The radiance of the environment and of the wall.
 ENVIRONMENT, WALL = 0.5, 0.5
 #: The rows of the floor that reflect the wall, from near the horizon to near the camera.
 ROWS = (40, 44, 50, 58)
-
-
-@pytest.fixture(autouse=True)
-def available(monkeypatch):
-    reason = vulkan_unavailable(prefer='software')
-    if reason:
-        pytest.skip(reason)
-    monkeypatch.setenv('OPENGLCONTEXT_VULKAN_VALIDATION', '1')
 
 
 def scene(wall, roughness=0.55, coat_roughness=0.03, specular=1.0):

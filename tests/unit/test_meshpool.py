@@ -9,9 +9,8 @@ from OpenGLContext.scenegraph import meshpool
 from OpenGLContext.scenegraph.meshpool import (
     DrawQueue, MeshPool, PoolSlot, RangeAllocator, multi_draw_arguments,
 )
-from OpenGLContext.testing.glcontext import profile_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
-from tests.unit.test_repeat_draw import _scene
+from tests.helpers.repeat_draw import _scene
 
 
 # --- the allocator -------------------------------------------------------------
@@ -206,13 +205,6 @@ def test_a_slot_released_twice_returns_its_ranges_once():
 
 # --- in the pass ---------------------------------------------------------------
 
-@pytest.fixture
-def core():
-    refused = profile_unavailable('core')
-    if refused:
-        pytest.skip(refused)
-
-
 def _frame(monkeypatch, static, prepass='1'):
     draws = []
     real = meshpool.MeshPool.draw
@@ -236,7 +228,8 @@ def _frame(monkeypatch, static, prepass='1'):
     return image, list(draws)
 
 
-def test_static_meshes_are_drawn_as_the_same_frame_in_fewer_calls(core, monkeypatch):
+@pytest.mark.needs_api('gl')
+def test_static_meshes_are_drawn_as_the_same_frame_in_fewer_calls(monkeypatch):
     own, own_draws = _frame(monkeypatch, static=False)
     pooled, pooled_draws = _frame(monkeypatch, static=True)
     assert own_draws == []
@@ -245,14 +238,16 @@ def test_static_meshes_are_drawn_as_the_same_frame_in_fewer_calls(core, monkeypa
     assert len(pooled_draws) < sum(pooled_draws)
 
 
-def test_static_meshes_are_drawn_as_the_same_frame_with_no_pre_pass(core, monkeypatch):
+@pytest.mark.needs_api('gl')
+def test_static_meshes_are_drawn_as_the_same_frame_with_no_pre_pass(monkeypatch):
     own, _ = _frame(monkeypatch, static=False, prepass='0')
     pooled, pooled_draws = _frame(monkeypatch, static=True, prepass='0')
     assert np.array_equal(pooled, own)
     assert len(pooled_draws) < sum(pooled_draws)
 
 
-def test_a_mesh_in_a_pool_gives_its_range_back_when_released(core, monkeypatch):
+@pytest.mark.needs_api('gl')
+def test_a_mesh_in_a_pool_gives_its_range_back_when_released(monkeypatch):
     from OpenGLContext.scenegraph.pbrmesh import _MeshGPU
     scene = _scene()
     mesh = scene[0].geometry

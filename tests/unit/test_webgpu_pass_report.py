@@ -5,18 +5,12 @@ import dataclasses
 import pytest
 
 from OpenGLContext.passes.renderpass import webgpu_pass
-from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
-from tests.unit import webgpu_scenes as scenes
+from tests.helpers import scenes
+
+pytestmark = pytest.mark.needs_api('webgpu')
 
 SIZE = (48, 48)
-
-
-@pytest.fixture(autouse=True)
-def available():
-    reason = api_unavailable('webgpu')
-    if reason:
-        pytest.skip(reason)
 
 
 def test_a_new_pass_reports_that_it_holds_nothing():

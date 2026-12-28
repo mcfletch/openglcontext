@@ -14,7 +14,7 @@ from OpenGLContext.loaders.x3d import prototypes
 from OpenGLContext.scenegraph import composedgeometry as cg
 from OpenGLContext.scenegraph import geometry2d
 from OpenGLContext.testing.memo import check_memo_inputs
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import draw_scene
 
 
 class TestTheShapes:
@@ -105,9 +105,7 @@ def test_a_document_of_2d_shapes_draws(gl_context):
       <Shape><Appearance><Material diffuseColor="1 0 0" emissiveColor="1 0 0"/></Appearance>
         <Disk2D outerRadius="1.5"/></Shape></Scene></X3D>'''
     scene = Loader.loads(document, 'scene.x3d')
-    with scene_context(scene) as context:
-        context.OnDraw(force=1)
-        image = drawn_image(context)
+    image = draw_scene(scene, frames=2)
     h, w = image.shape[:2]
     red, green, blue = image[h // 2, w // 2].astype(int)
     assert red > 100 and red > 3 * max(green, blue, 1)

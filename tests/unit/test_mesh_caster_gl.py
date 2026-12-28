@@ -7,7 +7,7 @@ PBR program and under the VRML97 one, which has no skinning.
 import pytest
 
 from OpenGLContext.scenegraph import basenodes
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import draw_scene
 
 FLOOR = [(-5, -5, 0), (5, -5, 0), (5, 5, 0), (-5, 5, 0)]
 
@@ -32,9 +32,7 @@ def lit_floor(caster, shadows=True):
     environment = {'OPENGLCONTEXT_IBL': 'off'}
     if not shadows:
         environment['OPENGLCONTEXT_SHADOWS'] = '0'
-    with scene_context(children, size=(48, 48), environment=environment) as context:
-        drawn_image(context)
-        return int(drawn_image(context).astype(int).sum())
+    return int(draw_scene(children, size=(48, 48), environment=environment, frames=2).astype(int).sum())
 
 
 @pytest.mark.parametrize('caster', [

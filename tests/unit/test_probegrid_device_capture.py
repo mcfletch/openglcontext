@@ -10,8 +10,8 @@ from OpenGLContext.scenegraph.lightprobegrid import LightProbeGrid
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context, settled_image
-from tests.unit.test_scene_probe_grid import _panel_room
-from tests.unit.test_webgpu_mesh_pool import triangle
+from tests.helpers.scene_probe_grid import panel_room
+from tests.helpers.webgpu_mesh_pool import triangle
 from OpenGLContext.rendersettings import merged
 
 SIZE = (96, 96)
@@ -34,7 +34,7 @@ def api(request, built_at_once):
 
 def walls(api, on, **definition):
     """The mean level of the back wall below the panel once the picture has settled."""
-    with scene_context(_panel_room(), size=SIZE, api=api, ibl='off', bloom=False, **merged({'gi': {'sceneProbeGrid': on}}, definition)) as context:
+    with scene_context(panel_room(), size=SIZE, api=api, ibl='off', bloom=False, **merged({'gi': {'sceneProbeGrid': on}}, definition)) as context:
         picture = np.asarray(settled_image(context), dtype=float)[..., :3]
         assert context.framesToConverge() == 0
     return picture[40:80, 16:80].mean()
@@ -47,7 +47,7 @@ def test_a_room_lit_only_by_a_glowing_panel_is_lit_by_the_scene_grid(api):
 
 
 def test_a_scene_grid_asks_for_frames_until_its_light_has_settled(api):
-    with scene_context(_panel_room(), size=SIZE, api=api, ibl='off', bloom=False, gi={'sceneProbeGrid': True}) as context:
+    with scene_context(panel_room(), size=SIZE, api=api, ibl='off', bloom=False, gi={'sceneProbeGrid': True}) as context:
         drawn_image(context)
         assert context.framesToConverge() > 0
         settled_image(context)
@@ -64,7 +64,7 @@ def test_the_grid_is_off_while_the_bounce_light_is_traced():
     reason = api_unavailable('vulkan')
     if reason:
         pytest.skip(reason)
-    with scene_context(_panel_room(), size=SIZE, api='vulkan', ibl='off', bloom=False, gi={'method': 'rays', 'sceneProbeGrid': True}) as context:
+    with scene_context(panel_room(), size=SIZE, api='vulkan', ibl='off', bloom=False, gi={'method': 'rays', 'sceneProbeGrid': True}) as context:
         drawn_image(context)
         held = renderpass.webgpu_pass(context)
         if not held.screen.traced_gi(context, held.frame_state.device):
@@ -186,7 +186,7 @@ def test_a_captures_cascades_reach_the_farthest_caster_from_any_of_its_points():
 def panel_energy(api, **definition):
     """The mean light of a 2 x 2 x 2 grid's probes in the panel room, the constant coefficient of each."""
     node = LightProbeGrid(center=(0.0, 2.0, 0.0), size=(2.0, 2.0, 2.0), resolution=(2, 2, 2), probesPerFrame=8)
-    with scene_context([*_panel_room(), node], size=SIZE, api=api, ibl='off', bloom=False, shadows=False, **definition) as context:
+    with scene_context([*panel_room(), node], size=SIZE, api=api, ibl='off', bloom=False, shadows=False, **definition) as context:
         settled_image(context)
     return float(np.asarray(node.coefficients)[:, 0].mean())
 

@@ -28,7 +28,7 @@ from OpenGLContext.scenegraph.vegetation.cover import (
 )
 from OpenGLContext.loaders.documentvalues import DocumentValues, DocumentError
 from OpenGLContext.scenegraph.vegetation.viewcull import CulledRows
-from tests.unit.test_clump_glb import _many_glb_bytes, _ribbon, _two_blades
+from tests.helpers.clump_glb import many_glb_bytes, ribbon, two_blades
 
 EXTENT = 4096.0
 
@@ -659,8 +659,8 @@ def _plant_file(tmp_path):
     What a baked plant is -- every rung against the one texture they share.
     """
     path = tmp_path / "fern.glb"
-    path.write_bytes(_many_glb_bytes([("near", *_two_blades()),
-                                      ("far", *_ribbon(n_rings=2))]))
+    path.write_bytes(many_glb_bytes([("near", *two_blades()),
+                                      ("far", *ribbon(n_rings=2))]))
     return str(path)
 
 

@@ -9,24 +9,18 @@ import pytest
 from OpenGLContext.events.mouseevents import MouseButtonEvent
 from OpenGLContext.loaders.loader import Loader
 from OpenGLContext.scenegraph import basenodes
-from tests.unit import webgpu_scenes as scenes
+from tests.helpers import scenes
 from OpenGLContext.passes.webgputemporal import WebGPUResolve
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
-from tests.unit.test_taau_quality import (
-    CONVERGED, SCALED, SIZE, bilinear, checkered_floor, error, far_from_edges, psnr, slanted_edge, to_display, to_linear,
-)
+from tests.helpers.taau_quality import CONVERGED, SCALED, SIZE, bilinear, checkered_floor, error, far_from_edges, psnr, slanted_edge, to_display, to_linear
 from OpenGLContext.rendersettings import merged
+from tests.helpers.webgpu_temporal_frame import drawn
+
+pytestmark = pytest.mark.needs_api('webgpu')
 
 SPHERE = b"""<X3D version='4.0'><Scene><Shape><Appearance><Material emissiveColor='1 1 1'/></Appearance>
 <Sphere radius='1.2'/></Shape></Scene></X3D>"""
-
-
-@pytest.fixture(autouse=True)
-def webgpu_is_available():
-    reason = api_unavailable('webgpu')
-    if reason:
-        pytest.skip(reason)
 
 
 def frames(count, **definition):
@@ -82,17 +76,6 @@ class TestTemporalAA:
         with scene_context(scene, size=(96, 96), api='webgpu', ibl='off') as context:
             drawn_image(context)
             assert context.framesToConverge() == 0
-
-
-def drawn(children, size, count, move=None, **definition):
-    """The last of ``count`` frames of ``children``, grey levels; ``move(platform, frame)`` places the camera each."""
-    with scene_context(children, size=(size, size), api='webgpu', ibl='off', **definition) as context:
-        platform = context.getViewPlatform()
-        for number in range(count):
-            if move is not None:
-                move(platform, number)
-            image = drawn_image(context)
-    return image.astype(float).mean(axis=2)
 
 
 def reference(children, move=None, count=2):

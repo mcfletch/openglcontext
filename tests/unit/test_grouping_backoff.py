@@ -3,9 +3,8 @@ import pytest
 
 from OpenGLContext.passes import instancing, renderpass
 from OpenGLContext.passes.instancing import GroupingBackoff
-from OpenGLContext.testing.glcontext import profile_unavailable
 from OpenGLContext.testing.scenes import scene_context
-from tests.unit.test_depth_prepass import _quad, _shape
+from tests.helpers.depth_prepass import quad, _shape
 
 
 def _looks(backoff, frames, grouped=False):
@@ -37,13 +36,6 @@ def test_a_look_that_finds_a_group_puts_every_frame_back():
 
 # --- in the pass ---------------------------------------------------------------
 
-@pytest.fixture
-def core():
-    refused = profile_unavailable('core')
-    if refused:
-        pytest.skip(refused)
-
-
 def _grouping_calls(monkeypatch, scene, frames):
     calls = []
     real = instancing.build_instance_groups
@@ -61,14 +53,16 @@ def _grouping_calls(monkeypatch, scene, frames):
         return len(calls), renderpass.FLAT.stats.instanceGroups
 
 
-def test_a_scene_of_unique_shapes_stops_being_searched_every_frame(core, monkeypatch):
-    scene = [_shape(_quad(x=0.3 * index, half=0.1), (0.8, 0.2, 0.2)) for index in range(12)]
+@pytest.mark.needs_api('gl')
+def test_a_scene_of_unique_shapes_stops_being_searched_every_frame(monkeypatch):
+    scene = [_shape(quad(x=0.3 * index, half=0.1), (0.8, 0.2, 0.2)) for index in range(12)]
     calls, groups = _grouping_calls(monkeypatch, scene, 80)
     assert groups == 0
     assert calls < 80 // 2
 
 
-def test_a_scene_of_repeated_shapes_is_searched_every_frame(core, monkeypatch):
+@pytest.mark.needs_api('gl')
+def test_a_scene_of_repeated_shapes_is_searched_every_frame(monkeypatch):
     from OpenGLContext.scenegraph import basenodes
     from OpenGLContext.scenegraph.appearance import Appearance
     from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial

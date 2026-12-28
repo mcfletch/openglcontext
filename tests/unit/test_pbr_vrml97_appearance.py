@@ -26,7 +26,7 @@ from OpenGLContext.scenegraph.physicalmaterial import (
 )
 from OpenGLContext.testing.glcontext import profile_unavailable
 from OpenGLContext.testing.memo import check_memo_inputs
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import draw_scene
 
 def _base_colour(mapping):
     """(coordinate set, transform slot) of the base colour channel."""
@@ -209,9 +209,7 @@ def _patch(image, dx=0):
 
 
 def _drawn(appearance):
-    with scene_context([_box(appearance)]) as context:
-        context.OnDraw(force=1)
-        return drawn_image(context)
+    return draw_scene([_box(appearance)], frames=2)
 
 
 @pytest.fixture(scope='module')

@@ -15,6 +15,7 @@ from OpenGLContext.render.device import (
     SamplerBinding, ShaderStages, SourceProgram, TextureBinding, TextureFormat, TextureUsage, VertexAttribute,
     VertexFormat, VertexLayout,
 )
+from tests.helpers.rhi_webgpu import webgpu_unavailable
 
 SHADER = """
 struct Frame { tint: vec4<f32>, };
@@ -91,17 +92,6 @@ class TestDescriptors:
         assert description.cull is CullMode.NONE
         assert description.blend is None
         assert description.depth is None
-
-
-def webgpu_unavailable():
-    """Why this machine has no WebGPU software adapter, or None where it has one."""
-    from OpenGLContext.renderapi.webgpu import device as webgpudevice
-
-    try:
-        webgpudevice.WebGPUDevice.create(prefer='software').close()
-    except DeviceUnavailable as err:
-        return str(err)
-    return None
 
 
 @pytest.fixture(scope='module')

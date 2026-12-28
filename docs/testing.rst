@@ -293,6 +293,17 @@ Test markers
 The markers say what a test needs, so a run can select the tests the machine
 can run.
 
+``needs_api(*apis, software=False, prefer='', profile='core', validation=False)``
+   The test needs a context or a device of each API named: ``gl``, ``gles``,
+   ``webgpu`` or ``vulkan``. It is skipped, with the reason, before any of its
+   fixtures is made, where the machine lacks one. ``software=True`` asks for a
+   CPU rasteriser (:ref:`testing-software-rasteriser`), ``prefer`` names the
+   WebGPU or Vulkan adapter to ask about, and ``profile`` the desktop GL
+   profile. ``validation=True`` sets ``OPENGLCONTEXT_VULKAN_VALIDATION=1`` for
+   the test. A module whose tests all need the same API names it once::
+
+      pytestmark = pytest.mark.needs_api('webgpu')
+
 ``gl_context(profile=..., backend=..., **options)``
    The test is about one kind of context. The options are set for the test,
    passed to any child process it starts, and restored afterwards. The test
@@ -737,6 +748,24 @@ surface in ``tests/unit/test_webgpu_glfw_real_window.py``, skipped unless
 ``OPENGLCONTEXT_REAL_WINDOW=1`` on a machine with a display server and a Vulkan driver
 that presents to it.
 
+Vulkan devices in a test
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+The ``vulkan_device`` fixture is a new validating Vulkan device on the software adapter
+for each test, closed when it ends; a message from the validation layer fails the test.
+``open_vulkan_device`` is a function that opens a device for a ``with`` block and skips,
+with the reason, where there is none.  It takes ``prefer`` (the adapter, ``'software'``
+by default), ``validation``, ``ray_queries`` and the arguments of
+``VulkanDevice.create``.  A fixture of any scope may ask for it::
+
+   @pytest.fixture(scope='module')
+   def device(open_vulkan_device):
+       with open_vulkan_device(validation=True) as made:
+           yield made
+
+Outside pytest, ``OpenGLContext.testing.glcontext.vulkan_device()`` is the context
+manager, and ``vulkan_unavailable(prefer=...)`` answers why there is no device.
+
 .. _subprocess:
 
 A whole application in a child process
@@ -864,7 +893,7 @@ rather than calling ``time.sleep()`` for the interval, as
 ``tests/selectrendermode_threads.py`` does. State updated from ``OnIdle`` does not
 follow the clock either, because the main loop calls ``OnIdle`` as often as
 it can. Scripts that update their scene there are listed in
-``RANDOMIZED_SCRIPTS`` in ``tests/test_all_scripts.py`` and are checked only
+``RANDOMIZED_SCRIPTS`` in ``tests/helpers/script_suite.py`` and are checked only
 for their exit status.
 
 .. _reference-images:
@@ -1289,6 +1318,15 @@ are 0) and returns the last, for a scene the pass makes over several frames
 (:ref:`vulkan-ray-gi`), on top of the frames the build takes, so a test of one names a ``limit`` that allows for both. The Vulkan and WebGPU pass builds in slices of wall-clock time, so the number of frames before a scene is whole depends on the machine's load; the ``built_at_once`` fixture of ``tests/unit`` lifts the slices, for a test whose picture settles over frames after the scene is whole. The ``scene_context`` fixture skips the test
 where no core-profile context can be made.
 
+``draw_scene(children, frames=1, each=None, settle=False, **definition)`` is the
+context opened, drawn and released in one call, returning the last frame::
+
+   picture = draw_scene([shape], size=(96, 96), frames=3, api='vulkan')
+
+``definition`` is ``scene_context``'s arguments. ``settle=True`` reads the last
+frame with ``settled_image``. ``each`` is called with the context after each
+frame, to check what the context holds while it is open.
+
 .. _testing-software-rasteriser:
 
 A scene drawn on a CPU rasteriser
@@ -1612,6 +1650,17 @@ delivers the events to their handlers. ``physics.step(dt)`` steps without
 delivering anything. A test that checks a body reads ``body.position`` and
 ``body.velocity``, which answer the last frame, or ``physics.poses(bodies)``
 for many at once; those reads are the same on every engine.
+
+``OpenGLContext.testing.physics`` also makes and drives such a service.
+``inline_physics(**settings)`` is a ``Physics`` in ``'inline'`` mode at 100
+ticks a second with ``maxCatchUp=2.0``, any of which a setting replaces, and
+``run_for(physics, seconds, frame=1/60, setup=None)`` passes that much time to
+it in frames, calling ``setup`` before each:
+
+.. code-block:: python
+
+   physics = inline_physics(tickHz=120.0)
+   run_for(physics, 3.0)
 
 A test of what the engine holds reads it through
 ``OpenGLContext.testing.physics``, which is not exported by

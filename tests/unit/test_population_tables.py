@@ -15,7 +15,7 @@ from OpenGLContext.scenegraph.basenodes import DirectionalLight, Transform
 from OpenGLContext.testing.glcontext import vulkan_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.unit._character_assets import character_glb
-from tests.unit.test_character_population import figure
+from tests.helpers.character_population import figure
 
 SIZE = (64, 48)
 MATRIX_BYTES = 64

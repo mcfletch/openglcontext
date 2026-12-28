@@ -55,7 +55,7 @@ def test_the_prepass_and_the_motion_pass_shade_only_the_draws_that_may_discard(m
     """A draw none of whose fragments is discarded takes the vertex stage alone into the prepass and writes its motion without shading; a
     draw of an alpha-masked material shades to discard where the lit draw does, in both."""
     from OpenGLContext.passes.devicepipelines import DevicePipelines
-    from tests.unit import webgpu_scenes as scenes
+    from tests.helpers import scenes
 
     reason = vulkan_unavailable(prefer='software')
     if reason:

@@ -14,13 +14,7 @@ from OpenGLContext import context as context_module
 from OpenGLContext.events import systemtime
 from OpenGLContext.video.clock import CAPTURE_FPS, FixedStepClock, capture_clock
 
-
-@pytest.fixture(autouse=True)
-def restore_time_source():
-    """Nothing may leave the engine's clock replaced."""
-    original = systemtime.timeSource()
-    yield
-    systemtime.setTimeSource(original)
+pytestmark = pytest.mark.usefixtures('restore_the_wall_clock')
 
 
 class TestWhetherACaptureGetsOne:

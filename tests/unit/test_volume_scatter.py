@@ -63,10 +63,9 @@ SPHERE = b'''<X3D version="4.0"><head><component name="X_ITE" level="1"/></head>
 
 def sphere(extension):
     from OpenGLContext.loaders.loader import Loader  # noqa: PLC0415 kept with its use
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
+    from OpenGLContext.testing.scenes import draw_scene  # noqa: PLC0415 GL
     scene = Loader.loads(SPHERE % extension, 'scatter.x3d')
-    with scene_context(scene, size=(64, 64), environment={'OPENGLCONTEXT_IBL': 'off'}) as context:
-        return drawn_image(context)[32].astype(int)
+    return draw_scene(scene, size=(64, 64), environment={'OPENGLCONTEXT_IBL': 'off'})[32].astype(int)
 
 
 def test_scattered_light_moves_from_the_back_lobe_to_the_lit_side(gl_context):

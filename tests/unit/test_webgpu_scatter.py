@@ -8,9 +8,8 @@ import pytest
 from OpenGLContext.passes import webgpuscatter
 from OpenGLContext.render import slang
 from OpenGLContext.scenegraph import texturemapping
-from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
-from tests.unit import webgpu_scenes as scenes
+from tests.helpers import scenes
 from OpenGLContext.render.device import TextureFormat
 
 
@@ -35,13 +34,6 @@ class TestTheSamples:
         assert texturemapping.CHANNELS[first] == webgpumaterial.EXTENSION_CHANNELS[0]
 
 
-@pytest.fixture
-def webgpu_is_available():
-    reason = api_unavailable('webgpu')
-    if reason:
-        pytest.skip(reason)
-
-
 def planned_frame(children, **definition):
     from OpenGLContext.passes.renderpass import webgpu_pass
 
@@ -51,7 +43,7 @@ def planned_frame(children, **definition):
         return context, pass_, pass_.prepare(context)
 
 
-@pytest.mark.usefixtures('webgpu_is_available')
+@pytest.mark.needs_api('webgpu')
 class TestInAFrame:
     def test_a_scattering_shape_is_a_draw_of_the_scatter_buffer(self):
         _context, _pass, planned = planned_frame(scenes.sphere_that_scatters())

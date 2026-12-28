@@ -40,12 +40,10 @@ def test_each_side_shows_its_image_as_x3d_says(side):
 
 def drawn(content, size=32):
     from OpenGLContext.loaders.loader import Loader  # noqa: PLC0415 kept with its use
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
+    from OpenGLContext.testing.scenes import draw_scene  # noqa: PLC0415 GL
     scene = Loader.loads(b'<X3D version="4.0"><Scene><Viewpoint position="0 0 0"/>'
                          + content + b'</Scene></X3D>', 'scene.x3d')
-    with scene_context(scene, size=(size, size)) as context:
-        drawn_image(context)
-        return drawn_image(context).astype(int)
+    return draw_scene(scene, size=(size, size), frames=2).astype(int)
 
 
 def side(name, image):

@@ -13,13 +13,13 @@ from pathlib import Path
 import numpy as np
 import pygltflib
 import pytest
-from tests.unit.test_mirrors_demo import _placed
+from tests.helpers.mirrors_demo import placed
 
 from OpenGLContext.loaders import gltf
 from OpenGLContext.loaders.gltf import hooks
 from OpenGLContext.passes import reflection
 from OpenGLContext.scenegraph.reflector import WATER
-from OpenGLContext.scenegraph.shape import Shape
+from tests.helpers.scenegraphs import shapes_in
 
 DEMOS = Path(__file__).resolve().parents[2] / 'tools' / 'blender' / 'demos'
 SHIPPED = DEMOS / 'mirrors.glb'
@@ -30,17 +30,8 @@ def scene():
     return gltf.load_gltf(str(SHIPPED))
 
 
-def _shapes(node, out=None):
-    out = [] if out is None else out
-    if isinstance(node, Shape):
-        out.append(node)
-    for child in getattr(node, 'children', None) or []:
-        _shapes(child, out)
-    return out
-
-
 def _reflectors(node):
-    return [shape.appearance.material.reflector for shape in _shapes(node)
+    return [shape.appearance.material.reflector for shape in shapes_in(node)
             if getattr(shape.appearance.material, 'reflector', None)]
 
 
@@ -65,7 +56,7 @@ def test_the_corridors_ten_mirrors_share_one_reflector(scene):
 def test_the_floor_is_polished_stone_that_gives_way_to_the_mirrors(scene):
     reflector, = _reflectors(scene.getDEF('Floor'))
     assert reflector.priority == pytest.approx(0.5)
-    material, = [shape.appearance.material for shape in _shapes(scene.getDEF('Floor'))]
+    material, = [shape.appearance.material for shape in shapes_in(scene.getDEF('Floor'))]
     # Its metalness and roughness are in its map, as a baked glTF carries them.
     packed = np.asarray(material.textures['metallicRoughness'].image.convert('RGB'))
     assert packed[..., 2].max() == 0
@@ -85,7 +76,7 @@ def test_the_pool_is_water_and_a_mirror(scene):
 
 def test_every_mirror_faces_into_the_room(scene):
     """Blender's planes face where they were turned, and the file keeps it."""
-    records = _placed(scene.group)
+    records = placed(scene.group)
     mirrors = [record for record in records if reflection.is_reflector(record)]
     assert len(mirrors) == 14
     middle = (0.0, 1.7, 0.0)

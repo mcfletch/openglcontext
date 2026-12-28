@@ -112,16 +112,14 @@ class TestOnADevice:
 
     def frame(self, fused, monkeypatch):
         from OpenGLContext.testing.glcontext import vulkan_unavailable
-        from OpenGLContext.testing.scenes import drawn_image, scene_context
-        from tests.unit import webgpu_scenes as scenes
+        from OpenGLContext.testing.scenes import draw_scene
+        from tests.helpers import scenes
 
         reason = vulkan_unavailable(prefer='software')
         if reason:
             pytest.skip(reason)
         monkeypatch.setattr(bloomkernel, 'FUSED_FROM', 1 if fused else 10 ** 6)
-        with scene_context(scenes.glowing(), size=self.SIZE, api='vulkan', software=True, ibl='off', bloom=True) as context:
-            for _ in range(2):
-                image = drawn_image(context)
+        image = draw_scene(scenes.glowing(), size=self.SIZE, api='vulkan', software=True, ibl='off', bloom=True, frames=2)
         return image.astype(int)
 
     def test_one_pass_a_side_matches_the_iterations_in_the_middle_of_the_frame(self, monkeypatch):

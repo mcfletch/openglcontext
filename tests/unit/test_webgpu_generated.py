@@ -9,17 +9,12 @@ from OpenGLContext.passes.devicetextures import DeviceTextures  # noqa: E402 aft
 from OpenGLContext.passes import devicedraw, webgpugenerated, webgpupass, webgpuscene
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.scenegraph import basenodes
-from OpenGLContext.testing.scenes import drawn_image, scene_context
-from tests.unit import webgpu_scenes as scenes
+from OpenGLContext.testing.scenes import draw_scene, drawn_image, scene_context
+from tests.helpers import scenes
+
+pytestmark = pytest.mark.needs_api('webgpu')
 
 SIZE = (48, 48)
-
-
-@pytest.fixture(autouse=True)
-def webgpu_is_available():
-    reason = api_unavailable('webgpu')
-    if reason:
-        pytest.skip(reason)
 
 
 def centre(image):
@@ -159,9 +154,7 @@ class TestAsTheEnvironment:
 
 
 def frames_of(scene, ibl='full'):
-    with scene_context(scene, size=SIZE, api='webgpu', ibl=ibl) as context:
-        for _ in range(5):
-            image = drawn_image(context)
+    image = draw_scene(scene, size=SIZE, api='webgpu', ibl=ibl, frames=5)
     return image.astype(int)
 
 
@@ -336,7 +329,7 @@ class TestBillboardsInADrawingInALayerSet:
 
     @pytest.mark.parametrize('name', NAMES)
     def test_the_frame_that_moves_the_camera_draws_the_billboards_turned_toward_it(self, name):
-        from tests.unit.test_webgpu_parity import assert_the_pictures_match
+        from tests.helpers.webgpu_parity import assert_the_pictures_match
 
         reason = api_unavailable('gl')
         if reason:

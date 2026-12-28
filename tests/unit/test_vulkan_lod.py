@@ -8,7 +8,7 @@ from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 aft
 from OpenGLContext.testing.scenes import drawn_image, scene_context, settled_image  # noqa: E402 after the skip
 from tests.helpers.pooled_shapes import static_shape  # noqa: E402 after the skip
 from tests.unit import webgpu_lod_scenes as scenes  # noqa: E402 after the skip
-from tests.unit.test_webgpu_lod import SIZE, centre, is_green, is_red  # noqa: E402 after the skip
+from tests.helpers.webgpu_lod import SIZE, centre, is_green, is_red  # noqa: E402 after the skip
 
 
 def pooled_levels():

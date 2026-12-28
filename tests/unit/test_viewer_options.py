@@ -16,7 +16,7 @@ import pytest
 from OpenGLContext.viewer.options import OPTION_NAMES, ViewerOptions
 from OpenGLContext.bin import view
 from OpenGLContext.bin.view import build_parser, parse_args
-from tests.unit.test_multiview_mixin import HIGH, LOW, _Window
+from tests.helpers.multiview_mixin import HIGH, LOW, Window
 
 
 class TestUsableWithoutACommandLine:
@@ -209,7 +209,7 @@ class TestTheArrangementAViewerOpensIn:
     command line says otherwise (the Tk and wx embedding demos declare it)."""
 
     def window(self, declared):
-        class Declared(_Window):
+        class Declared(Window):
             multiViewArrangement = declared
 
         return Declared, (LOW, HIGH)

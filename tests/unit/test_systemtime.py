@@ -11,13 +11,7 @@ from OpenGLContext.events import systemtime
 import time
 from OpenGLContext.events.timer import Timer
 
-
-@pytest.fixture(autouse=True)
-def restore_the_wall_clock():
-    """No test may leave a fake clock installed for the next one."""
-    original = systemtime.timeSource()
-    yield
-    systemtime.setTimeSource(original)
+pytestmark = pytest.mark.usefixtures('restore_the_wall_clock')
 
 
 def test_the_default_source_is_the_wall_clock():

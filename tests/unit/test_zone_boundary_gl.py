@@ -9,7 +9,7 @@ import numpy as np
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.pbrmesh import PBRMesh
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
-from OpenGLContext.testing.scenes import drawn_image, scene_context
+from OpenGLContext.testing.scenes import draw_scene
 
 HALF = 36.0
 HEIGHT = 10.0
@@ -42,9 +42,7 @@ def room(bottom):
 
 def floor_blue(bottom):
     """The blue of the floor's middle: low where it is lit by the room's orange walls, high where it is lit by the scene's sky."""
-    with scene_context(room(bottom), size=SIZE, environment={'OPENGLCONTEXT_IBL': 'full', 'OPENGLCONTEXT_TONE_MAPPING': 'none'}) as context:
-        for _frame in range(12):
-            image = drawn_image(context)
+    image = draw_scene(room(bottom), size=SIZE, environment={'OPENGLCONTEXT_IBL': 'full', 'OPENGLCONTEXT_TONE_MAPPING': 'none'}, frames=12)
     patch = image[40:100, 50:110, 2].astype(float)
     return float(patch.mean()), float(patch.std())
 

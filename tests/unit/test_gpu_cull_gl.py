@@ -19,8 +19,8 @@ from OpenGLContext.scenegraph.instancedgl import InstanceBuffer, instance_rows
 from OpenGLContext.scenegraph.vegetation import gpucull, viewcull
 from OpenGLContext.scenegraph.vegetation.gpucull import GPUCulledRows
 from OpenGLContext.scenegraph.vegetation.nearmesh import InstancedMeshLOD
-from tests.unit.test_vegetation_cull_gl import SIZE, _cards, _clumps, _mode, _picture
-from tests.unit.test_vegetation_gl_render import _species_npz
+from tests.helpers.vegetation_cull_gl import SIZE, cards, _clumps, _mode, _picture
+from tests.helpers.vegetation_gl_render import species_npz
 
 REACH, RISE, DROP = 0.5, 2.0, 0.25
 
@@ -229,8 +229,8 @@ class TestTheLayersDrawn:
 
     def test_cards_make_the_picture_every_card_makes(self, tmp_path) -> None:
         mode = _mode()
-        everything = _picture(_cards(False, tmp_path), mode)
-        node = _cards(True, tmp_path)
+        everything = _picture(cards(False, tmp_path), mode)
+        node = cards(True, tmp_path)
         culled = _picture(node, mode)
         assert isinstance(node._visible, GPUCulledRows)  # noqa: SLF001 the culler a layer draws with
         assert (everything[..., :3] != 0.1).any()
@@ -273,7 +273,7 @@ def _trees(tmp_path, count=60, seed=5):
     away = rng.uniform(6.0, 40.0, count)
     pos = np.stack([away * np.cos(angle), np.zeros(count), away * np.sin(angle)], 1).astype('f4')
     node = InstancedMeshLOD(pos, rng.uniform(0.0, 6.28, count).astype('f4'),
-                            rng.uniform(2.0, 6.0, count).astype('f4'), [_species_npz(tmp_path)])
+                            rng.uniform(2.0, 6.0, count).astype('f4'), [species_npz(tmp_path)])
     node.update(0.0, 0.0, radius=60.0)
     return node
 

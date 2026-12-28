@@ -51,13 +51,11 @@ SPHERES = b'''<X3D version="4.0"><head><component name="X_ITE" level="1"/></head
 
 def highlight(specular, glossiness):
     from OpenGLContext.loaders.loader import Loader  # noqa: PLC0415 kept with its use
-    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
+    from OpenGLContext.testing.scenes import draw_scene  # noqa: PLC0415 GL
     scene = Loader.loads(SPHERES % (specular, glossiness), 'sg.x3d')
     # A document is drawn without a tone curve, which clips a highlight above 1
     # in each channel; the curve keeps the specular colour's hue there.
-    with scene_context(scene, size=(48, 48), toneMapping='aces_narkowicz',
-                       environment={'OPENGLCONTEXT_IBL': 'off'}) as context:
-        return drawn_image(context)[24, 24].astype(int)
+    return draw_scene(scene, size=(48, 48), toneMapping='aces_narkowicz', environment={'OPENGLCONTEXT_IBL': 'off'})[24, 24].astype(int)
 
 
 def test_the_specular_colour_is_the_reflection(gl_context):

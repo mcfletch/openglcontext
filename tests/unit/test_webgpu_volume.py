@@ -4,7 +4,6 @@
 ``webgpu_volume_scenes.py`` is compared with its desktop picture; the tolerance is the one of ``test_webgpu_layers_parity.py``
 unless a scene is listed here with what its two rasterisers need.
 """
-from typing import NamedTuple
 
 import numpy as np
 import pytest
@@ -13,30 +12,11 @@ from OpenGLContext.passes.devicenodes import DeviceNodes  # noqa: E402 after the
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.unit import webgpu_volume_scenes as scenes
-from tests.unit.test_webgpu_parity import render
+from tests.helpers.webgpu_parity import render
 from tests.unit.webgpu_picks import POINTS, picked
+from tests.helpers.webgpu_volume import TOLERANCE, Tolerance
 
-
-class Tolerance(NamedTuple):
-    """What a scene's two pictures may differ by: the largest channel difference, the mean, the share of pixels over 1."""
-
-    largest: int = 2
-    mean: float = 0.5
-    share: float = 0.001
-
-
-#: Measured on the CPU rasterisers every scene is within 2 of 255 with a mean under 0.45 (the 8-bit rounding of each blend, on most of
-#: the covered pixels), except the bloom of a tone-mapped volume: the bloom composite inverts the tone curve, which is steep for a colour
-#: near 1, so a difference of one part in 2^16 in a colour of the march lights the halo up to 4 levels apart on 2% of the picture.
-TOLERANCE: dict[str, Tolerance] = {'volume with tone mapping in bloom': Tolerance(4, 0.3, 0.025)}
-
-
-@pytest.fixture(autouse=True)
-def both_apis_are_available():
-    for api in ('gl', 'webgpu'):
-        reason = api_unavailable(api, software=True)
-        if reason:
-            pytest.skip(reason)
+pytestmark = pytest.mark.needs_api('gl', 'webgpu', software=True)
 
 
 @pytest.mark.parametrize('name', sorted(scenes.SCENES))
@@ -166,14 +146,7 @@ def drawn_webgpu(children, frames=3):
         return image.astype(int), pass_
 
 
-@pytest.fixture
-def webgpu_is_available():
-    reason = api_unavailable('webgpu')
-    if reason:
-        pytest.skip(reason)
-
-
-@pytest.mark.usefixtures('webgpu_is_available')
+@pytest.mark.needs_api('webgpu')
 class TestTheDrawer:
     def test_the_textures_are_kept_while_the_pixels_are_the_node_s(self):
         children = scenes.SCENES['volume blended by a table']()
@@ -257,7 +230,7 @@ PICK_SCENES = ('volume with the default style', 'volume behind an opaque box', '
 
 
 @pytest.mark.parametrize('name', PICK_SCENES)
-def test_the_volume_and_depth_under_each_point_match_desktop_gl(both_apis_are_available, name):
+def test_the_volume_and_depth_under_each_point_match_desktop_gl(name):
     desktop = picked('gl', scenes.SCENES[name](), size=scenes.SIZE, software=True)
     webgpu = picked('webgpu', scenes.SCENES[name](), size=scenes.SIZE, software=True)
     assert desktop.keys() == set(POINTS) and webgpu.keys() == set(POINTS), 'every event was delivered'
@@ -267,7 +240,7 @@ def test_the_volume_and_depth_under_each_point_match_desktop_gl(both_apis_are_av
         assert webgpu[point][1] == pytest.approx(desktop[point][1], abs=1e-4), 'the depth at %s' % (point,)
 
 
-@pytest.mark.usefixtures('webgpu_is_available')
+@pytest.mark.needs_api('webgpu')
 def test_a_volume_that_cannot_be_picked_is_passed_through():
     children = scenes.default_style()
     children[1].pickable = False
