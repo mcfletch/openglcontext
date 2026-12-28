@@ -53,6 +53,7 @@ from vrml import cache, protofunctions
 from vrml.x3d import nodes as x3d
 
 from OpenGLContext.render import resources
+from OpenGLContext.scenegraph.appearancecolor import appearance_solid_color
 from OpenGLContext.events import systemtime
 from OpenGLContext.scenegraph import boundingvolume, drawproperties, meshdata
 from OpenGLContext.scenegraph.instancedgl import GLLayer
@@ -519,7 +520,6 @@ class ParticleSystem(Ticked, Shape, x3d.ParticleSystem, GLLayer):
 
     def look(self, mode: Any) -> ParticleLook:
         """How the particles are drawn: their shape, size, colour, texture and blending"""
-        from OpenGLContext.passes.shaderpass import appearance_solid_color
         appearance = self.appearance
         colour = appearance_solid_color(appearance)
         shape = SHAPE_OF.get(self.geometryType, 'quad')

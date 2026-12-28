@@ -5,7 +5,7 @@ Each is drawn with the blended geometry by marching rays through its
 across a box ``dimensions`` in size, centred on its origin. Its render styles
 decide what each sample shows (:mod:`OpenGLContext.scenegraph.volumestyles`);
 the march itself is ``volume.frag``, drawn by
-:func:`OpenGLContext.passes.volumepass.draw`. The ten render style nodes
+:func:`OpenGLContext.render.passhooks.draw_volume`. The ten render style nodes
 (:mod:`~OpenGLContext.scenegraph.volumestyles`) hold values and draw nothing
 themselves.
 
@@ -30,7 +30,9 @@ import numpy as np
 from vrml.vrml97 import nodetypes
 from vrml.x3d import nodes as x3d
 
+from OpenGLContext.passes.volumemath import box_corners
 from OpenGLContext.render import compat as render_compat
+from OpenGLContext.render import passhooks
 from OpenGLContext.render.compat import Primitive
 from OpenGLContext.scenegraph import boundingvolume, polygonsort, volumestyles
 
@@ -152,15 +154,13 @@ class _VolumeData(nodetypes.Rendering, x3d.X3DVolumeDataNode):
             if texture is None:
                 return
             textures.append(texture)
-        from OpenGLContext.passes import volumepass  # noqa: PLC0415 GL only when drawn
         pickable = getattr(mode, '_shapePickable', lambda node: True)(self)
-        volumepass.draw(mode, found, voxels, tuple(self.dimensions), textures, mode.matrix,
-                        pickable)
+        passhooks.draw_volume(mode, found, voxels, tuple(self.dimensions), textures, mode.matrix,
+                              pickable)
 
 
 def _pick_box(mode: Any, dimensions: Any) -> None:
     """The box ``dimensions`` across, through the fixed-function pipeline"""
-    from OpenGLContext.passes.volumepass import box_corners  # noqa: PLC0415 GL module
     corners = box_corners(dimensions)
     if len(corners):
         render_compat.of_mode(mode).draw_immediate(Primitive.TRIANGLES, corners)

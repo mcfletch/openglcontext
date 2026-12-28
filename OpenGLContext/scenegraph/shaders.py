@@ -8,6 +8,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, Optional
 
 from OpenGLContext.render import backend as render_backend
+from OpenGLContext.render.appearanceprogram import ShaderAppearanceProgram
 from OpenGLContext.render import programs, uniforms
 from OpenGLContext.render.programs import ProgramError
 from OpenGLContext.textconv import as_bytes as as_8_bit, as_str
@@ -851,10 +852,9 @@ class Shader(shaders.Shader):
     def drawProgram(self, mode: Any, shape: Any) -> Any:
         """The program a shape is drawn with, bound and given its uniforms
 
-        A :class:`~OpenGLContext.passes.shaderpass.ShaderAppearanceProgram`
+        A :class:`~OpenGLContext.render.appearanceprogram.ShaderAppearanceProgram`
         the geometry draws into, or None while the program is not linked.
         """
-        from OpenGLContext.passes.shaderpass import ShaderAppearanceProgram
         _lit, _textured, _alpha, token = self.render(mode)
         if not token:
             return None

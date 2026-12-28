@@ -46,10 +46,11 @@ from OpenGLContext.render import immediate, programs, resources, uniforms
 from OpenGLContext.render.device import ShaderStage, TextureKind
 from OpenGLContext import contextresources
 from OpenGLContext.loaders import background
-from OpenGLContext.passes.shaderpass import (
-    ShaderAppearanceProgram, forget_geometry_stage, normal_matrix,
-    record_geometry_stage, release_geometry_stage_hold,
+from OpenGLContext.passes.programlink import (
+    forget_geometry_stage, record_geometry_stage, release_geometry_stage_hold,
 )
+from OpenGLContext.render.appearanceprogram import ShaderAppearanceProgram
+from OpenGLContext.render.matrices import normal_matrix
 from OpenGLContext.scenegraph import geometryarrays, texturemapping, vertexsemantics, x3dglsl
 from OpenGLContext.scenegraph.shaders import engine_attributes
 
@@ -380,7 +381,7 @@ class ShaderState:
 def delete_program(name: int) -> None:
     """Delete a linked program, bound first where it has a geometry stage
 
-    See :func:`~OpenGLContext.passes.shaderpass.release_geometry_stage_hold`.
+    See :func:`~OpenGLContext.passes.programlink.release_geometry_stage_hold`.
     """
     release_geometry_stage_hold([name])
     forget_geometry_stage(name)
@@ -761,7 +762,7 @@ class X3DShaderDraw(ShaderAppearanceProgram):
     """An X3D shader's program while it draws one shape
 
     Stands in for the pass's programs as the geometry draws
-    (:class:`~OpenGLContext.passes.shaderpass.ShaderAppearanceProgram`), and
+    (:class:`~OpenGLContext.render.appearanceprogram.ShaderAppearanceProgram`), and
     gives the program what X3D's binding names, where it declares them:
 
     - `x3d_ModelViewMatrix`, `x3d_ProjectionMatrix`,

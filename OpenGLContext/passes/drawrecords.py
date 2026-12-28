@@ -26,7 +26,7 @@ _SINGULAR = 1e-12
 class DrawRecords:
     """``modelview`` (n, 4, 4) and ``normal`` (n, 3, 3), both float32 and contiguous, for ``n`` matrices.
 
-    A row of ``normal`` is the matrix ``OpenGLContext.passes.shaderpass.normal_matrix`` answers for the
+    A row of ``normal`` is the matrix ``OpenGLContext.render.matrices.normal_matrix`` answers for the
     same modelview: the cofactor matrix over the determinant of its upper 3 by 3, or that 3 by 3 itself
     where the determinant is singular.
     """

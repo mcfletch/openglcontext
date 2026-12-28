@@ -261,18 +261,10 @@ class TestTheLayering:
 
 
 class TestRenderPassImports:
-    """A node draws through what a pass registers in ``render/``; the modules that still import a pass are listed."""
+    """A node draws through what a pass registers in ``render/``: no module of the scenegraph imports a pass."""
 
-    def test_the_modules_that_import_a_render_pass_are_the_modules_listed(self, surface):
-        found = surface.pass_importers()
-        listed = surface.PASS_IMPORTERS
-        assert [name for name in found if name not in listed] == []
-        assert [name for name in listed if name not in found] == []
-
-    @pytest.mark.parametrize('relative', [
-        'scenegraph/hdrbackground.py', 'scenegraph/nurbs.py', 'character/webgpuskeleton.py'])
-    def test_these_nodes_import_no_render_pass(self, surface, relative):
-        assert relative not in surface.PASS_IMPORTERS
+    def test_no_node_imports_a_render_pass(self, surface):
+        assert surface.pass_importers() == []
 
     @pytest.mark.parametrize('source', [
         'from OpenGLContext.passes import webgpuibl\n',

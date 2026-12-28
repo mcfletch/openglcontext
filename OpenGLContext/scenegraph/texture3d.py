@@ -39,7 +39,7 @@ from vrml.x3d import loadsensor, xite
 from vrml.x3d import nodes as x3d
 
 from OpenGLContext.render import compat as render_compat
-from OpenGLContext.render import resources
+from OpenGLContext.render import passhooks, resources
 from OpenGLContext.render.compat import Feature, TextureFunction, TextureGeneration
 from OpenGLContext.render.device import TextureKind
 
@@ -159,9 +159,8 @@ class _Texture3D(node.Node):
         tex = self.cached(mode)
         if tex is None:
             return None
-        from OpenGLContext.passes.texturelayerpass import box_of  # noqa: PLC0415 GL module
         compat = render_compat.of_mode(mode)
-        low, size = box_of(getattr(mode, '_texturedGeometry', None), mode)
+        low, size = passhooks.geometry_box(getattr(mode, '_texturedGeometry', None), mode)
         resources.bind_texture(TextureKind.TEXTURE_3D, tex.texture)
         resources.set_fixed_function_texturing(TextureKind.TEXTURE_3D, True)
         for axis, (coordinate, feature) in enumerate(_GENERATORS):
