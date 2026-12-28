@@ -23,6 +23,7 @@ from OpenGLContext.passes.probegridstate import GridFrame, ProbeGridState, frame
 from OpenGLContext.render.device import BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, Device, ShaderStages
 from OpenGLContext.scenegraph import lightprobegrid
 from OpenGLContext.scenegraph.boundingvolume import boundingBox
+from OpenGLContext.passes.layerguard import LayerGuard
 
 log = logging.getLogger(__name__)
 
@@ -147,6 +148,8 @@ class GridBuffers:
         self.generation = 0
         self._block: Optional[Buffer] = None
         self._placed = b''
+        #: Switches the grid off where the device will not take its buffer.
+        self._guard = LayerGuard('light-probe grid', off=self.release, logger=log)
         self._blank: Optional[Buffer] = None
         self._node: Any = None
         self._version = -1
@@ -162,22 +165,23 @@ class GridBuffers:
             return False
         changed = None if node is not self._node or shape != self._shape else node.changes_since(self._version)
         tiles = node.visibility_tiles
-        try:
-            if changed is None or self.probes is None:
-                self.release_buffers()
-                self.probes = self.device.create_buffer(BufferUsage.STORAGE | BufferUsage.COPY_DST,
-                                                        data=probe_rows(stored, tiles).tobytes())
-                self.generation += 1
-            else:
-                for probe in changed:
-                    rows = probe_rows(stored[probe:probe + 1], None if tiles is None else tiles[probe:probe + 1])
-                    self.probes.write(rows.tobytes(), offset=int(probe) * _STRIDE)
-        except Exception:  # noqa: BLE001 a buffer that cannot be made leaves the frame lit by the environment
-            log.exception('the light-probe grid buffer was not made; the grid is not used')
-            self.release()
+        self._guard.run(self._write_probes, stored, tiles, changed)
+        if self._guard.failed:
             return False
         self._node, self._version, self._shape = node, node.version, shape
         return True
+
+    def _write_probes(self, stored: np.ndarray, tiles: Optional[np.ndarray], changed: Optional[np.ndarray]) -> None:
+        """Make the buffer of ``stored``, or write into it the probes ``changed`` names."""
+        if changed is None or self.probes is None:
+            self.release_buffers()
+            self.probes = self.device.create_buffer(BufferUsage.STORAGE | BufferUsage.COPY_DST,
+                                                    data=probe_rows(stored, tiles).tobytes())
+            self.generation += 1
+        else:
+            for probe in changed:
+                rows = probe_rows(stored[probe:probe + 1], None if tiles is None else tiles[probe:probe + 1])
+                self.probes.write(rows.tobytes(), offset=int(probe) * _STRIDE)
 
     def place(self, frame: Optional[GridFrame]) -> None:
         """Write the block: where the frame's grid is, or that there is none."""

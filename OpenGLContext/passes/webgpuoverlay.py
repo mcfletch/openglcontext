@@ -29,6 +29,7 @@ from OpenGLContext.render.state import BLEND_ADDITIVE, BLEND_ALPHA, PipelineStat
 from OpenGLContext.scenegraph.text.shadertext import ShaderTextRenderer
 from OpenGLContext.ui.draw import DISC_SIZE, STRIDE, OverlayRenderer, disc_coverage
 from OpenGLContext.ui.geometry import Rect
+from OpenGLContext.passes.layerguard import LayerGuard
 
 log = logging.getLogger(__name__)
 
@@ -101,6 +102,9 @@ class WebGPUOverlayRenderer(OverlayRenderer):
         self._sampler: Optional[Sampler] = None
         self._pipelines: dict[tuple, Pipeline] = {}
         self._groups: 'weakref.WeakKeyDictionary[Any, BindGroup]' = weakref.WeakKeyDictionary()
+        #: Switch the overlay off where the device refuses its objects, or its font cannot be read.
+        self._program_guard = LayerGuard('overlay renderer', logger=log)
+        self._font_guard = LayerGuard('overlay font', logger=log)
 
     def outlived(self, context: Any) -> bool:
         """Whether the context's window system has replaced the device this renderer was made on."""
@@ -113,27 +117,24 @@ class WebGPUOverlayRenderer(OverlayRenderer):
 
     # -- lifecycle ----------------------------------------------------------------------------
     def _buildProgram(self) -> bool:
-        try:
-            self._sampler = self.device.create_sampler(filter='linear', wrap='clamp', mip_levels=1)
-            self._uniform = self.device.create_buffer(BufferUsage.UNIFORM, size=16)
-            self._white = self._uploadTexture(1, 1, b'\xff\xff\xff\xff')
-            self._disc = self._uploadTexture(DISC_SIZE, DISC_SIZE, disc_coverage(DISC_SIZE))
-            self._program = True
-        except Exception:  # noqa: BLE001 a device that refuses leaves the frame without an overlay
-            log.warning('the overlay renderer is unavailable on %s', self.device.api, exc_info=True)
-            self._program = None
-            return False
+        return self._program_guard.run(self._makeProgram) is True
+
+    def _makeProgram(self) -> bool:
+        self._sampler = self.device.create_sampler(filter='linear', wrap='clamp', mip_levels=1)
+        self._uniform = self.device.create_buffer(BufferUsage.UNIFORM, size=16)
+        self._white = self._uploadTexture(1, 1, b'\xff\xff\xff\xff')
+        self._disc = self._uploadTexture(DISC_SIZE, DISC_SIZE, disc_coverage(DISC_SIZE))
+        self._program = True
         return True
 
     def _buildFont(self) -> bool:
+        return self._font_guard.run(self._makeFont) is True
+
+    def _makeFont(self) -> bool:
         from OpenGLContext.ui.metrics import metrics_for
 
-        try:
-            text = WebGPUFont(self.device, self.font_size)
-            if not text.initialize() or not text.char_width:
-                return False
-        except Exception:  # noqa: BLE001 a font that cannot be read leaves the frame without an overlay
-            log.warning('the overlay font is unavailable on %s', self.device.api, exc_info=True)
+        text = WebGPUFont(self.device, self.font_size)
+        if not text.initialize() or not text.char_width:
             return False
         self._text = text
         self.metrics = metrics_for(text)
@@ -144,6 +145,8 @@ class WebGPUOverlayRenderer(OverlayRenderer):
         self._pictures.close()
         self._white = self._disc = self._text = self._buffer = self._uniform = self._sampler = None
         self._program = None
+        self._program_guard.reset()
+        self._font_guard.reset()
         self._pipelines.clear()
         self._groups = weakref.WeakKeyDictionary()
 

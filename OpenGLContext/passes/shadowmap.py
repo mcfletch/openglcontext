@@ -61,6 +61,8 @@ class _ShadowMaps:
         self.depth_texture: Optional[TextureObject] = None
         self._initialized = False
         self._pass: Optional[RenderPass] = None
+        #: The last dimensions the driver would not make, which are not asked for again.
+        self._refused: Optional[tuple[int, ...]] = None
 
     @property
     def texture(self) -> Optional[int]:
@@ -142,6 +144,8 @@ class ShadowMapArray(_ShadowMaps):
         """
         if self._initialized and size == self.size and layers == self.layers:
             return self._names()
+        if self._refused == (int(size), int(layers)):
+            return None
         self.cleanup()
         self.size, self.layers = int(size), int(layers)
         try:
@@ -152,6 +156,7 @@ class ShadowMapArray(_ShadowMaps):
             depth.set_sampling(_shadow_sampling(WrapMode.CLAMP_TO_BORDER, (1.0, 1.0, 1.0, 1.0)))
             return self._made(depth)
         except Exception as err:
+            self._refused = (int(size), int(layers))
             log.warning("Failed to create CSM array FBO: %s", err)
             self.cleanup()
             return None
@@ -206,6 +211,8 @@ class ShadowMapCubeArray(_ShadowMaps):
         """The target and depth texture, made if they are not there yet; None where the driver would not make them."""
         if self._initialized and size == self.size and num_cubes == self.num_cubes:
             return self._names()
+        if self._refused == (int(size), int(num_cubes)):
+            return None
         self.cleanup()
         self.size, self.num_cubes = int(size), int(num_cubes)
         try:
@@ -214,6 +221,7 @@ class ShadowMapCubeArray(_ShadowMaps):
             depth.set_sampling(_shadow_sampling())
             return self._made(depth)
         except Exception as err:
+            self._refused = (int(size), int(num_cubes))
             log.warning("Failed to create cube-array shadow FBO: %s", err)
             self.cleanup()
             return None
@@ -246,6 +254,8 @@ class ShadowMapCube(_ShadowMaps):
         """The target and depth texture, made if they are not there yet; None where the driver would not make them."""
         if self._initialized and size == self.size:
             return self._names()
+        if self._refused == (int(size),):
+            return None
         self.cleanup()
         self.size = int(size)
         try:
@@ -256,6 +266,7 @@ class ShadowMapCube(_ShadowMaps):
             depth.set_sampling(_shadow_sampling())
             return self._made(depth)
         except Exception as err:
+            self._refused = (int(size),)
             log.warning("Failed to create cube shadow FBO: %s", err)
             self.cleanup()
             return None

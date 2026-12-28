@@ -34,6 +34,7 @@ from OpenGLContext.render.device import (
     FilterMode, MipmapMode, SamplerDescription, TextureDescription, TextureFormat, TextureKind, TextureUsage, WrapMode,
 )
 from OpenGLContext.render.resources import TextureObject
+from OpenGLContext.passes.layerguard import LayerGuard
 
 __all__ = ['KEPT', 'MirrorProbePictures', 'set_mirror_probe']
 
@@ -52,6 +53,8 @@ class MirrorProbePictures:
         self.current: Optional[str] = None
         #: The texture the unit held when the first probe of a run of draws took it.
         self._displaced = 0
+        #: Switches the probes off where the driver refuses a picture.
+        self._guard = LayerGuard('mirror probes', logger=log)
 
     def __len__(self) -> int:
         return len(self._textures)
@@ -85,10 +88,8 @@ class MirrorProbePictures:
             picture = mirrorprobe.image_for(key)
             if picture is None:
                 return None
-            try:
-                held = self._upload(picture)
-            except Exception:
-                log.warning('a mirror probe was not uploaded', exc_info=True)
+            held = self._guard.run(self._upload, picture)
+            if held is None:
                 return None
             self._textures[key] = held
             while len(self._textures) > KEPT:

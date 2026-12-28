@@ -28,6 +28,7 @@ from OpenGLContext.render.resources import TextureObject
 from OpenGLContext.scenegraph import lightprobegrid
 from OpenGLContext.scenegraph.boundingvolume import boundingBox
 from OpenGLContext.passes.disposal import release_or_log
+from OpenGLContext.passes.layerguard import LayerGuard
 
 log = logging.getLogger(__name__)
 
@@ -63,6 +64,8 @@ class ProbeGridTextures:
         self._node: Any = None
         self._version = -1
         self._shape: Optional[tuple[Any, ...]] = None
+        #: Switches the grid off where the driver will not take its textures.
+        self._guard = LayerGuard('light-probe grid', off=self.release, logger=log)
 
     def ensure(self, node: lightprobegrid.LightProbeGrid) -> bool:
         """Have the textures hold ``node``'s data; False where the driver cannot make them."""
@@ -74,17 +77,19 @@ class ProbeGridTextures:
         if stored is None:
             return False
         changed = None if node is not self._node or shape != self._shape else node.changes_since(self._version)
-        try:
-            if changed is None or self.coefficients is None:
-                self._upload_all(node, layout, stored)
-            else:
-                self._upload_probes(node, layout, stored, changed)
-        except Exception:
-            log.exception('the light-probe grid textures were not made; the grid is not used')
-            self.release()
+        self._guard.run(self._upload, node, layout, stored, changed)
+        if self._guard.failed:
             return False
         self._node, self._version, self._shape = node, node.version, shape
         return True
+
+    def _upload(self, node: lightprobegrid.LightProbeGrid, layout: probegrid.ProbeLayout,
+                stored: np.ndarray, changed: Optional[np.ndarray]) -> None:
+        """Make the textures, or write into them the probes ``changed`` names."""
+        if changed is None or self.coefficients is None:
+            self._upload_all(node, layout, stored)
+        else:
+            self._upload_probes(node, layout, stored, changed)
 
     def _upload_all(self, node: lightprobegrid.LightProbeGrid, layout: probegrid.ProbeLayout, stored: np.ndarray) -> None:
         nx, ny, nz = layout.counts

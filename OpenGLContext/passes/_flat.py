@@ -120,6 +120,7 @@ from OpenGLContext.passes.clippass import ClipPlanesMixin
 from OpenGLContext.passes.generatedtextures import GeneratedTexturesMixin
 from OpenGLContext.passes.projectorpass import ProjectorsMixin
 from OpenGLContext.passes.lightclusterpass import ClusteredLightsMixin, shading_lights
+from OpenGLContext.passes.layerguard import LayerGuard
 
 # MRT draw-buffer index carrying the packed object id (attachment 1).
 OBJECT_ID_ATTACHMENT = 1
@@ -337,6 +338,8 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
     #: What could not draw, for the life of this pass rather than of a frame.
     #: See OpenGLContext.passes.renderfailures.
     _failures: Optional['RenderFailureLog'] = None
+    #: Switches the scene's audio off at its first failure.
+    _audio_guard: Optional[LayerGuard] = None
 
     _pipeline: Any = None
 
@@ -1754,16 +1757,15 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         paths = self.paths.get( nodetypes.Auditory, () )
         if not paths:
             return 0
-        try:
-            from OpenGLContext.audio import scene as audioscene
-            surfaces = audioscene.acoustic_paths( self.paths.get( nodetypes.Rendering, () ) )
-            return audioscene.update( context, paths, zones=self.zones,
-                                      table=self.zoneTable, surfaces=surfaces )
-        except Exception as err:
-            log.warning(
-                "Failure updating scene audio: %s", getTraceback( err ),
-            )
-            return 0
+        if self._audio_guard is None:
+            self._audio_guard = LayerGuard('scene audio', logger=log)
+        return self._audio_guard.run(self._updateAudio, context, paths) or 0
+
+    def _updateAudio( self, context: Any, paths: Sequence[Any] ) -> int:
+        from OpenGLContext.audio import scene as audioscene
+        surfaces = audioscene.acoustic_paths( self.paths.get( nodetypes.Rendering, () ) )
+        return cast( int, audioscene.update( context, paths, zones=self.zones,
+                                             table=self.zoneTable, surfaces=surfaces ) )
 
     def renderPhysics( self, context: Any ) -> None:
         """Tell the context's physics, where it has any, when the scene's shapes changed.
