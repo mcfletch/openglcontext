@@ -170,3 +170,31 @@ def test_cards_write_class_one_as_the_gl_pass_shades_them():
 def test_a_tile_of_a_streamed_ground_writes_class_one(api):
     ground = scenes.a_tile_of_a_streamed_ground()[2]
     assert (seen(api, [ground]) == 1).sum() > 200
+
+
+@each_api
+@pytest.mark.parametrize('layer', ['trees', 'clumps', 'cards'])
+def test_the_ambient_light_a_plant_writes_is_the_part_of_its_colour(api, layer):
+    if layer == 'cards' and api != 'gl':
+        pytest.skip('cards write no surface on a device')
+    # The passes subtract it from the lit colour, so it holds the plant's own colour: the brightest ambient light of the layers,
+    # (0.5, 0.58, 0.66), has a luminance of 0.57.
+    with scene_context([scenes.seen_from(position=(0, 5.0, 14.0)), scenes.sun(), getattr(scenes, layer)()], size=(SIZE, SIZE),
+                       **on(api), **merged({'occlusion': {'method': 'screen'}}, {})) as context:
+        drawn_image(context)
+        drawn = drawn_gbuffer(context, api, (SIZE, SIZE))
+        surface, ambient = np.array(drawn.read('surface')), np.array(drawn.read('ambient_diffuse'))[..., :3]
+    plants = gbuffer.decode_surface(surface)[2] == 1
+    colour, light = surface[plants][:, 3], ambient[plants] @ (0.2126, 0.7152, 0.0722)
+    assert plants.sum() > 20
+    assert (light > 0).all()
+    assert (light <= 0.6 * colour + 0.004).all()
+
+
+@each_api
+@pytest.mark.parametrize('part', ['ground', 'cover'])
+def test_a_layer_has_the_colours_of_a_plain_frame_in_a_linear_one(api, part):
+    # Occlusion of a millimetre hides nothing, and the frame is drawn in linear light and encoded by the composite.
+    plain, _none = meadow_image(api, part)
+    linear, _frame = meadow_image(api, part, occlusion={'method': 'screen', 'radius': 0.001})
+    assert np.abs(plain - linear).max() <= 2

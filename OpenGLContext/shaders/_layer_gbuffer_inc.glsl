@@ -2,7 +2,7 @@
 // passes (passes/gbuffer.py), written where LAYER_GBUFFER is defined: the pass compiles the program that way while it
 // writes the G-buffer, and draws it with the attachments writable.
 //
-// `albedo` is the surface's linear colour, `ambient` the ambient light it was lit with, already multiplied by the
+// `albedo` is the surface's linear colour, `ambient` the ambient light it reflects (`albedo` times what arrives), multiplied by the
 // frame's exposure as it enters the colour, `N` the eye-space shading normal. A layer's surface is rough,
 // non-metallic and static; it has no specular light of its own to occlude.
 #ifndef LAYER_GBUFFER

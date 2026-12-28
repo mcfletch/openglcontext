@@ -2,7 +2,7 @@
 // (passes/device/gbuffertargets.py): _layer_gbuffer_inc.glsl, written by the layer's `*_gbuffer` fragment entries in the pass that
 // draws the frame's opaque surfaces again.
 //
-// `albedo` is the surface's linear colour, `ambient` the ambient light it was lit with, already multiplied by the frame's
+// `albedo` is the surface's linear colour, `ambient` the ambient light it reflects (`albedo` times what arrives), multiplied by the frame's
 // exposure as it enters the colour, `normal` the eye-space shading normal.  A layer's surface is non-metallic and static and
 // has no specular light of its own to occlude.
 #ifndef OGLC_LAYER_GBUFFER

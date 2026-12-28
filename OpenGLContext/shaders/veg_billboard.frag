@@ -11,7 +11,7 @@ out vec4 fragColor;
 // The frame's tone curve and exposure (OpenGLContext.passes.tonemapping)
 #include "_tonemap_inc.glsl"
 // untoned(): a displayed colour as the HDR composite turns it back into itself
-vec3 sRGBToLinear(vec3 c){ return pow(c, vec3(2.2)); }
+#include "_common_inc.glsl"
 #include "_untoned_inc.glsl"
 void main(){
     vec4 t = texture(pine, vUV);
@@ -46,5 +46,5 @@ void main(){
     if(frameHdr != 0) shown = untoned(shown);
     fragColor = vec4(shown, 1.0);
     // A card faces the camera and takes the light of its height: its normal leans from the view towards up.
-    writeLayerGBuffer(normalize(vec3(0.0, 0.0, 1.0) + uUpEye), 0.9, lin, amb*mix(0.55,1.0,vShade)*exposure);
+    writeLayerGBuffer(normalize(vec3(0.0, 0.0, 1.0) + uUpEye), 0.9, lin, lin*amb*mix(0.55,1.0,vShade)*exposure);
 }

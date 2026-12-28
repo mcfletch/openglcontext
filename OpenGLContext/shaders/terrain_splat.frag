@@ -18,8 +18,7 @@ uniform sampler2D      sunShadow;     // baked sun shadow (1 lit, 0 shadowed)
 out vec4 fragColor;
 #include "_layer_gbuffer_inc.glsl"
 
-vec3 sRGBToLinear(vec3 c){ return pow(c, vec3(2.2)); }
-vec3 linearToSRGB(vec3 c){ return pow(c, vec3(1.0/2.2)); }
+#include "_common_inc.glsl"
 // The frame's tone curve and exposure (OpenGLContext.passes.tonemapping)
 #include "_tonemap_inc.glsl"
 // untoned(): a displayed colour as the HDR composite turns it back into itself
@@ -47,7 +46,7 @@ void main(){
         // detail + macro blend hides obvious tiling
         vec3 cD = texture(layerColor, vec3(uvD,float(k))).rgb;
         vec3 cM = texture(layerColor, vec3(uvM,float(k))).rgb;
-        albedo += f * sRGBToLinear(mix(cD,cM,0.5));
+        albedo += f * pow(mix(cD,cM,0.5), vec3(2.2));
         vec3 nD = texture(layerNormal, vec3(uvD,float(k))).rgb*2.0-1.0;
         nts += f * nD;
     }
@@ -68,7 +67,7 @@ void main(){
     // mixed into the colour as displayed, as pbr.frag does.
     float eyeDistance = length(toViewer(vEyePos));
     if(fogMode==1) color = x3dFogged(color, eyeDistance);
-    vec3 shown = linearToSRGB(toneCurve(color * exposure));
+    vec3 shown = pow(toneCurve(color * exposure), vec3(1.0/2.2));
     if(fogMode>1) shown = x3dFogged(shown, eyeDistance);
     if(frameHdr != 0) shown = untoned(shown);
     fragColor = vec4(shown, 1.0);

@@ -162,7 +162,7 @@ float4 clump_fragment(VegOutput input, bool front : SV_IsFrontFace) : SV_Target 
 // writeLayerGBuffer, with roughness 0.9.  Cards write none.
 LayerGBuffer mesh_gbuffer(float3 albedo, VegOutput input, bool front) {
     float3 n = mesh_normal(input, front);
-    return layer_gbuffer(n, 0.9, albedo, mesh_ambient(n, input.shade) * veg.display.display.x);
+    return layer_gbuffer(n, 0.9, albedo, albedo * mesh_ambient(n, input.shade) * veg.display.display.x);
 }
 
 [shader("fragment")]
