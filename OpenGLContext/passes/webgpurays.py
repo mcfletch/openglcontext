@@ -1,6 +1,6 @@
 """What the rays of a frame meet, on a device with ray queries.
 
-:class:`FrameRays` holds one :class:`~OpenGLContext.render.device.RayScene` of a
+:class:`FrameRays` holds one :class:`~OpenGLContext.render.rays.RayScene` of a
 frame's meshes, which traced shadows (:mod:`~OpenGLContext.passes.webgpurayshadows`)
 and traced reflections (:mod:`~OpenGLContext.passes.webgpurayreflections`) share.
 Each placement's mask says which rays meet it: :data:`CASTS` a mesh that casts a
@@ -31,9 +31,10 @@ import numpy as np
 
 from OpenGLContext.passes import rayjoin, webgpuprepare, webgpuscene
 from OpenGLContext.render.device import (
-    BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, Device, JoinedRayGeometry, PosedRayGeometry, RayBlock, RayColumns, RayGeometry, RayPlacement, Sampler,
-    SamplerBinding, ShaderStages, Texture, TextureTableBinding,
+    BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, Device, Sampler, SamplerBinding, ShaderStages,
+    Texture, TextureTableBinding,
 )
+from OpenGLContext.render.rays import JoinedRayGeometry, PosedRayGeometry, RayBlock, RayColumns, RayGeometry, RayPlacement
 from OpenGLContext.scenegraph.meshpool import RangeAllocator
 
 log = logging.getLogger(__name__)
@@ -668,7 +669,7 @@ class MovedEntry(NamedTuple):
     and the material reflections show it with (None where only occlusion meets it); ``glows`` says that the caster is made into lights, as the
     fourth item of a :data:`Caster` does.
 
-    ``posed`` is the geometry of a mesh the device poses (a skinned figure's :class:`~OpenGLContext.render.device.PosedRayGeometry`), placed
+    ``posed`` is the geometry of a mesh the device poses (a skinned figure's :class:`~OpenGLContext.render.rays.PosedRayGeometry`), placed
     in place of the mesh's own triangles: a caster that reflections do not show, its record where it is masked naming the mesh's triangles.
     """
 
@@ -801,7 +802,7 @@ class _HeldParts:
 
     Each part is gathered by itself, and a place key that more than one part places is gathered again from those parts together, in the order
     of their keys, so that what is placed is what one gathering of every part places.  The block is made from its parent by the place keys that
-    changed (:meth:`~OpenGLContext.render.device.RayBlock.extended`); the placements that arrive together are joined among themselves.
+    changed (:meth:`~OpenGLContext.render.rays.RayBlock.extended`); the placements that arrive together are joined among themselves.
     """
 
     def __init__(self, shown: bool) -> None:
@@ -1050,7 +1051,7 @@ class FrameRays:
         so that a frame in which they move writes their places from an array.
 
         ``refit`` is ``(refitted, rebuilt)``: the posed geometries of ``moving`` whose positions a compute pass wrote for this frame, whose structures
-        are made again over them (:meth:`~OpenGLContext.render.device.RayScene.refit`) and the scene with them.
+        are made again over them (:meth:`~OpenGLContext.render.rays.RayScene.refit`) and the scene with them.
 
         Meshes of ``fixed``, and of ``moving``, placed at one transform with one mask are traced as the parts of one structure
         (:mod:`~OpenGLContext.passes.rayjoin`).  The structure is made in the frames after the one that first places them, which traces

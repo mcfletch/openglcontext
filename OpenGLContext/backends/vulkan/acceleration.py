@@ -1,8 +1,8 @@
 """Acceleration structures of a :class:`~OpenGLContext.backends.vulkan.device.VulkanDevice`.
 
-:class:`VulkanRayScene` is the device's :class:`~OpenGLContext.render.device.RayScene`: a bottom
-level structure for each :class:`~OpenGLContext.render.device.RayGeometry` and
-:class:`~OpenGLContext.render.device.JoinedRayGeometry`, built once and kept while the geometry is,
+:class:`VulkanRayScene` is the device's :class:`~OpenGLContext.render.rays.RayScene`: a bottom
+level structure for each :class:`~OpenGLContext.render.rays.RayGeometry` and
+:class:`~OpenGLContext.render.rays.JoinedRayGeometry`, built once and kept while the geometry is,
 and a top level one of the placements, built again when they change.  
 
 A build is recorded with the device's uploads, which run ahead of the next submission, so making a
@@ -20,9 +20,8 @@ import numpy as np
 from OpenGL import vk
 
 from OpenGLContext.backends.vulkan.submission import noting_loss
-from OpenGLContext.render.device import (
-    Buffer, BufferUsage, DeviceUnavailable, JoinedRayGeometry, PosedRayGeometry, RayBlock, RayColumns, RayGeometry, RayPlacement, RayScene,
-)
+from OpenGLContext.render.device import Buffer, BufferUsage, DeviceUnavailable
+from OpenGLContext.render.rays import JoinedRayGeometry, PosedRayGeometry, RayBlock, RayColumns, RayGeometry, RayPlacement, RayScene
 
 __all__ = ['BUILD_INPUT', 'INSTANCE', 'Compaction', 'Structure', 'TopLevel', 'VulkanRayScene', 'bottom_level', 'compact_levels', 'instance_records', 'joined_level',
            'posed_level', 'refit_levels', 'scratch_alignment']
@@ -584,7 +583,7 @@ class VulkanRayScene(RayScene):
         A change that fits the room the structure has is built in place and answers False; :attr:`version` counts every change.
 
         What is made of a ``fixed`` block is kept while the block is given again, which leaves the work of a call that is the few
-        placements that move, and a block :meth:`~OpenGLContext.render.device.RayBlock.extended` from it is placed by making what it adds
+        placements that move, and a block :meth:`~OpenGLContext.render.rays.RayBlock.extended` from it is placed by making what it adds
         and letting go of what it takes away.  The ``moving`` columns keep their geometry, masks and data while the same columns are given, and each call writes
         their places from the array.
         """

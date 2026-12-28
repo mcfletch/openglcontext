@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 
 from OpenGLContext.passes import rayjoin
-from OpenGLContext.render.device import JoinedRayGeometry, PosedRayGeometry, RayGeometry
+from OpenGLContext.render.rays import JoinedRayGeometry, PosedRayGeometry, RayGeometry
 
 
 def card(x=0.0, triangles=2):

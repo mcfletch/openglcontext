@@ -217,6 +217,15 @@ in the device, the window system that makes it and the pass that draws with it:
   ``render.device`` name each resource independent of any API, and the device
   maps each member to its own constant. A member the API lacks raises
   ``DeviceUnavailable`` when the resource is made.
+- What only some devices have is an attribute that a caller reads first: ``ray_queries``
+  with ``create_ray_scene`` (the classes are in :mod:`OpenGLContext.render.rays`),
+  ``texture_table_size`` with ``update_texture_table``, ``multi_draw``,
+  ``coarse_shading`` and ``generates_mipmaps``. A device leaves the attribute as it is
+  where it lacks the feature, and the call raises ``DeviceUnavailable``.
+- The draws a pass gives as lists (:class:`~OpenGLContext.render.batcheddraws.BatchedDraws`)
+  are made with the encoder's own commands, so an encoder has them without writing them.
+  One that can record a list faster overrides the method, and may keep what it made of a
+  plan in the plan's ``recorded``, which no other code reads.
 - The window system owns the device. It makes it in ``open``, closes it in
   ``release``, and answers ``liveDevice()`` for the pass: the open device, or a
   new one where the driver took the first away.

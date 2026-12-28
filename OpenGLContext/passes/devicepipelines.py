@@ -24,10 +24,11 @@ from OpenGLContext.passes.devicedraw import CasterRun, Draw, Layers, Mesh, Resou
 from OpenGLContext.passes.webgpupassstate import PassReads, PassState
 from OpenGLContext.render import slang
 from OpenGLContext.render.device import (
-    BindGroup, BindingKind, BindingLayout, BlendState, Buffer, BufferBinding, CompareFunction, CullMode, DepthState, Device, DeviceUnavailable, FrontFace,
-    IndexFormat, MESH_ROW_WIDTH, MeshPlan, MeshSet, Pipeline, PrimitiveTopology, RUN_ROW_WIDTH, RunPlan, RenderPassEncoder, Sampler,
+    BindGroup, BindingKind, BindingLayout, BlendState, Buffer, BufferBinding, CompareFunction, CullMode, DepthState,
+    Device, DeviceUnavailable, FrontFace, IndexFormat, Pipeline, PrimitiveTopology, RenderPassEncoder, Sampler,
     SamplerBinding, ShaderStages, SourceProgram, Texture, TextureBinding, TextureFormat, VertexLayout,
 )
+from OpenGLContext.render.batcheddraws import MESH_ROW_WIDTH, MeshPlan, MeshSet, RUN_ROW_WIDTH, RunPlan
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.scenegraph.texturelayers import MAX_LAYERS
 
@@ -174,7 +175,7 @@ GROUP_FRAMES = 16
 
 
 class GroupTable(dict):
-    """Bind groups by key, and the :class:`~OpenGLContext.render.device.RunPlan` of each run of draws made from them, which go when the table is cleared."""
+    """Bind groups by key, and the :class:`~OpenGLContext.render.batcheddraws.RunPlan` of each run of draws made from them, which go when the table is cleared."""
 
     def __init__(self, *given: Any) -> None:
         super().__init__(*given)

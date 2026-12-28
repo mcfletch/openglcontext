@@ -9,9 +9,10 @@ pytest.importorskip('OpenGL.vk')
 
 from OpenGLContext.backends.vulkan import device as vulkan_device  # noqa: E402 after the skip
 from OpenGLContext.render.device import (  # noqa: E402 the import skips above
-    MESH_ROW_WIDTH, BindingKind, BindingLayout, BufferBinding, BufferUsage, ComputePipelineDescription, MeshPlan, PipelineDescription,
+    BindingKind, BindingLayout, BufferBinding, BufferUsage, ComputePipelineDescription, PipelineDescription,
     ProgramDescription, ShaderStage, ShaderStages, ShaderStageSource, SourceProgram, TextureFormat, TextureUsage,
 )
+from OpenGLContext.render.batcheddraws import MESH_ROW_WIDTH, MeshPlan  # noqa: E402 the import skips above
 from OpenGLContext.render.framelist import FrameList  # noqa: E402 the import skips above
 from OpenGLContext.testing.glcontext import glsl_compiler_unavailable, vulkan_unavailable  # noqa: E402 the import skips above
 from tests.unit.requirednative import native_core  # noqa: E402 the import skips above

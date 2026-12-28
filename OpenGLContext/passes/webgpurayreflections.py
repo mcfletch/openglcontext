@@ -25,9 +25,10 @@ from OpenGLContext.passes.webgpurays import HIT_TEXTURES, FrameRays
 from OpenGLContext.passes.webgpurayshadows import BIAS, REACH
 from OpenGLContext.passes.webgpuscreenpass import COLOUR, DEPTH, SAMPLED, ComputeScreenPass
 from OpenGLContext.render.device import (
-    AccelerationBinding, BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, Device, Frame, Sampler,
-    SamplerBinding, ShaderStages, Texture, TextureBinding, TextureFormat, TextureTableBinding, TextureUsage,
+    BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, Device, Frame, Sampler, SamplerBinding,
+    ShaderStages, Texture, TextureBinding, TextureFormat, TextureTableBinding, TextureUsage,
 )
+from OpenGLContext.render.rays import AccelerationBinding
 
 __all__ = ['GI_VIEW_BYTES', 'LAYOUT', 'VIEW_BYTES', 'HeldCache', 'RayReflections', 'TracedFrame', 'hit_bindings', 'lit_by', 'supported', 'view_block']
 

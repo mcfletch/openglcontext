@@ -2,7 +2,7 @@
 
 The script uses the device interface directly, with no scenegraph and no frame passes:
 
-* :func:`scene_changes` places the triangles in a :class:`~OpenGLContext.render.device.RayScene` and changes the placements, which shows when
+* :func:`scene_changes` places the triangles in a :class:`~OpenGLContext.render.rays.RayScene` and changes the placements, which shows when
   the scene is built in place (``set`` answers False, ``version`` counts the change) and when it is another structure (``set`` answers True),
   and how many bottom level structures the changes made;
 * :func:`ray_query_picture` traces the scene from a fragment shader with a ray query, the way every pass of a frame does, and reads back
@@ -79,7 +79,7 @@ def scene_changes(device: Any) -> list[tuple[str, bool, int, int]]:
     The same geometry object is placed again each time, so its bottom level structure is made once.  A placement that moves, or that
     another placement joins, is a new top level build; the top level is another structure only where the placements outgrow its room.
     """
-    from OpenGLContext.render.device import RayGeometry, RayPlacement
+    from OpenGLContext.render.rays import RayGeometry, RayPlacement
 
     geometry = RayGeometry(*TRIANGLE)
     scene = device.create_ray_scene()
@@ -106,9 +106,10 @@ def ray_query_picture(device: Any, size: int = 16) -> Optional[np.ndarray]:
     """
     from OpenGLContext.backends.vulkan.shaders import translator_found
     from OpenGLContext.render.device import (
-        AccelerationBinding, BindingKind, BindingLayout, BufferUsage, PipelineDescription, RayGeometry, RayPlacement, ShaderStages, SourceProgram,
-        TextureFormat, TextureUsage, VertexAttribute, VertexFormat, VertexLayout,
+        BindingKind, BindingLayout, BufferUsage, PipelineDescription, ShaderStages, SourceProgram, TextureFormat,
+        TextureUsage, VertexAttribute, VertexFormat, VertexLayout,
     )
+    from OpenGLContext.render.rays import AccelerationBinding, RayGeometry, RayPlacement
 
     if not translator_found():
         return None

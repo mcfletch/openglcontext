@@ -104,10 +104,11 @@ from OpenGLContext.backends.common.passdraws import PassDraws
 from OpenGLContext.backends.webgpu.targets import begin_pass
 from OpenGLContext.render.device import (
     BindGroup, BindingKind, BindingLayout, BlendState, Buffer, BufferBinding, BufferUsage, CompareFunction, CullMode,
-    DepthState, Device, DeviceUnavailable, Frame, FrontFace, GpuTimer, IndexFormat, MESH_ROW_WIDTH, MeshPlan, MeshSet, OcclusionQueries, Pipeline, PrimitiveTopology, RUN_ROW_WIDTH, RunPlan,
-    RenderPassEncoder, Sampler, SamplerBinding, ShaderStages, SourceProgram, Texture, TextureBinding, TextureFormat, TextureUsage,
-    VertexLayout,
+    DepthState, Device, DeviceUnavailable, Frame, FrontFace, GpuTimer, IndexFormat, OcclusionQueries, Pipeline,
+    PrimitiveTopology, RenderPassEncoder, Sampler, SamplerBinding, ShaderStages, SourceProgram, Texture,
+    TextureBinding, TextureFormat, TextureUsage, VertexLayout,
 )
+from OpenGLContext.render.batcheddraws import MESH_ROW_WIDTH, MeshPlan, MeshSet, RUN_ROW_WIDTH, RunPlan
 from OpenGLContext.render import slang
 from OpenGLContext.render.framelist import FrameList
 from OpenGLContext.render.state import PipelineState

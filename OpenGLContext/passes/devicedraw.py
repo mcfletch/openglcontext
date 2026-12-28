@@ -243,7 +243,7 @@ class Draw:
     #: The column of the static store's entry a stored caster is the draw of; -1 for any other draw.
     slot = -1
     #: The :attr:`Static.token` of the static a draw of a shape is made from, or the token of the mesh a shadow map's draw draws, which its
-    #: :class:`~OpenGLContext.render.device.MeshPlan` is kept by; None for a draw with neither.
+    #: :class:`~OpenGLContext.render.batcheddraws.MeshPlan` is kept by; None for a draw with neither.
     #: A token and not the static: a draw kept by a pass does not keep the shape's mesh alive.
     token: Optional[int] = None
     #: Whether the draw is of a shape that is in the shadow maps and out of the frame: it is a caster and nothing else.

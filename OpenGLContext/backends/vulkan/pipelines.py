@@ -11,8 +11,11 @@ from OpenGLContext.backends.vulkan import formats, shaders
 from OpenGLContext.backends.vulkan.acceleration import VulkanRayScene
 from OpenGLContext.backends.vulkan.resources import VulkanBuffer, VulkanTexture, _VulkanSampler, _destroyer
 from OpenGLContext.render.device import (
-    AccelerationBinding, BindGroup, BindingKind, BindingLayout, BufferBinding, ComputePipelineDescription, Device, DeviceUnavailable, Pipeline, PipelineDescription, Program, ProgramDescription, SamplerBinding, ShaderStage, Texture, TextureBinding, TextureTableBinding, TextureUsage,
+    BindGroup, BindingKind, BindingLayout, BufferBinding, ComputePipelineDescription, Device, DeviceUnavailable,
+    Pipeline, PipelineDescription, Program, ProgramDescription, SamplerBinding, ShaderStage, Texture, TextureBinding,
+    TextureTableBinding, TextureUsage,
 )
+from OpenGLContext.render.rays import AccelerationBinding
 
 if TYPE_CHECKING:
     from OpenGLContext.backends.vulkan import audit as auditing

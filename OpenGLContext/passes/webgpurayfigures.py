@@ -1,12 +1,12 @@
 """Skinned figures in the ray scene of a WebGPU frame, on a device with ray queries.
 
 A figure the static store holds is posed by the vertex stage, from the joint palette, so its triangles are nowhere in memory where a ray
-could meet them.  :class:`FigureRays` gives each such figure a :class:`~OpenGLContext.render.device.PosedRayGeometry`: a range of positions
+could meet them.  :class:`FigureRays` gives each such figure a :class:`~OpenGLContext.render.rays.PosedRayGeometry`: a range of positions
 in one buffer that a compute pass (``shaders/slang/ray_pose.slang``) writes each frame from the figure's vertices at rest, its joints and
 weights and the palette, as the skinned vertex stage poses them.  The ray scene builds a structure of each range once, in the figure's own
 space, and refits it over the new positions in a frame in which the palette range of its pose was written
 (:meth:`~OpenGLContext.passes.webgpuskin.SkinPalette.written_at`): a figure the level of detail of its animation leaves still is not
-refitted (:meth:`~OpenGLContext.render.device.RayScene.refit`).  The figure's place is its instance's transform.  :class:`RefitSchedule`
+refitted (:meth:`~OpenGLContext.render.rays.RayScene.refit`).  The figure's place is its instance's transform.  :class:`RefitSchedule`
 builds one structure in :data:`REBUILD_FRAMES` anew in each frame, in turn, so that no tree is refitted from a pose far from the one it
 was built over for longer than that.
 
@@ -27,9 +27,10 @@ import numpy as np
 from OpenGLContext.passes import webgpuskin
 from OpenGLContext.render import slang
 from OpenGLContext.render.device import (
-    BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, ComputePipelineDescription, Device, Pipeline, PosedRayGeometry,
-    RayScene, ShaderStages,
+    BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, ComputePipelineDescription, Device,
+    Pipeline, ShaderStages,
 )
+from OpenGLContext.render.rays import PosedRayGeometry, RayScene
 from OpenGLContext.scenegraph.meshpool import RangeAllocator
 
 log = logging.getLogger(__name__)

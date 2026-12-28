@@ -11,7 +11,7 @@ import pytest
 pytest.importorskip('OpenGL.vk')
 
 from OpenGLContext import renderoptions  # noqa: E402 after the skip
-from OpenGLContext.render.device import JoinedRayGeometry  # noqa: E402 after the skip
+from OpenGLContext.render.rays import JoinedRayGeometry  # noqa: E402 after the skip
 from OpenGLContext.scenegraph import basenodes  # noqa: E402 after the skip
 from OpenGLContext.scenegraph.basenodes import (  # noqa: E402 after the skip
     Appearance, Box, DirectionalLight, NavigationInfo, Shape, Transform, UnlitMaterial, Viewpoint,

@@ -36,10 +36,11 @@ from OpenGLContext.passes.webgpurayshadows import REACH
 from OpenGLContext.passes.webgpuscreenpass import GROUP_SIZE
 from OpenGLContext.render import slang
 from OpenGLContext.render.device import (
-    BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, CompareFunction, CullMode, DepthState, Device, Frame,
-    ComputePipelineDescription, FrontFace, IndexFormat, Pipeline, PrimitiveTopology, SamplerBinding, ShaderStages, Texture,
-    TextureBinding, TextureFormat, TextureUsage, AccelerationBinding, TextureTableBinding,
+    BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, CompareFunction, CullMode, DepthState,
+    Device, Frame, ComputePipelineDescription, FrontFace, IndexFormat, Pipeline, PrimitiveTopology, SamplerBinding,
+    ShaderStages, Texture, TextureBinding, TextureFormat, TextureUsage, TextureTableBinding,
 )
+from OpenGLContext.render.rays import AccelerationBinding
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.scenegraph.water import medium as water_medium
 from OpenGLContext.scenegraph.water.surface import WATER_IOR, WATER_ROUGHNESS

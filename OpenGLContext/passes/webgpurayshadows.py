@@ -24,9 +24,10 @@ from OpenGLContext.passes.webgpulightselect import LightSelect
 from OpenGLContext.passes.webgpurays import FrameRays, alpha_layout
 from OpenGLContext.passes.webgpuscreenpass import COLOUR, DEPTH, ComputeScreenPass, ScreenPass
 from OpenGLContext.render.device import (
-    AccelerationBinding, BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, Device, Frame, ShaderStages,
-    Texture, TextureBinding, TextureFormat, TextureUsage,
+    BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, Device, Frame, ShaderStages, Texture,
+    TextureBinding, TextureFormat, TextureUsage,
 )
+from OpenGLContext.render.rays import AccelerationBinding
 
 __all__ = ['BIAS', 'CUTOUT_INSTANCED_NORMAL_ENTRY', 'CUTOUT_NORMAL_ENTRY', 'FILTER_STEPS', 'GROUP', 'MASK_LIGHTS', 'MASKED_LIGHTS', 'NORMAL_ENTRY', 'NORMAL_FORMAT',
            'OWN_RAYS', 'REACH', 'RayShadows', 'SampledShadows', 'ShadowMask', 'casting_mask', 'mark_sampled']

@@ -217,7 +217,7 @@ Pass log
 
 Placement
    One instance in the ray scene: a ray geometry, a row-vector 4 by 4 transform, a 24-bit ``data`` word that a shader reads as the instance's custom index, an 8-bit
-   ``mask`` that says which rays meet it, and a flag for alpha-tested geometry. The code is ``RayPlacement`` in ``render/device.py``. See :doc:`ray-scene`
+   ``mask`` that says which rays meet it, and a flag for alpha-tested geometry. The code is ``RayPlacement`` in ``render/rays.py``. See :doc:`ray-scene`
    (:ref:`guide-ray-scene-device`).
 
 .. _guide-glossary-ray-filter:

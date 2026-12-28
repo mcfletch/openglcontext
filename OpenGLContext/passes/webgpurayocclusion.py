@@ -24,9 +24,10 @@ from OpenGLContext.passes.webgpurays import FrameRays, alpha_layout
 from OpenGLContext.passes.webgpurayshadows import BIAS
 from OpenGLContext.passes.webgpuscreenpass import COLOUR, DEPTH, ComputeScreenPass
 from OpenGLContext.render.device import (
-    AccelerationBinding, BindGroup, BindingKind, BindingLayout, BufferBinding, BufferUsage, Device, Frame, ShaderStages,
-    Texture, TextureFormat, TextureUsage,
+    BindGroup, BindingKind, BindingLayout, BufferBinding, BufferUsage, Device, Frame, ShaderStages, Texture,
+    TextureFormat, TextureUsage,
 )
+from OpenGLContext.render.rays import AccelerationBinding
 
 __all__ = ['RayOcclusion', 'TracedOcclusion']
 

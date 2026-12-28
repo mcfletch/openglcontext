@@ -35,21 +35,24 @@ from typing import TYPE_CHECKING, Any, NamedTuple, Optional, Protocol, TypeVar, 
 
 import numpy as np
 
+from OpenGLContext.render.batcheddraws import BatchedDraws
+
 if TYPE_CHECKING:
-    from OpenGLContext.render.framelist import FramePass
+    from OpenGLContext.render.rays import RayScene
 
 __all__ = [
-    'ALL_LAYERS', 'APIUnavailable', 'AccelerationBinding', 'Attachment', 'BindGroup', 'BindingKind', 'BindingLayout', 'BlendFactor', 'BlendOperation', 'BlendState',
-    'Buffer', 'BufferBinding', 'BufferHint', 'BufferUsage', 'ColorAttachment', 'ColorOps', 'CompareFunction',
-    'ComputePassEncoder', 'ComputePipelineDescription', 'CullMode', 'DepthAttachment', 'DepthOps', 'DepthState', 'Device', 'DeviceClosed',
-    'DeviceUnavailable', 'FilterMode', 'Frame', 'FrontFace', 'GpuTimer', 'IndexFormat', 'JoinedRayGeometry', 'LoadOp',
-    'MESH_ROW_WIDTH', 'MeshDraw', 'MeshPlan', 'MeshSet', 'MipmapMode', 'Pipeline', 'PipelineDescription', 'PolygonMode', 'PosedRayGeometry', 'PrimitiveTopology', 'Program',
-    'ProgramDescription', 'RayBlock', 'RayColumns', 'RayGeometry', 'RayPlacement', 'RayScene', 'Readback', 'Renderbuffer', 'RenderPassDescription', 'RenderPassEncoder', 'RUN_ROW_WIDTH', 'Sampler',
-    'SamplerBinding', 'SamplerDescription', 'ShaderStage', 'ShaderStageSource', 'ShaderStages', 'SourceProgram',
-    'StoreOp', 'Surface', 'SurfaceCapabilities', 'SurfaceLost', 'SurfaceOccluded', 'Swizzle', 'TargetIncomplete', 'Texture', 'TextureBinding',
-    'TextureDescription', 'TextureDimension', 'TextureFormat', 'TextureKind', 'TextureTableBinding', 'TextureTarget', 'TextureUsage',
-    'UniformBlockLayout', 'UniformField', 'UniformSlot', 'UniformStruct', 'UniformType', 'VertexAttribute', 'VertexFormat',
-    'VertexLayout', 'VertexStep', 'WrapMode',
+    'ALL_LAYERS', 'APIUnavailable', 'Attachment', 'BindGroup', 'BindingKind', 'BindingLayout', 'BlendFactor',
+    'BlendOperation', 'BlendState', 'Buffer', 'BufferBinding', 'BufferHint', 'BufferUsage', 'ColorAttachment',
+    'ColorOps', 'CompareFunction', 'ComputePassEncoder', 'ComputePipelineDescription', 'CullMode', 'DepthAttachment',
+    'DepthOps', 'DepthState', 'Device', 'DeviceClosed', 'DeviceUnavailable', 'FilterMode', 'Frame', 'FrontFace',
+    'GpuTimer', 'IndexFormat', 'LoadOp', 'MipmapMode', 'Pipeline', 'PipelineDescription', 'PolygonMode',
+    'PrimitiveTopology', 'Program', 'ProgramDescription', 'Readback', 'Renderbuffer', 'RenderPassDescription',
+    'RenderPassEncoder', 'Sampler', 'SamplerBinding', 'SamplerDescription', 'ShaderStage', 'ShaderStageSource',
+    'ShaderStages', 'SourceProgram', 'StoreOp', 'Surface', 'SurfaceCapabilities', 'SurfaceLost', 'SurfaceOccluded',
+    'Swizzle', 'TargetIncomplete', 'Texture', 'TextureBinding', 'TextureDescription', 'TextureDimension',
+    'TextureFormat', 'TextureKind', 'TextureTableBinding', 'TextureTarget', 'TextureUsage', 'UniformBlockLayout',
+    'UniformField', 'UniformSlot', 'UniformStruct', 'UniformType', 'VertexAttribute', 'VertexFormat', 'VertexLayout',
+    'VertexStep', 'WrapMode',
 ]
 
 
@@ -1171,225 +1174,6 @@ class TextureBinding:
     levels: Optional[tuple[int, int]] = None
 
 
-@dataclass(frozen=True, eq=False)
-class RayGeometry:
-    """Triangles rays can meet: ``(N, 3)`` positions and ``(T, 3)`` indices, in their own frame.
-
-    A device builds what it traces them with once, and keeps it while this object is.
-    """
-
-    positions: np.ndarray
-    indices: np.ndarray
-
-    def __post_init__(self) -> None:
-        object.__setattr__(self, 'positions', np.ascontiguousarray(self.positions, dtype=np.float32).reshape(-1, 3))
-        object.__setattr__(self, 'indices', np.ascontiguousarray(self.indices, dtype=np.uint32).reshape(-1, 3))
-        if not len(self.indices):
-            raise ValueError('a geometry has at least one triangle')
-        if int(self.indices.max()) >= len(self.positions):
-            raise ValueError('an index of the geometry names no position')
-
-
-@dataclass(frozen=True, eq=False)
-class PosedRayGeometry(RayGeometry):
-    """Triangles whose positions the device writes: ``indices`` into the positions of three floats that ``vertices`` holds from position ``first``.
-
-    ``vertices`` is a buffer of :meth:`RayScene.posed_buffer`, which a compute pass writes (a skinned figure's pose); ``positions`` are
-    the positions at rest, which say how many there are.  A scene builds the structure of the geometry from what the buffer holds when it is
-    first placed, and :meth:`RayScene.refit` makes it again over what the buffer holds then.
-    """
-
-    vertices: Buffer = field(kw_only=True)
-    first: int = field(default=0, kw_only=True)
-
-    def __post_init__(self) -> None:
-        super().__post_init__()
-        if self.first < 0:
-            raise ValueError('the first position of a posed geometry is at least 0, not %d' % (self.first,))
-        held = self.vertices.size // 12
-        if self.first + len(self.positions) > held:
-            raise ValueError('a buffer that holds %d positions has none past %d for %d from %d' % (held, held - 1, len(self.positions), self.first))
-
-
-class JoinedRayGeometry:
-    """Two :class:`RayGeometry` or more, in one frame, that a device builds one structure over and one placement places.
-
-    Rays meet it faster than the same parts placed one by one where the parts overlap.  A shader tells which part a ray met by the
-    geometry index of the hit, the part's place in ``parts``; the primitive index counts the triangles of that part.
-    """
-
-    __slots__ = ('parts', '__weakref__')
-
-    def __init__(self, parts: Sequence[RayGeometry]) -> None:
-        found = tuple(parts)
-        if len(found) < 2:
-            raise ValueError('a joined geometry has two parts or more')
-        if any(isinstance(part, PosedRayGeometry) for part in found):
-            raise ValueError('a posed geometry is placed by itself')
-        self.parts = found
-
-
-@dataclass(frozen=True, eq=False)
-class RayPlacement:
-    """A :class:`RayGeometry` or :class:`JoinedRayGeometry` placed in the world by the row-vector 4x4 ``transform``.
-
-    ``data`` (24 bits) is what a shader reads of the placement a ray hits. ``mask`` (8 bits) says which rays meet it:
-    those whose own mask shares a bit with it.  A ``masked`` placement is not opaque: a ray query offers each of its triangles
-    as a candidate, which the shader commits or passes over (an alpha-tested leaf card); any other placement is opaque and its
-    triangles commit as they are met.
-    """
-
-    geometry: RayGeometry | JoinedRayGeometry
-    transform: np.ndarray
-    data: int = 0
-    mask: int = 0xFF
-    masked: bool = False
-
-    def __post_init__(self) -> None:
-        if not 0 <= self.data < 1 << 24:
-            raise ValueError('the data of a placement is 24 bits, not %d' % (self.data,))
-        if not 0 <= self.mask <= 0xFF:
-            raise ValueError('the mask of a placement is 8 bits, not %d' % (self.mask,))
-
-
-class RayBlock:
-    """Placements that a scene keeps what it made of while it is given the same block again.
-
-    A caller whose scene is mostly placements that do not change from frame to frame makes one block of them, and gives it to
-    :meth:`RayScene.set` beside the few that do.  Where some of them arrive or leave, :meth:`extended` makes the block that follows
-    from this one, and a scene that holds what it made of this one makes only what arrived.
-    """
-
-    __slots__ = ('added', 'parent', 'placements', 'removed', '__weakref__')
-
-    def __init__(self, placements: Sequence['RayPlacement']) -> None:
-        self.placements = tuple(placements)
-        #: The block this one was extended from, held weakly, and the placements it adds to that block's and takes from them; None and empty for a
-        #: block made whole.
-        self.parent: Optional[weakref.ref[RayBlock]] = None
-        self.added: tuple[RayPlacement, ...] = ()
-        self.removed: tuple[RayPlacement, ...] = ()
-
-    def __len__(self) -> int:
-        return len(self.placements)
-
-    def extended(self, added: Sequence['RayPlacement'], removed: Sequence['RayPlacement']) -> 'RayBlock':
-        """The block of this block's placements but ``removed``, with ``added`` after them.
-
-        ``removed`` are placements of this block, by identity; ``ValueError`` where one is not.
-        """
-        held = dict.fromkeys(self.placements)
-        for each in removed:
-            if each not in held:
-                raise ValueError('a placement removed from a block is one of its placements')
-            del held[each]
-        made = RayBlock([*held, *added])
-        made.parent, made.added, made.removed = weakref.ref(self), tuple(added), tuple(removed)
-        return made
-
-
-class RayColumns:
-    """Placements whose geometry, mask and data stay while their places are written in place, one 4x4 row-vector transform each.
-
-    A caller whose scene holds placements that move every frame (a swaying tree, a car) makes one set of columns for as long as the placements
-    stay as they are and writes the places of the frame with :meth:`place`, which names whether any differs from the places it holds.  A scene
-    given the columns by :meth:`RayScene.set` writes the instance records of the placements from the arrays, with no object made for any of them.
-    """
-
-    __slots__ = ('data', 'geometries', 'masked', 'masks', 'transforms', 'version', '__weakref__')
-
-    def __init__(self, geometries: Sequence['RayGeometry | JoinedRayGeometry'], masks: Sequence[int] | np.ndarray, data: Sequence[int] | np.ndarray,
-                 masked: Sequence[bool] | np.ndarray | None = None) -> None:
-        count = len(geometries)
-        if len(masks) != count or len(data) != count or (masked is not None and len(masked) != count):
-            raise ValueError('every placement has one geometry, one mask, one datum and one masked flag')
-        self.geometries = tuple(geometries)
-        self.masks = np.asarray(masks, dtype=np.int64)
-        self.data = np.asarray(data, dtype=np.int64)
-        if count and (self.data.min() < 0 or self.data.max() >= 1 << 24):
-            raise ValueError('the data of a placement is 24 bits')
-        if count and (self.masks.min() < 0 or self.masks.max() > 0xFF):
-            raise ValueError('the mask of a placement is 8 bits')
-        self.masked = np.zeros(count, dtype=bool) if masked is None else np.asarray(masked, dtype=bool)
-        #: The places written last, ``(n, 4, 4)`` float32 (each one the identity before it is written), and how many writes changed them.
-        self.transforms = np.tile(np.eye(4, dtype=np.float32), (count, 1, 1))
-        self.version = 0
-
-    def __len__(self) -> int:
-        return len(self.geometries)
-
-    def place(self, transforms: np.ndarray) -> bool:
-        """Write the places of the placements, ``(n, 4, 4)``; True where any differs from the places held."""
-        found = np.asarray(transforms, dtype=np.float32).reshape(-1, 4, 4)
-        if found.shape != self.transforms.shape:
-            raise ValueError('there are %d placements and %d places' % (len(self), len(found)))
-        if np.array_equal(found, self.transforms):
-            return False
-        self.transforms[...] = found
-        self.version += 1
-        return True
-
-
-class RayScene(abc.ABC):
-    """Geometry placed in the world, which shaders trace rays against through an :class:`AccelerationBinding`."""
-
-    #: The seconds one :meth:`set` may spend making the structures of geometry that has none yet, counted from the first it makes; None for no limit.  A placement whose
-    #: structure is not made in time is left out of the scene and counted in :attr:`pending`, and a later :meth:`set` makes it.
-    build_seconds: Optional[float] = None
-    #: How many placements of the last :meth:`set` were left out for want of their structures.
-    pending = 0
-    #: Counts the changes of what the scene holds, whether or not they make it another structure.
-    version = 0
-
-    def built(self, geometry: JoinedRayGeometry) -> bool:
-        """Whether the structure of ``geometry`` is made, so that a :meth:`set` that places it makes none."""
-        return False
-
-    def prepare(self, geometries: Sequence[JoinedRayGeometry]) -> int:
-        """Make the structures of ``geometries`` ahead of a :meth:`set` that places them, within :attr:`build_seconds`; how many are left to make.
-
-        A scene that builds no joined geometry makes none.
-        """
-        return len(geometries)
-
-    @abc.abstractmethod
-    def set(self, placements: Sequence[RayPlacement], fixed: Optional[RayBlock] = None, moving: Optional[RayColumns] = None) -> bool:
-        """Place the scene's geometry: those of ``fixed``, those of ``moving`` and then ``placements``; True where the scene is another structure than it was, after which bind groups naming the scene are made again.
-
-        :attr:`version` counts every change of what the scene holds.  A ``fixed`` block :meth:`RayBlock.extended` from the block the scene was
-        last set with may be placed by making only what it adds; the order of the instances of a scene is not part of what it holds.
-        """
-
-    def compact(self) -> int:
-        """Copy the structures of geometry the scene has built into the room they need, where the device can say how much that is; how many were copied.
-
-        The device is asked what room a structure needs after it is built, and answers once the work that builds it has run, so a structure is copied by a
-        call some frames after the one that built it.  The scene holds the same geometry afterwards and :attr:`version` is as it was.
-        """
-        return 0
-
-    def posed_buffer(self, count: int) -> Buffer:
-        """A storage buffer of ``count`` positions of three floats, which a compute pass writes and :class:`PosedRayGeometry` is built from."""
-        raise DeviceUnavailable('%s builds no posed geometry' % (type(self).__name__,))
-
-    def refit(self, geometries: Sequence[PosedRayGeometry], rebuild: Sequence[PosedRayGeometry] = ()) -> None:
-        """Make the structures of the posed ``geometries`` again over the positions their buffers hold now, keeping each one's tree of triangles,
-        and build those of ``rebuild`` anew; the next :meth:`set` builds the scene over them, whatever it places.
-
-        A geometry the scene has not placed is built by the :meth:`set` that places it.  The work runs ahead of the next frame, after what
-        the device was given before it, so a compute pass submitted before this call has written the positions.
-        """
-        raise DeviceUnavailable('%s builds no posed geometry' % (type(self).__name__,))
-
-
-@dataclass(frozen=True)
-class AccelerationBinding:
-    """A :class:`RayScene`, as it is set, in slot ``index`` of a bind group."""
-
-    index: int
-    scene: RayScene
-
-
 @dataclass(frozen=True)
 class TextureTableBinding:
     """The textures of the table in slot ``index`` of a bind group, at the places a shader reads them by.
@@ -1508,7 +1292,7 @@ class BindGroup:
         return ()
 
 
-class RenderPassEncoder(abc.ABC):
+class RenderPassEncoder(BatchedDraws, abc.ABC):
     """The commands of one render pass."""
 
     @abc.abstractmethod
@@ -1577,95 +1361,6 @@ class RenderPassEncoder(abc.ABC):
     @abc.abstractmethod
     def draw_indirect(self, buffer: Buffer, offset: int = 0, indexed: bool = False) -> None:
         """Draw with the arguments held in an ``INDIRECT`` buffer at byte ``offset``: four 32-bit words, or five where ``indexed``."""
-
-    def draw_runs(self, shared: Sequence[tuple[int, BindGroup, Sequence[int]]],
-                  runs: Sequence[tuple['RunPlan', int, Buffer, int, int]]) -> None:
-        """Bind and draw each of ``runs``: ``(plan, mapping offset, indirect buffer, byte offset of its records, record count)``.
-
-        ``shared`` are the bind groups every run reads, ``(index, group, dynamic offsets)``, bound each time the pipeline
-        changes.  Each run binds the group of its plan at index 1 with the mapping offset as its dynamic offset, then
-        the plan's vertex buffers (its vertices, its extras and the joints and weights of a skinned run, each that it has in the
-        next slot) and index buffer, and makes its multi-draw.  A device records them in one command where it can.
-        """
-        current = None
-        for plan, mapping_offset, indirect, at, count in runs:
-            if plan.pipeline is not current:
-                current = plan.pipeline
-                self.set_pipeline(current)
-                for index, group, offsets in shared:
-                    self.set_bind_group(index, group, offsets)
-            self.set_bind_group(1, plan.group, (mapping_offset,))
-            self.set_vertex_buffer(0, plan.vertices)
-            if plan.extras is not None:
-                self.set_vertex_buffer(1, plan.extras)
-            if plan.skin is not None:
-                self.set_vertex_buffer(1 if plan.extras is None else 2, plan.skin)
-            self.set_index_buffer(plan.indices)
-            self.draw_indexed_indirect_many(indirect, at, count)
-
-    def draw_run_rows(self, shared: Sequence[Sequence[tuple[int, BindGroup, Sequence[int]]]], plans: Sequence['RunPlan'], rows: np.ndarray,
-                      indirect: Buffer) -> None:
-        """Draw the rows of ``rows`` (``(n, RUN_ROW_WIDTH)`` integers), one multi-draw each, in order, as :meth:`draw_runs` draws.
-
-        A row is the position of the run's plan in ``plans``, the list of ``shared`` groups it reads, the mapping offset, and the byte offset and
-        number of its records in the ``indirect`` buffer.  A device records them in one command where it can.
-        """
-        found: list[tuple[RunPlan, int, Buffer, int, int]] = []
-        listed = -1
-        for plan, wanted, mapping_offset, at, count in rows.tolist():
-            if wanted != listed and found:
-                self.draw_runs(shared[listed], found)
-                found = []
-            listed = wanted
-            found.append((plans[plan], mapping_offset, indirect, at, count))
-        if found:
-            self.draw_runs(shared[listed], found)
-
-    def draw_meshes(self, shared: Sequence[Sequence[tuple[int, BindGroup, Sequence[int]]]], draws: Sequence['MeshDraw']) -> None:
-        """Bind and draw each of ``draws``, one indexed draw of a mesh each, in order.
-
-        ``shared[draw.shared]`` are the bind groups the draw reads besides its own, ``(index, group, dynamic offsets)``, bound each time the
-        pipeline or the list changes.  Each draw binds the group of its plan at index 1 with its offsets, the plan's vertex buffers from slot 0
-        and its index buffer.  A device records them in one command where it can.
-        """
-        current: Optional[Pipeline] = None
-        listed = -1
-        for draw in draws:
-            plan = draw.plan
-            if plan.pipeline is not current or draw.shared != listed:
-                if plan.pipeline is not current:
-                    current = plan.pipeline
-                    self.set_pipeline(current)
-                listed = draw.shared
-                for index, group, offsets in shared[listed]:
-                    self.set_bind_group(index, group, offsets)
-            self.set_bind_group(1, plan.group, draw.offsets)
-            for slot, buffer in enumerate(plan.buffers):
-                self.set_vertex_buffer(slot, buffer)
-            self.set_index_buffer(plan.indices)
-            self.draw_indexed(draw.index_count, draw.instances, draw.first_instance, first_index=draw.first_index, base_vertex=draw.base_vertex)
-
-    def draw_mesh_rows(self, shared: Sequence[Sequence[tuple[int, BindGroup, Sequence[int]]]], plans: Sequence['MeshPlan'], rows: np.ndarray) -> None:
-        """Draw the rows of ``rows`` (``(n, MESH_ROW_WIDTH)`` integers), one indexed draw each, in order, as :meth:`draw_meshes` draws.
-
-        A row is the position of the draw's plan in ``plans``, the list of ``shared`` groups it reads, how many dynamic offsets its group has (0 to 2) and the
-        two offsets, then its index count, instance count, first index, base vertex and first instance.  A device records them in one command where it can.
-        """
-        draws = [MeshDraw(plans[row[0]], row[1], tuple(row[3:3 + row[2]]), row[5], row[6], row[7], row[8], row[9]) for row in rows.tolist()]
-        self.draw_meshes(shared, draws)
-
-    def draw_mesh_set(self, shared: Sequence[Sequence[tuple[int, BindGroup, Sequence[int]]]], meshes: 'MeshSet', members: np.ndarray,
-                      first_offset: int, stride: int) -> None:
-        """Draw the templates of ``meshes`` named by ``members``, one indexed draw each, in order, as :meth:`draw_meshes` draws.
-
-        The draw at position ``i`` reads the object block of its group at the dynamic offset ``first_offset + i * stride``.
-        ``shared[k]`` are the groups the templates whose ``shared`` is ``k`` read.  A device records them in one command where it can.
-        """
-        args = meshes.args
-        draws = [MeshDraw(meshes.plans[member], int(meshes.shared[member]), (first_offset + position * stride,),
-                          int(args[member, 0]), 1, int(args[member, 1]), int(args[member, 2]), 0)
-                 for position, member in enumerate(members.tolist())]
-        self.draw_meshes(shared, draws)
 
     def begin_occlusion(self, queries: 'OcclusionQueries', index: int) -> None:
         """Count into query ``index`` of ``queries`` the samples the draws from here pass the depth test with."""
@@ -1753,84 +1448,6 @@ class GpuTimer(abc.ABC):
     @abc.abstractmethod
     def wait(self) -> None:
         """Collect the outstanding measurement, waiting for the GPU, and return at once where there is none."""
-
-
-@dataclass(eq=False)
-class RunPlan:
-    """What a run of draws binds that does not change from frame to frame: see :meth:`RenderPassEncoder.draw_runs`."""
-
-    pipeline: Pipeline
-    group: BindGroup
-    vertices: Buffer
-    extras: Optional[Buffer]
-    indices: Buffer
-    #: The frame of the pass that last drew the plan.
-    used: int = 0
-    #: The joints and weights of a run of skinned meshes, bound after ``extras``; None for meshes that are not skinned.
-    skin: Optional[Buffer] = None
-    #: The number a device that records runs natively registered the plan under.
-    registered: Optional[int] = None
-    #: What a frame that draws the plan keeps alive, which a device that records natively has made once.
-    resources: Any = None
-
-
-@dataclass(eq=False)
-class MeshPlan:
-    """What a draw of a mesh binds that does not change from frame to frame: see :meth:`RenderPassEncoder.draw_meshes`."""
-
-    pipeline: Pipeline
-    #: The group at index 1.
-    group: BindGroup
-    #: The vertex buffers, from slot 0.
-    buffers: tuple[Buffer, ...]
-    indices: Buffer
-    #: What the bind groups every draw of the plan shares are kept by in a pass.
-    shared_key: Any = None
-    #: Whether the group at index 1 has the draw's maps and its mapping block, whose offset follows the object block's.
-    mapped: bool = True
-    #: The frame of the pass that last drew the plan.
-    used: int = 0
-    #: The number a device that records sets of meshes natively registered the plan under.
-    registered: Optional[int] = None
-    #: What a frame that draws the plan keeps alive, which a device that records natively has made once.
-    resources: Any = None
-
-
-#: The columns of a row of :meth:`RenderPassEncoder.draw_mesh_rows`.
-MESH_ROW_WIDTH = 10
-#: The columns of a row of :meth:`RenderPassEncoder.draw_run_rows`.
-RUN_ROW_WIDTH = 5
-
-
-class MeshDraw(NamedTuple):
-    """One draw of :meth:`RenderPassEncoder.draw_meshes`: the plan, which list of shared groups it reads, the dynamic offsets of its group and its arguments."""
-
-    plan: MeshPlan
-    shared: int
-    offsets: tuple[int, ...]
-    index_count: int
-    instances: int
-    first_index: int
-    base_vertex: int
-    first_instance: int
-
-
-@dataclass(eq=False)
-class MeshSet:
-    """The meshes a pass draws once each from a table of templates, for :meth:`RenderPassEncoder.draw_mesh_set`.
-
-    Template ``t`` is drawn with ``plans[t]``, reads the shared groups listed at ``shared[t]``, and draws ``args[t]`` = index count, first
-    index and base vertex.  A set is made once for the casters of a frame and drawn by each shadow map that sees some of them.
-    """
-
-    plans: tuple[MeshPlan, ...]
-    #: For each template, the index of the list of shared groups it reads.
-    shared: np.ndarray
-    #: ``(n, 3)`` int32: index count, first index and base vertex of each template.
-    args: np.ndarray
-    #: What a device keeps of the set, made for itself, and a weak reference to the frame whose resources the set has been given to keep alive.
-    prepared: Any = None
-    kept_in: Any = None
 
 
 class OcclusionQueries(abc.ABC):

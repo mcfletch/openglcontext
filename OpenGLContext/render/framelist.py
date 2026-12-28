@@ -28,9 +28,10 @@ from weakref import WeakKeyDictionary
 import numpy as np
 
 from OpenGLContext.render.device import (
-    BindGroup, Buffer, ComputePassEncoder, Frame, GpuTimer, IndexFormat, MeshDraw, MeshPlan, MeshSet, OcclusionQueries, Pipeline, Readback,
-    RenderPassEncoder, RunPlan, Texture,
+    BindGroup, Buffer, ComputePassEncoder, Frame, GpuTimer, IndexFormat, OcclusionQueries, Pipeline, Readback,
+    RenderPassEncoder, Texture,
 )
+from OpenGLContext.render.batcheddraws import MeshDraw, MeshPlan, MeshSet, RunPlan
 
 __all__ = ['ComputeCapture', 'FrameList', 'FramePass', 'RenderCapture', 'caller']
 

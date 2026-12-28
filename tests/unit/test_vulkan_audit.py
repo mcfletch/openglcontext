@@ -379,7 +379,7 @@ class TestCompaction:
 
     @staticmethod
     def scene_with_a_structure_to_move(device):
-        from OpenGLContext.render.device import RayGeometry, RayPlacement
+        from OpenGLContext.render.rays import RayGeometry, RayPlacement
 
         if not device.ray_queries:
             pytest.skip('%s offers no ray queries' % (device.description,))

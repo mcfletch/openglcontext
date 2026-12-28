@@ -30,7 +30,8 @@ def available(monkeypatch):
 
 
 def test_the_rows_of_a_device_with_no_native_loop_are_the_runs_of_each_list_in_order():
-    from OpenGLContext.render.device import RUN_ROW_WIDTH, RenderPassEncoder
+    from OpenGLContext.render.device import RenderPassEncoder
+    from OpenGLContext.render.batcheddraws import RUN_ROW_WIDTH
 
     drawn = []
     encoder = types.SimpleNamespace(draw_runs=lambda shared, runs: drawn.append((shared, list(runs))))

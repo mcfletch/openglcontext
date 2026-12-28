@@ -54,8 +54,10 @@ from OpenGLContext.backends.vulkan.queries import _VulkanOcclusion, _VulkanTimer
 from OpenGLContext.backends.vulkan.resources import VulkanBuffer, VulkanResources, VulkanTexture
 from OpenGLContext.backends.vulkan.submission import Timeline, noting_loss
 from OpenGLContext.render.device import (
-    BindingLayout, DeviceClosed, DeviceUnavailable, Frame, GpuTimer, OcclusionQueries, ProgramDescription, RayScene, TextureFormat, TextureUsage,
+    BindingLayout, DeviceClosed, DeviceUnavailable, Frame, GpuTimer, OcclusionQueries, ProgramDescription,
+    TextureFormat, TextureUsage,
 )
+from OpenGLContext.render.rays import RayScene
 
 if TYPE_CHECKING:
     from OpenGLContext.backends.vulkan.frame import _OpenFrame

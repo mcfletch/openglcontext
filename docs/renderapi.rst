@@ -442,7 +442,9 @@ a thread with no activation of its own has no table and the answer is worked out
 :mod:`OpenGLContext.render.device` is the device interface, and the only one: no other
 module defines a class of the same name (``tests/unit/test_device_interface_duplicates.py``
 holds that). A ``Device`` makes buffers, textures, samplers and pipelines, records a ``Frame`` of
-render and compute passes, and submits it. The module holds:
+render and compute passes, and submits it. Placed geometry for ray queries is in
+:mod:`OpenGLContext.render.rays`, and the lists of draws a pass gives in one call are in
+:mod:`OpenGLContext.render.batcheddraws`. The module holds:
 
 - enums for what every API names differently: ``TextureFormat``,
   ``VertexFormat``, ``FilterMode``, ``MipmapMode``, ``WrapMode``,

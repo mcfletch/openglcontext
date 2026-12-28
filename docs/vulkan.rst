@@ -1611,11 +1611,11 @@ Ray queries
 ~~~~~~~~~~~
 
 Where :py:attr:`Device.ray_queries` is true, a shader traces rays against a
-:py:class:`~OpenGLContext.render.device.RayScene` from any stage:
+:py:class:`~OpenGLContext.render.rays.RayScene` from any stage:
 
 .. code-block:: python
 
-   from OpenGLContext.render.device import AccelerationBinding, RayGeometry, RayPlacement
+   from OpenGLContext.render.rays import AccelerationBinding, RayGeometry, RayPlacement
 
    scene = device.create_ray_scene()
    scene.set([RayPlacement(RayGeometry(positions, indices), transform, data=7)])
@@ -1657,7 +1657,7 @@ refits every frame builds each anew now and then.
 
 .. code-block:: python
 
-   from OpenGLContext.render.device import PosedRayGeometry
+   from OpenGLContext.render.rays import PosedRayGeometry
 
    buffer = scene.posed_buffer(len(positions))
    figure = PosedRayGeometry(positions, indices, vertices=buffer)
@@ -1677,7 +1677,7 @@ returns how many are left; ``scene.built(geometry)`` says whether one is made.
 
 .. code-block:: python
 
-   from OpenGLContext.render.device import JoinedRayGeometry
+   from OpenGLContext.render.rays import JoinedRayGeometry
 
    tree = JoinedRayGeometry([trunk, bark, leaves])
    if not scene.prepare([tree]):
@@ -1895,7 +1895,7 @@ casters' arrays) is not made again for each move; it returns to the runs of the 
 matrices of those fifty shapes and the writes of their columns.  A set that is not a transform's field
 (a ``children`` change, a material, a geometry) is a change, and the next frame asks every shape.
 
-The ray scene places the shapes that moved lately from columns as well (``RayColumns`` in ``render/device.py``, ``webgpurays.Moved``,
+The ray scene places the shapes that moved lately from columns as well (``RayColumns`` in ``render/rays.py``, ``webgpurays.Moved``,
 ``RayScene.set(placements, fixed, moving)``): each one's mesh, mask and hit record are made once for as long as the set of those shapes is the
 same, and a frame writes their places from the store's world matrices with one array assignment into the scene's instance records.  No object is
 made for a moving shape in a frame that moves it.  What a frame asks of every held shape (whether it casts, whether it is in the ray scene, which

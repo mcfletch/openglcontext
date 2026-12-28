@@ -2,7 +2,7 @@
 
 A ray goes into the structure of every placement whose box it crosses.  Meshes that overlap (the leaves, bark and trunk of a tree; the
 surfaces of one block of a town) make it do that many times over.  Meshes placed at one transform with one mask are traced faster as the
-parts of one structure (:class:`~OpenGLContext.render.device.JoinedRayGeometry`).
+parts of one structure (:class:`~OpenGLContext.render.rays.JoinedRayGeometry`).
 
 :func:`groups_of` says which rows of a set of placements go together.  :class:`RayJoins` keeps the joined geometries and has the ray scene
 make their structures, a few a frame: the placements are traced one by one until the structures wanted are made.
@@ -16,7 +16,7 @@ from typing import NamedTuple, Optional
 
 import numpy as np
 
-from OpenGLContext.render.device import JoinedRayGeometry, PosedRayGeometry, RayGeometry, RayScene
+from OpenGLContext.render.rays import JoinedRayGeometry, PosedRayGeometry, RayGeometry, RayScene
 
 __all__ = ['CELL', 'TRIANGLES', 'RayJoins', 'groups_of']
 

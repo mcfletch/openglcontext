@@ -149,7 +149,7 @@ def texture(device):
 def frame_rays(device, **options):
     """Rays that make every structure in the frame that asks for it: these tests count frames, and the build budget counts milliseconds.
 
-    The tests of the budget set :attr:`~OpenGLContext.render.device.RayScene.build_seconds` themselves, or have :meth:`loading` set it.
+    The tests of the budget set :attr:`~OpenGLContext.render.rays.RayScene.build_seconds` themselves, or have :meth:`loading` set it.
     """
     made = webgpurays.FrameRays(device, **options)
     made.scene.build_seconds = None
@@ -939,7 +939,7 @@ def test_the_vertices_a_ray_hit_reads_are_made_ready_once_a_frame_wants_records(
 
 def posed_of(rays, mesh):
     """A posed geometry of ``mesh``'s triangles in a buffer of the scene, its positions those at rest."""
-    from OpenGLContext.render.device import PosedRayGeometry
+    from OpenGLContext.render.rays import PosedRayGeometry
     geometry = rays.geometry(mesh)
     buffer = rays.scene.posed_buffer(len(geometry.positions))
     buffer.write(geometry.positions.tobytes())

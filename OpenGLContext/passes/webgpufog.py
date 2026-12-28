@@ -28,9 +28,11 @@ from OpenGLContext.passes.webgpushadow import SHADOWS_BYTES
 from OpenGLContext.passes.webgpuscreenpass import COLOUR, DEPTH, ScreenPass
 from OpenGLContext.render import slang
 from OpenGLContext.render.device import (
-    AccelerationBinding, BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, ComputePipelineDescription, Device,
-    Frame, GpuTimer, Pipeline, Sampler, SamplerBinding, ShaderStages, Texture, TextureBinding, TextureFormat, TextureUsage,
+    BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, ComputePipelineDescription, Device,
+    Frame, GpuTimer, Pipeline, Sampler, SamplerBinding, ShaderStages, Texture, TextureBinding, TextureFormat,
+    TextureUsage,
 )
+from OpenGLContext.render.rays import AccelerationBinding
 from OpenGLContext.scenegraph import fog as fognode
 
 log = logging.getLogger(__name__)

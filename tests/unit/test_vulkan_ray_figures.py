@@ -239,7 +239,7 @@ def test_only_the_figures_whose_poses_were_written_since_the_last_frame_are_refi
     rays = webgpurayfigures.FigureRays(device, scene)
     rays.schedule = Refitted()
     first = rays.pose(entries, palette)
-    from OpenGLContext.render.device import RayPlacement  # noqa: PLC0415 the device module is imported by the fixture's skip
+    from OpenGLContext.render.rays import RayPlacement  # noqa: PLC0415 the device module is imported by the fixture's skip
     scene.set([RayPlacement(geometry, np.eye(4, dtype=np.float32)) for geometry in first.geometries])
     assert not rays.pose(entries, palette).refitted, 'no pose was written'
     palette.place(moving, np.stack([moved(0, 3), moved(0, 3)]), 2)
@@ -269,7 +269,7 @@ def test_a_figure_whose_pose_is_not_written_is_not_built_anew(device):
     rays = webgpurayfigures.FigureRays(device, scene)
     rays.schedule = Rebuilt()
     first = rays.pose(entries, palette)
-    from OpenGLContext.render.device import RayPlacement  # noqa: PLC0415 the device module is imported by the fixture's skip
+    from OpenGLContext.render.rays import RayPlacement  # noqa: PLC0415 the device module is imported by the fixture's skip
     scene.set([RayPlacement(geometry, np.eye(4, dtype=np.float32)) for geometry in first.geometries])
     assert not rays.pose(entries, palette).rebuilt, 'a still scene builds nothing, so it settles'
     palette.place(moving, np.stack([moved(0, 3), moved(0, 3)]), 2)

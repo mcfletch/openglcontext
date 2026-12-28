@@ -225,7 +225,8 @@ def test_the_plans_of_a_still_scene_are_the_same_objects_after_the_bind_groups_a
 
 
 def test_the_rows_of_a_device_with_no_native_loop_are_the_draws_of_meshes_in_order():
-    from OpenGLContext.render.device import MESH_ROW_WIDTH, MeshDraw, RenderPassEncoder
+    from OpenGLContext.render.device import RenderPassEncoder
+    from OpenGLContext.render.batcheddraws import MESH_ROW_WIDTH, MeshDraw
 
     drawn = []
     encoder = types.SimpleNamespace(draw_meshes=lambda shared, draws: drawn.append((shared, list(draws))))

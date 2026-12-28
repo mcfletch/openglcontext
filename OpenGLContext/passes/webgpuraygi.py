@@ -164,7 +164,7 @@ def cache_window(model_view: np.ndarray, cell: float) -> np.ndarray:
 class BounceSettling:
     """The frames the light of the bounces still wants after the ray scene changed.
 
-    The count restarts where the scene's :attr:`~OpenGLContext.render.device.RayScene.version` is not the one the frame before saw, and where the
+    The count restarts where the scene's :attr:`~OpenGLContext.render.rays.RayScene.version` is not the one the frame before saw, and where the
     cache has no frame before it (the first frame, a frame drawn while the scene was being built, another cell size).
     """
 

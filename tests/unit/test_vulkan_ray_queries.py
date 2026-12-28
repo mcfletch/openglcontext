@@ -14,9 +14,11 @@ from OpenGLContext.backends.vulkan.acceleration import instance_records  # noqa:
 from OpenGLContext.backends.vulkan.device import VulkanDevice  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan.shaders import translator_found  # noqa: E402 after the skip
 from OpenGLContext.render.device import (  # noqa: E402 after the skip
-    AccelerationBinding, BindingKind, BindingLayout, BufferUsage, DeviceUnavailable, JoinedRayGeometry, PipelineDescription, PosedRayGeometry,
-    RayBlock, RayColumns, RayGeometry, RayPlacement, ShaderStages, SourceProgram, TextureFormat, TextureUsage, VertexAttribute,
-    VertexFormat, VertexLayout,
+    BindingKind, BindingLayout, BufferUsage, DeviceUnavailable, PipelineDescription, ShaderStages, SourceProgram,
+    TextureFormat, TextureUsage, VertexAttribute, VertexFormat, VertexLayout,
+)
+from OpenGLContext.render.rays import (  # noqa: E402 after the skip
+    AccelerationBinding, JoinedRayGeometry, PosedRayGeometry, RayBlock, RayColumns, RayGeometry, RayPlacement,
 )
 from OpenGLContext.testing.glcontext import vulkan_unavailable  # noqa: E402 after the skip
 

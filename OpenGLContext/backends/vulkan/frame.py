@@ -14,8 +14,10 @@ from OpenGLContext.backends.vulkan.pipelines import _VulkanBindGroup
 from OpenGLContext.backends.vulkan.queries import _VulkanOcclusion, _VulkanReadback, _VulkanTimer
 from OpenGLContext.backends.vulkan.resources import VulkanBuffer, VulkanTexture
 from OpenGLContext.render.device import (
-    BindGroup, Buffer, BufferUsage, ComputePassEncoder, Frame, GpuTimer, MeshPlan, OcclusionQueries, Readback, RenderPassEncoder, RunPlan, Texture, TextureFormat,
+    BindGroup, Buffer, BufferUsage, ComputePassEncoder, Frame, GpuTimer, OcclusionQueries, Readback,
+    RenderPassEncoder, Texture, TextureFormat,
 )
+from OpenGLContext.render.batcheddraws import MeshPlan, RunPlan
 
 if TYPE_CHECKING:
     from OpenGLContext.backends.vulkan.device import VulkanDevice
