@@ -73,7 +73,7 @@ def test_there():
 
 def test_each_line_is_recorded_with_the_test_that_ran_it(example, monkeypatch):
     (example / 'test_them.py').write_text(TESTS)
-    monkeypatch.setenv('PYTHONPATH', os.pathsep.join([str(example), str(SCRIPT.parent)]))
+    monkeypatch.setenv('PYTHONPATH', os.pathsep.join([str(example), str(SCRIPT.parent), str(SCRIPT.parents[1])]))
     directory = coverage_pass.new_directory('by-test', datetime.datetime(2026, 1, 2), example / 'reports')
     command = [sys.executable, '-m', 'pytest', '-p', 'coverage_by_test', '-p', 'no:cacheprovider', 'test_them.py']
     assert coverage_pass.measure(directory, command, package='measured_example', by_test=True) == 0
@@ -83,6 +83,34 @@ def test_each_line_is_recorded_with_the_test_that_ran_it(example, monkeypatch):
     (part,) = [path for path in data.measured_files() if path.endswith('part.py')]
     lines = data.contexts_by_lineno(part)
     assert lines[3] == ['test_them.py::test_here'] and lines[6] == ['test_them.py::test_there'] and 9 not in lines
+
+
+def test_the_reach_is_what_adds_the_most_lines_a_second_given_what_is_covered():
+    lines = {'': 0, 'wide': (1 << 100) - 1, 'half': (1 << 50) - 1, 'other': ((1 << 30) - 1) << 200, 'small': 0b111 << 300,
+             'dear': ((1 << 900) - 1) << 400}
+    costs = {'wide': 1.0, 'half': 0.1, 'other': 0.1, 'small': 0.01, 'dear': 60.0}
+    assert coverage_pass.choose_reach(lines, costs, 0, 10.0) == [('half', 50), ('other', 30), ('wide', 50)]
+    assert coverage_pass.choose_reach(lines, costs, (1 << 100) - 1, 10.0) == [('other', 30)]
+    assert coverage_pass.choose_reach(lines, costs, 0, 0.15) == [('half', 50)]
+
+
+def test_the_reach_of_a_run_is_written_to_the_cost_table(example, monkeypatch):
+    (example / 'test_them.py').write_text(TESTS)
+    monkeypatch.setenv('PYTHONPATH', os.pathsep.join([str(example), str(SCRIPT.parent), str(SCRIPT.parents[1])]))
+    directory = coverage_pass.new_directory('by-test', datetime.datetime(2026, 1, 2), example / 'reports')
+    command = [sys.executable, '-m', 'pytest', '-p', 'coverage_by_test', '-p', 'no:cacheprovider', 'test_them.py']
+    coverage_pass.measure(directory, command, package='measured_example', by_test=True)
+    coverage_pass.write_reports(directory)
+    monkeypatch.setattr(coverage_pass, 'ROOT', example)
+    lines = coverage_pass.lines_by_test(directory)
+    assert {test: ran.bit_count() for test, ran in lines.items() if ran} == {
+        'test_them.py::test_here': 1, 'test_them.py::test_there': 1}
+    table = example / 'costs.json'
+    table.write_text(json.dumps({'tests': {'test_them.py::test_there': 0.5}, 'files': {'test_them.py': 0.01}}))
+    monkeypatch.setattr(coverage_pass, 'choose_reach', lambda lines, costs, covered, seconds: [('test_them.py::test_there', 1)])
+    assert coverage_pass.write_reach(directory, table, 5.0, 1.0).endswith(
+        "1 tests, 0.5 s: 1 lines of functions after each file's cheapest test, 2 with these, 2 in the whole run")
+    assert json.loads(table.read_text())['reach'] == ['test_them.py::test_there']
 
 
 def test_the_status_of_the_command_is_the_answer(example):

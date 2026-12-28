@@ -11,11 +11,12 @@ from typing import Any
 
 import coverage
 import pytest
+from OpenGLContext.testing import tiers
 
 
 @pytest.hookimpl(wrapper=True, tryfirst=True)
 def pytest_runtest_protocol(item: Any) -> Iterator[None]:
-    name = item.nodeid.split('@')[0]    # a loadgroup run ends the id with the test's group
+    name = tiers.bare_id(item.nodeid)
     os.environ['COVERAGE_TEST'] = name
     measuring = coverage.Coverage.current()
     if measuring is not None:

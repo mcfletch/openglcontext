@@ -6,6 +6,7 @@
     python scripts/coverage_pass.py --label canary -- tests/unit -m "not serial" --tier canary
     python scripts/coverage_pass.py --label unit -- tests/unit -m "not serial" -n 10 --dist loadgroup
     python scripts/coverage_pass.py --report coverage-reports/20261228-150000-canary     # print it again
+    python scripts/coverage_pass.py --reach DIRECTORY     # choose the canary tier's tests from a --by-test run
     python scripts/coverage_pass.py --combine REPORT REPORT --label all                  # several runs as one
 
 What follows ``--`` goes to pytest.  Each run has a directory of its own, ``coverage-reports/<date>-<time>-<label>/``:
@@ -28,6 +29,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import datetime
+import heapq
 import json
 import os
 import subprocess
@@ -156,6 +158,80 @@ def summary(report: Mapping[str, Any]) -> str:
     return '\n'.join(lines) + '\n'
 
 
+def lines_by_test(directory: Path) -> dict[str, int]:
+    """The lines inside functions that each test of a ``--by-test`` run ran, as a set of bits; ``''`` holds those run outside a test.
+
+    The lines of a module's body are left out: they are the first importer's, whichever test that was."""
+    import coverage
+
+    data = coverage.CoverageData(str(directory / 'coverage.dat'))
+    data.read()
+    report = json.loads((directory / 'coverage.json').read_text(encoding='utf-8'))['files']
+    held: dict[str, int] = defaultdict(int)
+    first = 0
+    for path, measured in report.items():
+        inside = [line for name, each in measured.get('functions', {}).items() if name for line in each['executed_lines']]
+        if not inside:
+            continue
+        found = data.contexts_by_lineno(str(ROOT / path) if not os.path.isabs(path) else path)
+        for line in inside:
+            for test in found.get(line, ()):
+                held[test] |= 1 << (first + line)
+        first += max(inside) + 1
+    return dict(held)
+
+
+def choose_reach(lines: Mapping[str, int], costs: Mapping[str, float], covered: int, seconds: float) -> list[tuple[str, int]]:
+    """The tests that add the most lines to ``covered`` for what they cost, until ``seconds`` are spent, and the lines each adds.
+
+    Each choice is the test with the most new lines a second given those before it.  A test costs at least a hundredth of a
+    second, and one that adds fewer than ten lines is not worth its place."""
+    chosen: list[tuple[str, int]] = []
+    waiting = [(-(ran & ~covered).bit_count() / max(costs[test], 0.01), test) for test, ran in lines.items() if test and test in costs]
+    heapq.heapify(waiting)
+    while waiting and seconds > 0:
+        _promised, test = heapq.heappop(waiting)
+        price = max(costs[test], 0.01)
+        gain = (lines[test] & ~covered).bit_count()
+        if gain < 10 or price > seconds:
+            continue
+        worth = -gain / price
+        if waiting and worth > waiting[0][0]:
+            heapq.heappush(waiting, (worth, test))    # others may add more now that some of its lines are covered
+            continue
+        chosen.append((test, gain))
+        covered |= lines[test]
+        seconds -= price
+    return chosen
+
+
+def write_reach(directory: Path, table_path: Path, seconds: float, dearest: float) -> str:
+    """Put the reach of a ``--by-test`` run in the cost table, over what the canary tier takes without it; what was chosen."""
+    from OpenGLContext.testing import tiers
+
+    lines = lines_by_test(directory)
+    table = tiers.read_costs(table_path)
+    table.reach = []
+    ran = sorted(test for test in lines if test)
+    first = {}
+    for test in sorted(ran, key=lambda test: (table.cost(test), test)):
+        first.setdefault(test.split('::')[0], test)
+    covered = lines.get('', 0)
+    for test in first.values():
+        covered |= lines[test]
+    before = covered.bit_count()
+    costs = {test: table.cost(test) + table.overhead(test) for test in ran if table.cost(test) <= dearest}
+    chosen = choose_reach(lines, costs, covered, seconds)
+    table.reach = [test for test, _gain in chosen]
+    tiers.write_table(table_path, table)
+    whole = 0
+    for each in lines.values():
+        whole |= each
+    return '\n'.join(['%6d  %6.2f s  %s' % (gain, costs[test], test) for test, gain in chosen] + [
+        '%d tests, %.1f s: %d lines of functions after each file\'s cheapest test, %d with these, %d in the whole run' % (
+            len(chosen), sum(costs[test] for test, _gain in chosen), before, before + sum(gain for _test, gain in chosen), whole.bit_count())])
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or '').split('\n\n')[0], formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--label', default='run', help='the end of the name of the directory (default: %(default)s)')
@@ -163,10 +239,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument('--report', type=Path, metavar='DIRECTORY', help='print the summary of a run that is finished')
     parser.add_argument('--combine', type=Path, nargs='+', metavar='DIRECTORY', help='report the data of several runs as one')
     parser.add_argument('--by-test', action='store_true', help='record which test ran each line (slower)')
+    parser.add_argument('--reach', type=Path, metavar='DIRECTORY',
+                        help='choose the tests the canary tier takes first from a --by-test run, and write them to the cost table')
+    parser.add_argument('--reach-seconds', type=float, default=45.0, help='what they may cost together (default %(default)s)')
+    parser.add_argument('--dearest', type=float, default=1.0, help='what one may cost (default %(default)s)')
+    parser.add_argument('--costs', type=Path, default=ROOT / 'tests' / 'test-costs.json', help='the cost table (default: %(default)s)')
     parser.add_argument('pytest', nargs='*', help='the arguments of pytest, after --')
     options = parser.parse_args(argv)
     if options.report:
         print((options.report / 'summary.txt').read_text(encoding='utf-8'))
+        return 0
+    if options.reach:
+        print(write_reach(options.reach, options.costs, options.reach_seconds, options.dearest))
         return 0
     directory = new_directory(options.label, datetime.datetime.now(), options.reports)
     status = 0

@@ -470,9 +470,10 @@ library's own message among it, is printed at the end of the run
 ``-s`` does not keep it.
 
 A tier is chosen from what is left once ``-m`` and ``-k`` have deselected
-theirs, and in three steps, as far as its budget reaches: every test at or
+theirs, and in four steps, as far as its budget reaches: every test at or
 under its cheap limit; each file's cheapest test not yet chosen, cheapest
-files first; then the rest in an order fixed by a hash of each test's id.
+files first; the tests of the table's ``reach``, in its order; then the rest
+in an order fixed by a hash of each test's id.
 ``--tier-seed N`` takes another sample of that rest, so runs with different
 seeds cover more of the expensive tests between them.
 
@@ -517,6 +518,14 @@ A run is kept in ``coverage-reports/<date>-<time>-<label>/``, which is not in ve
 package, the modules no function of which ran, and the modules with the most statements not run), ``html/index.html``,
 ``coverage.json``, ``coverage.xml`` and pytest's output in ``pytest.log``. The combined data is ``coverage.dat``, which
 ``--combine`` reads to report several runs as one.
+
+The ``reach`` of ``tests/test-costs.json`` is the list of tests that run the most code each file's cheapest test does not, for the
+seconds they cost. It is chosen from a run that recorded which test ran each line:
+
+.. code-block:: bash
+
+   python scripts/coverage_pass.py --label by-test --by-test -- tests/unit -m "not serial" -n 10 --dist loadgroup
+   python scripts/coverage_pass.py --reach coverage-reports/<the run> --reach-seconds 45
 
 A process that is killed writes no data, and coverage of the shaders and of the native core is not measured. The pictures a run on
 software rendering skips (*Continuous integration*, below) leave the lines only they reach out of its figures.

@@ -46,6 +46,11 @@ class TestChoosing:
         assert choose(spent, budget=10.0, seed=1) == first
         assert choose(spent, budget=10.0, seed=2) != first
 
+    def test_the_tests_that_reach_the_most_code_come_before_the_sample(self):
+        names = ['a.py::test_%d' % number for number in range(50)]
+        table = tiers.CostTable(tests=dict.fromkeys(names, 1.0), reach=['gone.py::test_x', names[40], names[7], names[30]])
+        assert set(tiers.choose(names, table, budget=3.0)) == {names[0], names[40], names[7]}
+
     def test_the_chosen_tests_keep_the_order_they_were_collected_in(self):
         spent = costs(a=[0.2, 0.2, 0.2])
         collected = list(reversed(list(spent)))
@@ -67,6 +72,16 @@ class TestChoosing:
 
 
 class TestCosting:
+    @pytest.mark.parametrize('collected, bare', [
+        ('a.py::test_x', 'a.py::test_x'), ('a.py::test_x@slow', 'a.py::test_x'), ('a.py::test_x[b@c]', 'a.py::test_x[b@c]'),
+        ('a.py::test_x[box]@parity: box', 'a.py::test_x[box]')])
+    def test_the_group_of_a_loadgroup_run_is_no_part_of_a_test_s_id(self, collected, bare):
+        assert tiers.bare_id(collected) == bare
+        table = tiers.CostTable.measured({collected: 3.0})
+        assert table.cost(collected) == table.cost(bare) == 3.0
+        table.reach = [bare]
+        assert tiers.choose(['a.py::test_a', collected], table, budget=10.0) == ['a.py::test_a', collected]
+
     def test_a_test_of_a_tenth_of_a_second_or_more_has_its_own_entry(self):
         table = tiers.CostTable.measured(costs(a=[2.0, 0.01, 0.03]))
         assert table.tests == {'tests/unit/test_a.py::test_0': 2.0}
@@ -163,6 +178,12 @@ class TestTheFile:
         table = tiers.read_costs(path)
         assert table.tests == {'tests/unit/test_a.py::test_y': 12.35}
         assert table.files == {'tests/unit/test_a.py': 0.012}
+
+    def test_recording_costs_again_keeps_the_reach_in_its_order(self, tmp_path):
+        path = tmp_path / 'costs.json'
+        tiers.write_table(path, tiers.CostTable(tests={'a.py::one': 1.0}, reach=['b.py::two', 'a.py::one']))
+        tiers.write_costs(path, {'a.py::one': 2.0}, merge=True)
+        assert tiers.read_costs(path) == tiers.CostTable(tests={'a.py::one': 2.0}, reach=['b.py::two', 'a.py::one'])
 
     def test_merging_keeps_the_costs_of_tests_this_run_did_not_measure(self, tmp_path):
         path = tmp_path / 'costs.json'
