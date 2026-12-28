@@ -39,6 +39,7 @@ from OpenGLContext.passes.shaderfeatures import (  # noqa: F401 re-exported: cal
 from OpenGLContext.passes.depthprepass import DepthPrepassMixin
 from OpenGLContext.passes.shapedraw import ShapeDrawMixin
 from OpenGLContext.passes import drawruns, instanceruns
+from OpenGLContext.passes.gbuffer import DRAW_BUFFERS as GBUFFER_DRAW_BUFFERS
 from OpenGLContext.passes.drawruns import DRAW_RECORD_UNIT
 from OpenGLContext.passes.instancemotion import INSTANCE_MOTION_UNIT, InstanceMotionBuffer, instance_motion_supported
 from OpenGLContext.passes.instancing import instance_collapse_is_enabled
@@ -584,13 +585,19 @@ def _pack_material_block(material: Any) -> np.ndarray:
     return buf
 
 
+def _no_surface_defines() -> list[str]:
+    """The define of a program that writes class 0 to the G-buffer, where this context has the draw buffers of one."""
+    available = int(RenderCapabilities.detect().limit('max_draw_buffers', GBUFFER_DRAW_BUFFERS) or 0)
+    return ['#define GBUFFER_NONE %d' % (1 if available >= GBUFFER_DRAW_BUFFERS else 0)]
+
+
 def _compile_file(vert_name: str, frag_name: str, validate: bool = True,
                   vertex_defines: Optional[list] = None,
-                  geom_name: Optional[str] = None) -> Any:
+                  geom_name: Optional[str] = None, fragment_defines: Optional[list] = None) -> Any:
     # preprocess_shader resolves the shared #includes, which the GLSL compiler
     # rejects unless spliced here first.
     vert = preprocess_shader(vert_name, vertex_defines)
-    frag = preprocess_shader(frag_name)
+    frag = preprocess_shader(frag_name, fragment_defines)
     geometry = preprocess_shader(geom_name) if geom_name else None
     return link_program(vert, frag, validate, geometry_source=geometry)
 
@@ -1221,21 +1228,23 @@ class PBRShaderProgram(ShapeDrawMixin, SceneShaderProgram):
                 extra_defines=ext_defines, vertex_defines=skin_defines + self._vertex_lit_defines(fixed, parts))
             # Selection and auxiliary geometry.  Each compiles by itself: one that
             # does not costs its own feature.
+            no_surface = _no_surface_defines()
             self.unlit_program = self._compile_helper(
-                'unlit', lambda: _compile_file('unlit.vert', 'unlit.frag'))
+                'unlit', lambda: _compile_file('unlit.vert', 'unlit.frag', fragment_defines=no_surface))
             # vertex_color #includes _shadow_inc, so it takes the same shadow budget
             # the pbr program uses.
             self.vertex_color_program = self._compile_helper(
                 'vertex colour', lambda: _compile_shadow_frag(
                     'vertex_color.vert', 'vertex_color.frag',
                     self.MAX_SHADOW_LIGHTS, self.shadow_cube_array,
-                    extra_defines=self._light_defines()))
+                    extra_defines=self._light_defines() + _no_surface_defines()))
             self.point_program = self._compile_helper(
-                'point', lambda: _compile_file('point.vert', 'point.frag'))
+                'point', lambda: _compile_file('point.vert', 'point.frag', fragment_defines=no_surface))
             self.line_program = self._compile_helper(
-                'line', lambda: _compile_file('line.vert', 'line.frag'))
+                'line', lambda: _compile_file('line.vert', 'line.frag', fragment_defines=no_surface))
             self.wide_line_program = self._compile_helper(
-                'wide line', lambda: _compile_file('line.vert', 'wide_line.frag', geom_name='wide_line.geom'))
+                'wide line', lambda: _compile_file('line.vert', 'wide_line.frag', geom_name='wide_line.geom',
+                                                    fragment_defines=no_surface))
             # Minimal position-only program for shadow depth passes (22+ per frame
             # with several lights); avoids running the full PBR fragment shader
             # just to write depth.
@@ -1462,7 +1471,7 @@ class PBRShaderProgram(ShapeDrawMixin, SceneShaderProgram):
                 'vertex_color_program': _compile_shadow_frag(
                     'vertex_color.vert', 'vertex_color.frag',
                     self.MAX_SHADOW_LIGHTS, self.shadow_cube_array, views=views,
-                    strategy=strategy, extra_defines=self._light_defines()),
+                    strategy=strategy, extra_defines=self._light_defines() + _no_surface_defines()),
             }
         except (current_gl().api_error, RuntimeError) as err:
             log.error("Failed to compile the PBR programs for %d views: %s", views, err)

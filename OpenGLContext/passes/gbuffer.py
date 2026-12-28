@@ -22,7 +22,8 @@ the diffuse light is occluded by a factor takes ``(1 - factor)`` of attachment 4
 That is exact for the sum the lit pass makes, so the lit pass needs no occlusion texture before it
 runs and the frame draws its opaque surfaces once.
 
-Only an opaque draw with the PBR program writes them. The attachments are masked for every other draw
+An opaque draw with the PBR program writes them. Lines, points and vertex-coloured shapes write class 0
+(``_gbuffer_none_inc.glsl``) over what is behind them. The attachments are masked for every other draw
 (:func:`set_writing`), and cleared to zero at the start of the frame, so a pixel no PBR draw covers has
 surface class 0 and the passes leave it alone.
 

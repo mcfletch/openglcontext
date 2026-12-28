@@ -22,6 +22,7 @@ layout(location = 0) out vec4 fragColor;
 layout(location = 1) out vec4 fragObjectId;
 
 #include "_oit_inc.glsl"
+#include "_gbuffer_none_inc.glsl"
 
 void shadeFragment() {
     vec4 color = vec4(vColor, 1.0);
@@ -42,5 +43,6 @@ void shadeFragment() {
 
 void main() {
     shadeFragment();
+    writeNoSurface();
     oitAccumulate();
 }

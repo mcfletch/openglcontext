@@ -39,6 +39,7 @@ bool inGap(float along) {
 }
 
 #include "_oit_inc.glsl"
+#include "_gbuffer_none_inc.glsl"
 
 void shadeFragment() {
     if (inGap(gAlong)) {
@@ -50,5 +51,6 @@ void shadeFragment() {
 
 void main() {
     shadeFragment();
+    writeNoSurface();
     oitAccumulate();
 }

@@ -7,6 +7,8 @@ import pytest
 
 from OpenGLContext.passes.device.shapestatics import DeviceStatics  # noqa: E402 after the skip
 from OpenGLContext.scenegraph import basenodes
+from vrml import node
+from vrml.vrml97 import nodetypes
 from OpenGLContext.testing.scenes import draw_scene, drawn_image, scene_context, settled_image
 from tests.helpers import scenes
 
@@ -59,14 +61,20 @@ class TestMeshes:
         assert blue[centre][2] > blue[centre][0]
 
 
+class Unmeshed(nodetypes.Geometry, node.Node):
+    """A geometry that draws itself and has neither triangles, lines nor points to give"""
+
+    PROTO = 'Unmeshed'
+
+
 class TestWhatItCannotDraw:
     def test_a_geometry_of_no_triangles_is_skipped_without_an_error_and_what_else_is_there_is_drawn(self, caplog):
-        lines = basenodes.Shape(geometry=basenodes.Arc2D(radius=1.5))
+        unmeshed = basenodes.Shape(geometry=Unmeshed())
         with caplog.at_level(logging.INFO, logger='OpenGLContext'):
-            image = drawn([scenes.sun(), lines, scenes.lit(basenodes.Sphere(radius=1.8))])
+            image = drawn([scenes.sun(), unmeshed, scenes.lit(basenodes.Sphere(radius=1.8))], frames=3)
         assert image.any()
         assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
-        said = [r for r in caplog.records if 'Arc2D' in r.getMessage()]
+        said = [r for r in caplog.records if 'Unmeshed' in r.getMessage()]
         assert len(said) == 1, 'said once, not every frame'
 
     def test_wide_lines_are_drawn_one_pixel_and_said_once(self, caplog):

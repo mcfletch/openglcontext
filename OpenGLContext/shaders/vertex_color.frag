@@ -52,6 +52,7 @@ layout(location = 1) out vec4 fragObjectId;
 #include "_fill_inc.glsl"
 
 #include "_oit_inc.glsl"
+#include "_gbuffer_none_inc.glsl"
 
 void shadeFragment() {
     vec4 hatched;
@@ -90,5 +91,6 @@ void shadeFragment() {
 
 void main() {
     shadeFragment();
+    writeNoSurface();
     oitAccumulate();
 }

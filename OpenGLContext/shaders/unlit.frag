@@ -33,6 +33,7 @@ layout(location = 0) out vec4 fragColor;
 layout(location = 1) out vec4 fragObjectId;
 
 #include "_oit_inc.glsl"
+#include "_gbuffer_none_inc.glsl"
 
 void shadeFragment() {
     if (textMode) {
@@ -73,5 +74,6 @@ void shadeFragment() {
 
 void main() {
     shadeFragment();
+    writeNoSurface();
     oitAccumulate();
 }
