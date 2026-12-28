@@ -1,10 +1,12 @@
-"""A movie's frames as pixels in host memory, for the APIs that draw through a device.
+"""A movie's frames as pixels in host memory, for the APIs pyopengl-video does not decode in.
 
-pyopengl-video decodes into GL textures.  A WebGPU or Vulkan context has no GL
-context, so :class:`DecodeThread` keeps one of its own on a thread of its own:
+pyopengl-video decodes into textures of a desktop GL context.  A WebGPU, Vulkan or
+OpenGL ES context is not one, so :class:`DecodeThread` keeps one of its own on a thread of its own:
 the movie is decoded there (:class:`~OpenGLContext.video.playback.Playback`),
 each new frame is read back (:class:`HostTarget`), and the device pass writes it
-into a texture of its device.  :class:`HostMovie` is one movie played this way.
+into a texture of its device.  :class:`HostMovie` is one movie played this way, and
+:class:`HostPlayback` is one shown in a texture of an OpenGL ES context.
+:func:`playback_here` chooses for the current GL or GLES context.
 
 The private context is an EGL pbuffer, or a WGL one on Windows, so the decoders
 are those of :doc:`an EGL or WGL context </x3d>`.  Where no such context can be
@@ -24,12 +26,13 @@ from typing import Any, Optional
 
 import numpy as np
 
+from OpenGLContext.render import backend as render_backend
 from OpenGLContext.render.device import TextureFormat
 from OpenGLContext.video import playback
 
 log = logging.getLogger(__name__)
 
-__all__ = ['DecodeThread', 'HostMovie', 'HostTarget', 'decode_thread', 'shutdown']
+__all__ = ['DecodeThread', 'HostMovie', 'HostPlayback', 'HostTarget', 'decode_thread', 'playback_here', 'shutdown']
 
 
 def _private_context() -> Any:
@@ -208,3 +211,47 @@ class HostMovie:
         held, self._playback = self._playback, None
         if held is not None:
             self._thread.post(held.close)
+
+
+class HostPlayback:
+    """One movie shown in one texture of the current context, its frames decoded into host memory by a :class:`HostMovie`.
+
+    Answers what :class:`~OpenGLContext.video.playback.Playback` does: ``movie``, :meth:`texture` and :meth:`close`.
+    The arguments are those of :class:`HostMovie`.
+    """
+
+    def __init__(self, movie: Any, sampler: dict[str, str], *, thread: Optional[DecodeThread] = None,
+                 make_playback: Callable[[Any, dict[str, str]], Any] = _playback) -> None:
+        self.movie = movie
+        self.sampler = sampler
+        self._host = HostMovie(movie, sampler, thread=thread, make_playback=make_playback)
+        self._target: Optional[playback.FrameTexture] = None
+        self._shown: Optional[int] = None
+
+    def texture(self, seconds: float) -> Optional[playback.FrameTexture]:
+        """The texture showing the movie at ``seconds``; None where it is not drawn."""
+        frame = self._host.frame(seconds)
+        if frame is None:
+            return None
+        serial, pixels = frame
+        if self._target is None:
+            self._target = playback.FrameTexture((pixels.shape[1], pixels.shape[0]), self.sampler)
+        if serial != self._shown:
+            self._target.write(pixels)
+            self._shown = serial
+        return self._target
+
+    def close(self) -> None:
+        """Close the player and delete the texture, in the current context."""
+        self._host.close()
+        target, self._target = self._target, None
+        if target is not None:
+            target.close()
+        self._shown = None
+
+
+def playback_here(movie: Any, sampler: dict[str, str]) -> Any:
+    """What plays ``movie`` in the current context: a ``Playback`` on desktop OpenGL and a :class:`HostPlayback` on OpenGL ES."""
+    if render_backend.current_gl().api == 'gles':
+        return HostPlayback(movie, sampler)
+    return playback.Playback(movie, sampler)

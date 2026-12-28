@@ -20,7 +20,8 @@ and records the load state a LoadSensor reads. The movie's length is sent as
 Each context draws the movie through a
 :class:`~OpenGLContext.video.playback.Playback`, made the first time a shape
 wearing the texture is drawn there: the decoder's frame for the media time,
-copied into one texture with the node's `repeatS`, `repeatT` or
+copied into one texture (written into it on OpenGL ES, by
+:class:`~OpenGLContext.video.hostframes.HostPlayback`) with the node's `repeatS`, `repeatT` or
 `textureProperties` sampler. Those fields are read when the playback is made,
 as X3D gives them ``initializeOnly``. A context with no decoder for the movie
 draws its shapes untextured, and the reason is logged once
@@ -163,8 +164,7 @@ class MovieTexture(URLRead, Polled, EngineTimed, media.MovieTexture):
         if shown is None or shown.movie is not movie:
             if shown is not None:
                 shown.close()
-            shown = entries['movie'] = playback.Playback(
-                movie, sampler_of(self, tuple(movie.size)))
+            shown = entries['movie'] = hostframes.playback_here(movie, sampler_of(self, tuple(movie.size)))
         return shown.texture(self.position())
 
     def hostFrame(self, context: Any) -> Optional[tuple[int, Any]]:

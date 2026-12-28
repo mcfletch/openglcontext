@@ -14,6 +14,10 @@ material lit in linear light and draws as they are otherwise. pyopengl-video's o
 the hardware would decode a second time. ``glCopyImageSubData`` copies the
 bits between the two formats on the GPU.
 
+pyopengl-video decodes in desktop OpenGL contexts only. An OpenGL ES context shows
+frames that :class:`~OpenGLContext.video.hostframes.HostPlayback` writes into the same
+kind of texture.
+
 A context with no decoder for the movie (no backend on the machine, or a GLX
 context the VA-API backend cannot import into) gets no texture. The reason is
 logged once a process (:func:`report_once`), and the shape is drawn
@@ -27,6 +31,8 @@ import logging
 import threading
 from collections.abc import Callable, Sequence
 from typing import Any, Optional
+
+import numpy as np
 
 from OpenGLContext.render import backend as render_backend
 from OpenGLContext.render import resources
@@ -135,8 +141,7 @@ class FrameTexture:
     ``texture``, ``kind``, ``gpu``, ``components``, :meth:`bind` and, for the
     fixed-function pipeline, a call.
 
-    Raises RuntimeError where the context has no ``glCopyImageSubData``
-    (OpenGL 4.3, or ``ARB_copy_image``).
+    :meth:`copy_from` takes a frame from a texture and :meth:`write` one from host memory.
     """
 
     kind = TextureKind.TEXTURE_2D
@@ -145,9 +150,6 @@ class FrameTexture:
 
     def __init__(self, size: tuple[int, int], sampler: dict[str, str]) -> None:
         from OpenGLContext.scenegraph.sampler import apply_sampler  # noqa: PLC0415 kept with its use
-        if not resources.supports_image_copy():
-            raise RuntimeError('this OpenGL context has no glCopyImageSubData '
-                               '(OpenGL 4.3 or ARB_copy_image) to copy a movie frame with')
         self.size = (int(size[0]), int(size[1]))
         self.mipmapped = sampler.get('minification') not in _SINGLE_LEVEL
         self.gpu = resources.create_texture(TextureDescription(
@@ -158,12 +160,27 @@ class FrameTexture:
         self.gpu.unbind()
 
     def copy_from(self, source: int) -> None:
-        """Copy the frame in texture `source`, of the movie's size, into this one"""
+        """Copy the frame in texture `source`, of the movie's size, into this one
+
+        Raises RuntimeError where the context has no ``glCopyImageSubData``
+        (OpenGL 4.3, or ``ARB_copy_image``).
+        """
+        if not resources.supports_image_copy():
+            raise RuntimeError('this OpenGL context has no glCopyImageSubData '
+                               '(OpenGL 4.3 or ARB_copy_image) to copy a movie frame with')
         width, height = self.size
         resources.adopt_texture(source).copy_to(self.gpu, width, height)
+        self._filled()
+
+    def write(self, pixels: np.ndarray) -> None:
+        """Take the frame ``pixels``, ``(height, width, 4)`` bytes in the texture's row order"""
+        self.gpu.write(pixels)
+        self._filled()
+
+    def _filled(self) -> None:
         if self.mipmapped:
             self.gpu.generate_mipmaps()
-            self.gpu.unbind()
+        self.gpu.unbind()
 
     def bind(self) -> FrameTexture:
         """Bind the texture as a 2D texture on the active unit"""

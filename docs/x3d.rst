@@ -576,12 +576,12 @@ AMD and Intel GPUs, which reads into an EGL context. GLFW on Wayland and the
 Tk, pygame) has no decoder. Where there is none, the shape is drawn
 untextured and the reason is logged once.
 
-A WebGPU or Vulkan context has no GL context to decode into. There the movie is
+The decoders need desktop OpenGL. For a WebGPU, Vulkan or OpenGL ES context the movie is
 decoded in a windowless GL context the engine makes on a thread of its own (EGL,
 or WGL on Windows), and each new frame is read back to host memory and written
-into a texture of the device (``OpenGLContext.video.hostframes``). That copy
-costs a read and an upload of the whole picture per frame, and needs a GL driver
-beside the device's. A movie is drawn there on a shape's material maps and in a
+into a texture of the device or the ES context (``OpenGLContext.video.hostframes``). That copy
+costs a read and an upload of the whole picture per frame, and needs a desktop GL driver
+beside the context's. On WebGPU and Vulkan a movie is drawn on a shape's material maps and in a
 ``MultiTexture``, and not as a ``TextureProjector``'s picture.
 
 - ``url`` is read as an image texture's is: each entry resolved against the
