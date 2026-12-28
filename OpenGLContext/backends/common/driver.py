@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Any
 
 from OpenGLContext.render.capabilities import DriverReport, parse_version
+from OpenGL.error import Error
 
 __all__ = ['LIMITS', 'extension_names', 'read_report', 'software_renderer', 'text', 'video_memory_kb']
 
@@ -34,7 +35,7 @@ def extension_names(api: Any) -> list[str]:
     try:
         count = int(api.glGetIntegerv(api.GL_NUM_EXTENSIONS))
         listed = [text(api.glGetStringi(api.GL_EXTENSIONS, i)) for i in range(count)]
-    except Exception:  # noqa: BLE001 a context without indexed extension names lists them in one string
+    except Error:
         listed = text(api.glGetString(api.GL_EXTENSIONS)).split()
     return [name for name in listed if name]
 
@@ -64,7 +65,7 @@ def video_memory_kb(api: Any, extensions: Any) -> int:
             kilobytes = int(values[0]) if hasattr(values, '__len__') else int(values)
             if kilobytes > 0:
                 return kilobytes
-    except Exception:  # noqa: BLE001 a driver that lists the extension and fails the query reports no memory
+    except Error:
         pass
     return 0
 
@@ -83,11 +84,11 @@ def read_report(api: Any, label: str) -> DriverReport:
     for name, constant in LIMITS:
         try:
             limits[name] = int(api.glGetIntegerv(getattr(api, constant)))
-        except Exception:  # noqa: BLE001 a limit the API does not define stays unreported
+        except (Error, AttributeError):
             continue
     try:
         glsl = api.glGetString(api.GL_SHADING_LANGUAGE_VERSION)
-    except Exception:  # noqa: BLE001 older contexts do not answer; the version implies it
+    except Error:
         glsl = None
     names = extension_names(api)
     memory = video_memory_kb(api, names)
@@ -104,5 +105,5 @@ def read_report(api: Any, label: str) -> DriverReport:
 def _string(api: Any, name: str) -> str:
     try:
         return text(api.glGetString(getattr(api, name)))
-    except Exception:  # noqa: BLE001 a context that cannot name its driver reports an empty string
+    except Error:
         return ''

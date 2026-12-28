@@ -318,7 +318,7 @@ class DepthPrepassMixin:
                     shader.set_matrices(record[1], self.projection, program=depth_program)
                     try:
                         geometry.depthDraw(self)
-                    except Exception as err:
+                    except Exception as err:  # noqa: BLE001 one node's failure must not take the frame with it
                         self.renderFailed('depth pre-pass', geometry, err)
                         self.recoverFromFailedDraw(shader)
                         shader.use_depth()
@@ -369,7 +369,7 @@ class DepthPrepassMixin:
                     shader.set_matrices(record[1], self.projection, program=program)
                     try:
                         record[5].Render(mode=self)
-                    except Exception as err:
+                    except Exception as err:  # noqa: BLE001 one node's failure must not take the frame with it
                         self.renderFailed('cutout depth pre-pass', record[5], err)
                         self.recoverFromFailedDraw(shader)
             finally:

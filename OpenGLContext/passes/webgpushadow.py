@@ -28,6 +28,7 @@ from vrml import cache
 from OpenGLContext import nativecore
 from OpenGLContext.passes import glowlights, shadowmath, shapestate, webgpuscene, webgpustate
 from OpenGLContext.scenegraph import light as light_module
+from OpenGLContext.scenegraph.boundingvolume import UnboundedObject
 
 __all__ = [
     'DEFAULT_CASCADES', 'DEFAULT_RESOLUTION', 'KIND_DIRECTIONAL', 'KIND_POINT', 'KIND_SPOT', 'MAX_CASCADES',
@@ -350,10 +351,7 @@ def boxes_in_reach(light: Any, position: Any, boxes: Any) -> np.ndarray:
     the range blocks no light that reaches a receiver, since a receiver is no farther than the range itself.  A light with no range is shadowed by all of them.
     """
     ranged = getattr(light, 'effectiveRange', None)
-    try:
-        radius = None if ranged is None else ranged()
-    except Exception:  # noqa: BLE001 a light that cannot say how far it reaches is kept
-        radius = None
+    radius = None if ranged is None else ranged()
     corners = np.asarray(boxes, dtype=np.float64).reshape(-1, 8, 3)
     if radius is None or not len(corners):
         return corners
@@ -424,7 +422,7 @@ def points_of(owner: Any, volume: Any) -> Any:
     """
     try:
         source = volume.getPoints()
-    except Exception:  # noqa: BLE001 a volume that cannot say its points contributes none, as in caster_local_points
+    except UnboundedObject:
         return volume
     held = _POINTS.get(owner)
     if held is None or held.volume() is not volume or held.source() is not source:
@@ -497,10 +495,7 @@ def light_reaches_view(light: Any, position: Any, planes: Any) -> bool:
     if planes is None:
         return True
     ranged = getattr(light, 'effectiveRange', None)
-    try:
-        radius = None if ranged is None else ranged()
-    except Exception:  # noqa: BLE001 a light that cannot say how far it reaches is kept
-        radius = None
+    radius = None if ranged is None else ranged()
     if radius is None:
         return True
     return shadowmath.sphere_reaches_frustum(position, radius, planes)

@@ -297,10 +297,7 @@ class RenderCapabilities:
         not answered with a baseline.
         """
         active = backend if backend is not None else _active_backend()
-        try:
-            handle = active.context_key()
-        except Exception:  # noqa: BLE001 asked before the API has a platform; there is no context to key on
-            handle = None
+        handle = active.context_key()
         key = None if handle is None else (active.api, handle)
         if key is not None and not force:
             cached = _DETECTED.get(key)
@@ -411,18 +408,7 @@ def _query_driver(active: Any, quiet: bool = False) -> RenderCapabilities:
     """
     try:
         report = active.read_driver()
-        caps = RenderCapabilities.from_strings(
-            report.version, report.extensions, glsl=report.glsl,
-            limits=report.limits, detected=True,
-            vendor=_text(report.vendor), renderer=_text(report.renderer),
-        )
-        log.info(
-            'Render capabilities: %s %s.%s, GLSL %s, %d extensions, %d features',
-            caps.api, caps.version[0], caps.version[1], caps.glsl_version,
-            len(caps.extensions), len(caps.features),
-        )
-        return caps
-    except Exception as err:  # noqa: BLE001 detection must not stop a frame; the baseline is the documented answer
+    except Exception as err:  # noqa: BLE001 the binding raises its own types where no context answers; the baseline is the documented answer
         from OpenGLContext.render.device import DeviceUnavailable  # noqa: PLC0415 device imports this module
 
         if isinstance(err, DeviceUnavailable):
@@ -430,3 +416,15 @@ def _query_driver(active: Any, quiet: bool = False) -> RenderCapabilities:
         log.log(logging.DEBUG if quiet else logging.WARNING,
                 'Capability detection failed (%s); using the desktop 3.3 baseline', err)
         return RenderCapabilities.from_strings('3.3', limits={'max_texture_units': 16})
+    caps = RenderCapabilities.from_strings(
+        report.version, report.extensions, glsl=report.glsl,
+        limits=report.limits, detected=True,
+        vendor=_text(report.vendor), renderer=_text(report.renderer),
+    )
+    log.info(
+        'Render capabilities: %s %s.%s, GLSL %s, %d extensions, %d features',
+        caps.api, caps.version[0], caps.version[1], caps.glsl_version,
+        len(caps.extensions), len(caps.features),
+    )
+    return caps
+

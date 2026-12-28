@@ -35,6 +35,7 @@ from OpenGLContext.scenegraph.geometryarrays import FLOAT_ROWS
 from OpenGLContext.scenegraph import coordinatedeform, drawproperties, rendermodes
 from OpenGLContext.scenegraph.physicalmaterial import appearance_alpha
 from OpenGLContext.scenegraph.texturemapping import texture_mapping
+from OpenGLContext.strictfailures import reraise_if_strict
 
 log = logging.getLogger(__name__)
 
@@ -287,6 +288,7 @@ def _geometry_content_id(geometry: Any) -> Any:
             if key is not None:
                 return key
         except Exception as err:  # noqa: BLE001 a geometry's own method; the shape batches by node instead
+            reraise_if_strict()
             kind = type(geometry)
             if kind not in _REPORTED_KEYS:
                 _REPORTED_KEYS.add(kind)
@@ -409,7 +411,7 @@ def build_mesh_gpu(mode: Any, node: Any, positions: Any, normals: Any = None,
     for f in depend_fields:
         try:
             holder.depend(node, f)
-        except Exception:
+        except (AttributeError, KeyError):
             pass
     for other, f in depends:
         holder.depend(other, f)
@@ -500,11 +502,8 @@ def _material_content_key(material: Any) -> Any:
     """What a material says, as a hashable value; its identity if it cannot say."""
     if material is None:
         return None
-    try:
-        from OpenGLContext.passes.pbrpass import pack_material_block
-        return pack_material_block(material).tobytes()
-    except Exception:       # pragma: no cover - a material the packer cannot read
-        return id(material)
+    from OpenGLContext.passes.pbrpass import pack_material_block
+    return pack_material_block(material).tobytes()
 
 
 def morton_order(positions: Any) -> list:

@@ -302,7 +302,7 @@ class FlatPass( FixedProjectorsMixin, _flat.FlatPass ):
                     node.Render( mode = self )
                     if debugFrustum:
                         bvolume.debugRender( )
-                except Exception as err:
+                except Exception as err:  # noqa: BLE001 one node's failure must not take the frame with it
                     self.renderFailed( 'opaque', node, err )
         self.endFixedClipPlanes()
     def selectRender( self, mode: Any, toRender: Sequence[Any],

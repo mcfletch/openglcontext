@@ -30,6 +30,7 @@ from OpenGLContext.scenegraph import boundingvolume
 from OpenGLContext.scenegraph.meshdata import geometry_arrays
 from OpenGLContext.scenegraph.pbrmesh import PBRMesh
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
+from OpenGLContext.strictfailures import reraise_if_strict
 
 __all__ = ['Ahead', 'Picture', 'Triangles', 'digest_of', 'factors_of', 'prepare', 'read', 'take_picture', 'take_triangles']
 
@@ -272,6 +273,7 @@ class Ahead:
         try:
             made = reading.work.result()
         except Exception:  # noqa: BLE001 the frame that draws the shape does the work in its place
+            reraise_if_strict()
             log.exception('%r could not be read ahead of the frame that draws it', node)
             return
         if isinstance(made, _Mesh):

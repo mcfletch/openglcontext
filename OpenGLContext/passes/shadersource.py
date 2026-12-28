@@ -15,6 +15,7 @@ import logging
 from functools import lru_cache
 from collections.abc import Iterable, Iterator
 from typing import Any, NamedTuple, Optional
+from OpenGLContext.render.device import DeviceUnavailable
 
 log = logging.getLogger(__name__)
 
@@ -233,7 +234,7 @@ def resolve_shadow_config() -> tuple[int, bool]:
         if caps.detected:
             _SHADOW_CONFIG = config
         return config
-    except Exception as err:
+    except DeviceUnavailable as err:
         log.warning("Shadow config detection failed (%s); using baseline", err)
         return 1, False
 

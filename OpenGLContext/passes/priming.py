@@ -22,6 +22,7 @@ from vrml.x3d import behaviours
 from OpenGLContext.passes import shapestate
 from OpenGLContext.scenegraph import boundingvolume
 from OpenGLContext.scenegraph.walk import reachable
+from OpenGLContext.strictfailures import reraise_if_strict
 
 __all__ = ['also_prepare', 'prime']
 
@@ -68,6 +69,7 @@ def prime(root: Any) -> int:
                 try:
                     preparer(node)
                 except Exception:  # noqa: BLE001 the frame that draws the shape does the work in its place
+                    reraise_if_strict()
                     log.exception('the shape %r could not be made ready', node)
             shapes += 1
         elif getattr(type(node), 'localMatrices', None) is _PLAIN_MATRICES:

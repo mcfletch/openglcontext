@@ -27,6 +27,8 @@ from OpenGLContext.render.device import TextureKind
 from OpenGLContext.scenegraph.texturelayers import (
     COORD_GENERATED, KIND_2D, KIND_3D, KIND_CUBE, MAX_LAYERS, LayerTable,
 )
+from OpenGLContext.scenegraph.boundingvolume import UnboundedObject
+from OpenGLContext.strictfailures import reraise_if_strict
 
 #: The kind of texture each layer kind reads.
 _LAYER_KINDS = {KIND_2D: TextureKind.TEXTURE_2D, KIND_3D: TextureKind.TEXTURE_3D, KIND_CUBE: TextureKind.CUBE}
@@ -137,11 +139,12 @@ def box_of(geometry: Any, mode: Any) -> tuple[tuple[float, ...], tuple[float, ..
     if getter is not None:
         try:
             volume = getter(mode)
-        except Exception:
+        except Exception:  # noqa: BLE001 a node's own volume: a node without one is not boxed
+            reraise_if_strict()
             volume = None
     try:
         points = np.asarray(volume.getPoints(), np.float64)[:, :3] if volume is not None else None
-    except Exception:
+    except UnboundedObject:
         points = None
     if points is None or not len(points) or not np.all(np.isfinite(points)):
         return (0.0, 0.0, 0.0), (1.0, 1.0, 1.0)

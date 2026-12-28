@@ -40,6 +40,7 @@ from OpenGLContext.render.device import (
 from OpenGLContext.render.resources import BufferObject, TextureObject, VertexArrayObject
 from OpenGLContext.scenegraph.vertexsemantics import LOC_POSITION
 from OpenGLContext.render import draws
+from OpenGLContext.render.backend import current_gl
 
 __all__ = ['MAX_STEPS', 'box_corners', 'box_size', 'OpaqueDepth', 'OpaqueDepths', 'VolumePassMixin', 'VolumePrograms',
            'draw', 'frame_lights',
@@ -197,7 +198,7 @@ class VolumePrograms:
         try:
             vertex, fragment = _source(plan)
             name = render_programs.build_program(vertex=vertex, fragment=fragment, label='volume').id
-        except Exception as err:
+        except (current_gl().api_error, RuntimeError) as err:
             # A compile failure's arguments hold the whole source; the log is first.
             log.error('A volume program would not link: %s',
                       err.args[0] if getattr(err, 'args', None) else err)

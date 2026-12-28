@@ -31,6 +31,7 @@ from OpenGLContext.render.device import (
 from OpenGLContext.render.resources import TextureObject
 from OpenGLContext.render.targets import RenderPass, RenderTarget
 from OpenGLContext.passes.disposal import release_or_log
+from OpenGLContext.render.backend import current_gl
 
 log = logging.getLogger(__name__)
 
@@ -155,7 +156,7 @@ class ShadowMapArray(_ShadowMaps):
             depth = _depth_texture(self.size, layers=self.layers)
             depth.set_sampling(_shadow_sampling(WrapMode.CLAMP_TO_BORDER, (1.0, 1.0, 1.0, 1.0)))
             return self._made(depth)
-        except Exception as err:
+        except (current_gl().api_error, RuntimeError) as err:
             self._refused = (int(size), int(layers))
             log.warning("Failed to create CSM array FBO: %s", err)
             self.cleanup()
@@ -220,7 +221,7 @@ class ShadowMapCubeArray(_ShadowMaps):
             depth = _depth_texture(self.size, layers=6 * self.num_cubes, cube=True, array=True)
             depth.set_sampling(_shadow_sampling())
             return self._made(depth)
-        except Exception as err:
+        except (current_gl().api_error, RuntimeError) as err:
             self._refused = (int(size), int(num_cubes))
             log.warning("Failed to create cube-array shadow FBO: %s", err)
             self.cleanup()
@@ -265,7 +266,7 @@ class ShadowMapCube(_ShadowMaps):
             depth = _depth_texture(self.size, layers=6, cube=True)
             depth.set_sampling(_shadow_sampling())
             return self._made(depth)
-        except Exception as err:
+        except (current_gl().api_error, RuntimeError) as err:
             self._refused = (int(size),)
             log.warning("Failed to create cube shadow FBO: %s", err)
             self.cleanup()

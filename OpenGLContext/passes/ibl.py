@@ -47,6 +47,8 @@ from OpenGLContext import renderoptions
 from OpenGLContext.passes.shaderpass import preprocess_shader
 from OpenGLContext.render import draws
 from OpenGLContext.passes.disposal import release_or_log
+from OpenGLContext.render.backend import current_gl
+from OpenGLContext.strictfailures import reraise_if_strict
 
 log = logging.getLogger(__name__)
 
@@ -267,7 +269,8 @@ def resolve_equirect_source() -> Optional[np.ndarray]:
     if src:
         try:
             return load_equirect_hdr(src)
-        except Exception as err:
+        except Exception as err:  # noqa: BLE001 an application's file: the probe is built from the sky without it
+            reraise_if_strict()
             log.error("failed to load OPENGLCONTEXT_ENV_HDR %r: %s", src, err)
     return None
 
@@ -318,7 +321,7 @@ def _gl_context_present() -> bool:
     """
     try:
         return RenderCapabilities.detect().detected
-    except Exception:
+    except DeviceUnavailable:
         return False
 
 
@@ -358,7 +361,7 @@ def _run_float_render_capability_probe() -> bool:
         return True
     except TargetIncomplete:
         return False
-    except Exception as err:
+    except (current_gl().api_error, RuntimeError) as err:
         log.warning("RGBA16F render capability probe failed: %s", err)
         return False
     finally:
@@ -591,7 +594,7 @@ class IBLProbe(object):
             log.info("IBL probe built (env %d, irradiance %d, prefilter %d/%d mips, "
                      "lut %d)", self.ENV_SIZE, self.IRR_SIZE, self.PRE_SIZE,
                      self.PRE_LEVELS, self.LUT_SIZE)
-        except Exception as err:
+        except (current_gl().api_error, RuntimeError) as err:
             log.error("IBL probe build failed, falling back to analytic: %s", err)
             self._failed = True
             self.release()
@@ -901,7 +904,7 @@ class IBLProbe(object):
             target = targets.create_target([], None, 'ibl layer')
             fill(target)
             return True
-        except Exception as err:
+        except (current_gl().api_error, RuntimeError) as err:
             log.error("IBL layer %d could not be filled: %s", layer, err)
             return False
         finally:
@@ -937,7 +940,7 @@ class IBLProbe(object):
         try:
             for face, pixels in enumerate(light.irradiance_faces(self.IRR_SIZE)):
                 self._upload_face(irradiance, 0, layer, face, pixels)
-        except Exception as err:
+        except (current_gl().api_error, RuntimeError, ValueError) as err:
             log.error("IBL layer %d could not take the image-based light: %s", layer, err)
             return False
         finally:
@@ -1051,7 +1054,7 @@ class IBLProbe(object):
             kept = True
         except DeviceUnavailable:
             pass                         # no image copy on this context: the layers are lost
-        except Exception as err:
+        except (current_gl().api_error, RuntimeError) as err:
             log.warning("IBL layers could not be copied into the grown arrays: %s",
                         err)
         for texture in (old_irradiance, old_prefilter):

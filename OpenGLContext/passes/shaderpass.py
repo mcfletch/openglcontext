@@ -63,6 +63,7 @@ from OpenGLContext.passes.shaderpass_shadow import _ShadowUniformMixin
 from OpenGLContext.passes.texturelayerpass import LayerUnits, TextureLayersMixin
 from OpenGLContext.scenegraph.texturemapping import texture_transform_matrix
 from OpenGLContext.passes.disposal import release_or_log
+from OpenGLContext.render.backend import current_gl
 
 
 #: The programs with a geometry stage, by GL name, for each context that linked one.
@@ -705,7 +706,7 @@ class SceneShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
         if self.layered_depth_program is None:
             try:
                 self.layered_depth_program = self._compile_layered_depth() or 0
-            except Exception as err:
+            except (current_gl().api_error, RuntimeError) as err:
                 log.warning("Layered shadow depth program failed to compile: %s", err)
                 self.layered_depth_program = 0
         program = self.layered_depth_program

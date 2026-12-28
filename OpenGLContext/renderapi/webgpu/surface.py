@@ -18,6 +18,7 @@ from OpenGLContext.render.device import (
     Surface, SurfaceCapabilities, SurfaceLost, SurfaceOccluded, Texture, TextureFormat,
 )
 from OpenGLContext.renderapi.webgpu.device import WebGPUDevice, _wgpu, require_attributes
+from OpenGLContext.passes.disposal import release_or_log
 
 log = logging.getLogger(__name__)
 
@@ -107,7 +108,4 @@ class WgpuSurface(Surface):
         self._context.present()
 
     def close(self) -> None:
-        try:
-            self._context.unconfigure()
-        except Exception:  # noqa: BLE001 a surface that is gone has nothing to unconfigure
-            log.debug('unconfiguring the surface failed', exc_info=True)
+        release_or_log('the surface configuration', self._context.unconfigure)

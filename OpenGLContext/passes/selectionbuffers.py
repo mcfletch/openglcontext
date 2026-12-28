@@ -31,6 +31,7 @@ from OpenGLContext.render.resources import TextureObject
 from OpenGLContext.render.targets import RenderPass, RenderTarget
 from OpenGLContext.passes.disposal import release_or_log
 import logging
+from OpenGLContext.render.backend import current_gl
 
 log = logging.getLogger(__name__)
 
@@ -182,7 +183,7 @@ class SelectionFBO(_Holder):
             self.target = targets.create_target(
                 [TextureTarget(self.color_texture)], self._depth_attachment(width, height), 'selection')
             self.target.check()
-        except Exception as e:
+        except (current_gl().api_error, RuntimeError) as e:
             log.warning("Failed to create selection FBO: %s", e)
             self._cleanup()
             self._refused = (width, height)
@@ -303,7 +304,7 @@ class SelectionBufferFBO(_Holder):
                 [TextureTarget(self.color_texture), TextureTarget(self.id_texture)],
                 self._depth_attachment(width, height), 'selection buffer')
             self.target.check()
-        except Exception as e:
+        except (current_gl().api_error, RuntimeError) as e:
             log.warning("Failed to create selection buffer FBO: %s", e)
             self._cleanup()
             self._refused = (width, height)

@@ -31,6 +31,7 @@ from OpenGLContext.render.device import (
     RayScene, ShaderStages,
 )
 from OpenGLContext.scenegraph.meshpool import RangeAllocator
+from OpenGLContext.strictfailures import reraise_if_strict
 
 log = logging.getLogger(__name__)
 
@@ -202,7 +203,8 @@ class FigureRays:
             self._write_sources(entries, placed)
             if self._extent:
                 self._dispatch(palette)
-        except Exception:
+        except Exception:  # noqa: BLE001 an optional layer: the frame is drawn without it
+            reraise_if_strict()
             log.exception('the figures could not be posed for the ray scene; their shadows are drawn into maps')
             self.failed = True
             return None

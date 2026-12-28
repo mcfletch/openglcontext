@@ -27,6 +27,7 @@ from OpenGLContext.render.device import (
     GpuTimer, IndexFormat, Pipeline, PipelineDescription, PrimitiveTopology, Program, Readback, RenderPassEncoder,
     Sampler, SamplerBinding, ShaderStage, ShaderStages, Texture, TextureBinding, TextureFormat, TextureUsage,
 )
+from OpenGLContext.passes.disposal import release_or_log
 
 log = logging.getLogger(__name__)
 
@@ -526,7 +527,7 @@ class _Readback(Readback):
             try:
                 promise.sync_wait()
                 buffer.unmap()
-            except Exception:  # noqa: BLE001 wgpu raises its own errors for a map the driver refused
+            except (_wgpu().GPUError, RuntimeError):
                 log.debug('unmapping a readback buffer failed', exc_info=True)
                 return
         self._device.pool_readback(buffer)
@@ -586,7 +587,7 @@ class _Timer(GpuTimer):
             promise.sync_wait()
             begin, end = np.frombuffer(bytes(self._staging.read_mapped()), dtype=np.uint64, count=2)
             self._staging.unmap()
-        except Exception:  # noqa: BLE001 wgpu raises its own errors for a map the driver refused
+        except (_wgpu().GPUError, RuntimeError):
             log.debug('mapping the buffer of a GPU timer failed', exc_info=True)
             # The buffer may still be mapped, and wgpu ends the process at the submit of a frame that copies into one.
             if self._device.usable:
@@ -1289,10 +1290,7 @@ class WebGPUDevice(Device):
     def pool_readback(self, buffer: Any) -> None:
         """Keep an unmapped staging buffer for the next readback; the pool holds a few."""
         if not self.usable or len(self._readback_pool) >= 8:
-            try:
-                buffer.destroy()
-            except Exception:  # noqa: BLE001 a buffer of a lost device has nothing to destroy
-                log.debug('destroying a readback buffer failed', exc_info=True)
+            release_or_log('a readback buffer', buffer.destroy)
             return
         self._readback_pool.append(buffer)
 
@@ -1328,14 +1326,8 @@ class WebGPUDevice(Device):
         self._modules.clear()
         pool, self._readback_pool = self._readback_pool, []
         for held in pool:
-            try:
-                held.destroy()
-            except Exception:  # noqa: BLE001 a buffer of a lost device has nothing to destroy
-                log.debug('destroying a readback buffer failed', exc_info=True)
-        try:
-            self.wgpu.destroy()
-        except Exception:  # noqa: BLE001 a device that is already lost has nothing left to destroy
-            log.debug('destroying the WebGPU device failed', exc_info=True)
+            release_or_log('a readback buffer', held.destroy)
+        release_or_log('the WebGPU device', self.wgpu.destroy)
         self._release_native()
 
     def _release_native(self) -> None:
@@ -1349,10 +1341,7 @@ class WebGPUDevice(Device):
         release = getattr(self.wgpu, '_release', None)
         if release is None:
             return
-        try:
-            release()
-        except Exception:  # noqa: BLE001 a device the driver already let go of has nothing to release
-            log.debug('releasing the WebGPU device failed', exc_info=True)
+        release_or_log('the WebGPU device and its queue', release)
 
 
 class _SamplerHandle(Sampler):

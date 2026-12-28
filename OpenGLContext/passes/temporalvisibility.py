@@ -34,6 +34,7 @@ from typing import Any, Optional
 import numpy as np
 
 from OpenGLContext.render import targets
+from OpenGLContext.render.backend import current_gl
 
 __all__ = ['QueryRing', 'ShapeVisibility', 'VisibilityPolicy', 'VisibilityTracker', 'camera_moved', 'near_spheres']
 
@@ -179,7 +180,7 @@ class QueryRing:
         try:
             query = self.free.pop() if self.free else targets.create_occlusion_queries(1)[0]
             query.begin()
-        except Exception as err:    # noqa: BLE001 whatever a driver refuses switches the option off and the frame is drawn
+        except (current_gl().api_error, RuntimeError) as err:
             self.failure = err
             return False
         self.active = (query, owner)
@@ -193,7 +194,7 @@ class QueryRing:
         self.active = None
         try:
             query.end()
-        except Exception as err:    # noqa: BLE001 as in begin
+        except (current_gl().api_error, RuntimeError) as err:
             self.failure = err
             return
         if keep:
@@ -217,7 +218,7 @@ class QueryRing:
                 self.free.append(query)
                 consume(owner, passed)
                 done += 1
-        except Exception as err:    # noqa: BLE001 as in begin
+        except (current_gl().api_error, RuntimeError) as err:
             self.failure = err
         return done
 

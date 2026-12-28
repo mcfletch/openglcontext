@@ -122,6 +122,7 @@ from OpenGLContext.passes.projectorpass import ProjectorsMixin
 from OpenGLContext.passes.lightclusterpass import ClusteredLightsMixin, shading_lights
 from OpenGLContext.passes.layerguard import LayerGuard
 from OpenGLContext.strictfailures import reraise_if_strict
+from OpenGLContext.render.backend import current_gl
 
 # MRT draw-buffer index carrying the packed object id (attachment 1).
 OBJECT_ID_ATTACHMENT = 1
@@ -140,7 +141,7 @@ def disable_object_id_blend() -> None:
     """
     try:
         immediate.disable_attachment_blend(OBJECT_ID_ATTACHMENT)
-    except Exception as err:
+    except current_gl().api_error as err:
         log.debug("indexed blend disable unavailable: %s", err)
 
 
@@ -1054,7 +1055,7 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
                             covered = stop
                             self.stats.draws -= stop - index - 1
                         replaying = True
-                    except Exception as err:
+                    except Exception as err:  # noqa: BLE001 one node's failure must not take the frame with it
                         planner.end_planned()
                         replaying = False
                         self.renderFailed('opaque', node, err)
@@ -1098,7 +1099,7 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
                     node.Render(mode=self)
                     if debugFrustum and bvolume:
                         bvolume.debugRender()
-                except Exception as err:
+                except Exception as err:  # noqa: BLE001 one node's failure must not take the frame with it
                     self.renderFailed('opaque', node, err)
                     self.recoverFromFailedDraw(shader)
                 finally:
@@ -1224,7 +1225,7 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
                                 self.applyZones(shader, path, tmatrix, bvolume, prog)
                             planner.draw_planned(found, index, bool(getattr(self, 'mirroredDraw', False)), self)
                             replaying = True
-                        except Exception as err:
+                        except Exception as err:  # noqa: BLE001 one node's failure must not take the frame with it
                             planner.end_planned()
                             replaying = False
                             self.renderFailed('transparent', node, err)
@@ -1259,7 +1260,7 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
                 node.RenderTransparent(mode=self)
                 if debugFrustum and bvolume:
                     bvolume.debugRender()
-            except Exception as err:
+            except Exception as err:  # noqa: BLE001 one node's failure must not take the frame with it
                 self.renderFailed('transparent', node, err)
                 self.recoverFromFailedDraw(shader)
             finally:
@@ -1660,7 +1661,7 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         if len(run) > 1:
             try:
                 drawn = self._drawInstanceRun(run, shader, prog)
-            except Exception as err:
+            except Exception as err:  # noqa: BLE001 one node's failure must not take the frame with it
                 self.renderFailed('instanced run', run[0], err)
                 self.recoverFromFailedDraw(shader)
                 self._group_runs_failed = True
@@ -1673,7 +1674,7 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         for group in run:
             try:
                 self._drawInstanceGroup(group, shader, prog, id_map)
-            except Exception as err:
+            except Exception as err:  # noqa: BLE001 one node's failure must not take the frame with it
                 self.renderFailed('instanced', group, err)
                 self.recoverFromFailedDraw(shader)
             else:
@@ -1785,7 +1786,8 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         try:
             service.scenery_changed( self.scene, self._pathGeneration )
             service.zones_changed( self.zones )
-        except Exception as err:
+        except Exception as err:  # noqa: BLE001 the physics service is the application's: the frame is drawn without its colliders
+            reraise_if_strict()
             log.warning( "Failure making the scene's colliders: %s", getTraceback( err ) )
 
     def selectLevels( self, matrix: Any ) -> None:
@@ -2018,18 +2020,15 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
             # renderer here means GL fell back to CPU software rendering (e.g. a
             # misconfigured container) -- warn loudly, since it silently caps
             # performance ~100x below the real GPU.
-            try:
-                device = RenderCapabilities.detect()
-                renderer = device.renderer or '?'
-                self._gl_renderer = renderer
-                log.info("GL vendor=%s renderer=%s version=%s", device.vendor or '?', renderer,
-                         '%d.%d' % device.version)
-                if any(s in renderer.lower() for s in ('llvmpipe', 'softpipe', 'swrast', 'software')):
-                    log.warning(
-                        "GL is running on a SOFTWARE rasteriser (%s) -- the GPU "
-                        "is not being used; rendering will be very slow.", renderer)
-            except Exception as err:
-                log.debug("Could not query GL driver strings: %s", err)
+            device = RenderCapabilities.detect()
+            renderer = device.renderer or '?'
+            self._gl_renderer = renderer
+            log.info("GL vendor=%s renderer=%s version=%s", device.vendor or '?', renderer,
+                     '%d.%d' % device.version)
+            if any(s in renderer.lower() for s in ('llvmpipe', 'softpipe', 'swrast', 'software')):
+                log.warning(
+                    "GL is running on a SOFTWARE rasteriser (%s) -- the GPU "
+                    "is not being used; rendering will be very slow.", renderer)
 
             # Colour is written already sRGB-encoded: the PBR shaders end
             # with an explicit linearToSRGB() and the legacy path outputs
@@ -2040,10 +2039,7 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
             # pass here enables it, so disabling it once on the first frame with
             # the context current is enough; a pass that turns it on owns
             # restoring it.
-            try:
-                immediate.set_srgb_framebuffer(False)
-            except Exception as err:
-                log.debug("sRGB framebuffer conversion not available to disable: %s", err)
+            immediate.set_srgb_framebuffer(False)
 
         if self._sel_id_map is not None:
             self._sel_id_map.next_frame()
@@ -2218,14 +2214,10 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
                     self.endTemporalDraw()
                     self.finishViews()
 
-                try:
-                    from OpenGLContext.scenegraph.pbrmesh import PBRMesh
-                    # Delete VAOs whose meshes were GC'd since last frame, now
-                    # that this context is current.
-                    PBRMesh.flush_pending_deletes(self)
-                except Exception:
-                    log.debug('deleting collected meshes\' vertex arrays failed',
-                              exc_info=True)
+                from OpenGLContext.scenegraph.pbrmesh import PBRMesh
+                # Delete VAOs whose meshes were GC'd since last frame, now
+                # that this context is current.
+                PBRMesh.flush_pending_deletes(self)
 
                 # Finalize MRT selection buffer: keep the id->path map for next
                 # frame's per-pixel pick lookups (read on demand from the FBO --
@@ -2322,11 +2314,8 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         culling never reaches the next view or the next frame. Nothing to do
         for a scene of VRML97 geometry alone.
         """
-        try:
-            from OpenGLContext.scenegraph.pbrmesh import PBRMesh
-            PBRMesh.reset_draw_state( self )
-        except Exception:
-            log.debug( 'resetting the mesh draw state failed', exc_info=True )
+        from OpenGLContext.scenegraph.pbrmesh import PBRMesh
+        PBRMesh.reset_draw_state( self )
 
     def _endView( self, frame: 'ViewFrame' ) -> None:
         """Undo what :meth:`_beginView` set that the next view must not inherit."""
@@ -2535,7 +2524,7 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
                     node.Render( mode = self )
                     if debugFrustum:
                         bvolume.debugRender( )
-                except Exception as err:
+                except Exception as err:  # noqa: BLE001 one node's failure must not take the frame with it
                     self.renderFailed( 'opaque', node, err )
     def renderTransparent( self, toRender: Sequence[Any] ) -> None:
         """Render the transparent geometry from toRender (in forward order)"""
@@ -2560,7 +2549,7 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
                         node.RenderTransparent( mode = self )
                         if debugFrustum:
                             bvolume.debugRender( )
-                    except Exception as err:
+                    except Exception as err:  # noqa: BLE001 one node's failure must not take the frame with it
                         self.renderFailed( 'transparent', node, err )
         finally:
             self.transparent = False
@@ -2602,7 +2591,7 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
                 self.compat.load_matrix( matrix )
                 try:
                     shape.RenderTransparent( mode = self )
-                except Exception as err:
+                except Exception as err:  # noqa: BLE001 one node's failure must not take the frame with it
                     self.renderFailed( 'deferred transparent', shape, err )
         finally:
             self._deferredTransparent = []

@@ -22,6 +22,7 @@ from OpenGLContext.passes.zoneprobes import CaptureSchedule, CaptureTarget, capt
 from OpenGLContext.render import state as render_state
 from OpenGLContext.scenegraph.imagebasedlight import ImageBasedLight
 from OpenGLContext.scenegraph.zone import ENVIRONMENT, PlacedZone
+from OpenGLContext.strictfailures import reraise_if_strict
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from OpenGLContext.passes.zonepass import ZonesMixin
@@ -288,7 +289,8 @@ class Zones:
         name = getattr(zone.zone, 'DEF', None) or 'unnamed'
         try:
             drawn = self._drawCapture(zone, faces, frames, lighting, whole)
-        except Exception:
+        except Exception:  # noqa: BLE001 one zone's failure leaves the other zones' probes
+            reraise_if_strict()
             # One zone's capture failing leaves the others' probes, and the
             # zone reads the scene's environment until the probes are lost.
             log.exception('zone %r capture failed; it is lit by the scene\'s '

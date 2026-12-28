@@ -25,6 +25,7 @@ from typing import Any, Optional
 import numpy as np
 
 from OpenGLContext import diskcache, renderoptions
+from OpenGL.error import Error
 
 __all__ = ['ENVIRONMENT', 'LIMIT', 'ProgramBinaries', 'directory']
 
@@ -105,7 +106,7 @@ class ProgramBinaries:
         try:
             api.glProgramBinary(program, int(entry.meta['format']), binary, int(binary.size))
             linked = bool(int(api.glGetProgramiv(program, api.GL_LINK_STATUS)))
-        except Exception as error:
+        except (Error, KeyError, ValueError) as error:
             log.info('a kept program binary was not loaded: %s', error)
             linked = False
         if not linked:
@@ -123,7 +124,7 @@ class ProgramBinaries:
             length = np.zeros(1, dtype=np.int32)
             kind = np.zeros(1, dtype=np.uint32)
             api.glGetProgramBinary(program, size, length, kind, binary)
-        except Exception as error:
+        except (Error, TypeError, ValueError) as error:
             log.info('the driver gave no program binary: %s', error)
             return False
         if int(length[0]) <= 0:

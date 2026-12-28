@@ -78,6 +78,7 @@ from OpenGLContext.passes.zonelayers import MAX_ZONE_LAYERS, ZonePack
 from OpenGLContext.scenegraph.skinning import PREVIOUS_PALETTE_UNIT, SKIN_PALETTE_UNIT, palette_supported
 from OpenGLContext.scenegraph.winding import apply_winding_cull
 from OpenGLContext.passes.disposal import release_or_log
+from OpenGLContext.render.backend import current_gl
 
 log = logging.getLogger(__name__)
 
@@ -1080,7 +1081,7 @@ class PBRShaderProgram(ShapeDrawMixin, SceneShaderProgram):
                 else:
                     return None
             program = _compile_shadow_frag(*arguments, **options)
-        except Exception as err:
+        except (current_gl().api_error, RuntimeError) as err:
             self._refused(key, err)
             return None
         return self._install(key, program, parts)
@@ -1093,7 +1094,7 @@ class PBRShaderProgram(ShapeDrawMixin, SceneShaderProgram):
         del self._pending[key]
         try:
             program = future.result()
-        except Exception as err:
+        except (current_gl().api_error, RuntimeError) as err:
             self._refused(key, err)
             return None
         return self._install(key, program, parts)
@@ -1239,7 +1240,7 @@ class PBRShaderProgram(ShapeDrawMixin, SceneShaderProgram):
             self._base = self._selected = self._current_variant(self._features_of(fixed, parts))
             log.info("PBR shader program compiled successfully")
             return True
-        except Exception as err:
+        except (current_gl().api_error, RuntimeError) as err:
             log.error("Failed to compile PBR shader: %s", err)
             self._compiled = True
             self._clear_programs()  # null every handle; leave _ok False
@@ -1249,7 +1250,7 @@ class PBRShaderProgram(ShapeDrawMixin, SceneShaderProgram):
         """``build()``'s program, or None where it does not compile, which is logged"""
         try:
             return cast('Optional[int]', build())
-        except Exception as err:
+        except (current_gl().api_error, RuntimeError) as err:
             log.error("Failed to compile the %s shader: %s", label, err)
             return None
 
@@ -1448,7 +1449,7 @@ class PBRShaderProgram(ShapeDrawMixin, SceneShaderProgram):
                     self.MAX_SHADOW_LIGHTS, self.shadow_cube_array, views=views,
                     strategy=strategy, extra_defines=self._light_defines()),
             }
-        except Exception as err:
+        except (current_gl().api_error, RuntimeError) as err:
             log.error("Failed to compile the PBR programs for %d views: %s", views, err)
             return {}
 
