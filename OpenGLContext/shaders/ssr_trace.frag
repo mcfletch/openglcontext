@@ -16,6 +16,7 @@ layout(std140) uniform SsrBlock {
     vec4 params;          // x: roughness above which there is no reflection, y: thickness in metres, z: frame, w: reach in metres
     vec4 sizes;           // xy: one texel of the scene, zw: one texel of this target
     vec4 history;         // x: 1 where there is a frame before, y: iterations the trace may take, z: the top level of the traversal
+    vec4 lobe;            // read by ssr_resolve.frag
 };
 
 uniform sampler2D sceneDepth;

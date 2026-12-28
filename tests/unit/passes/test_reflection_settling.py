@@ -98,6 +98,28 @@ def test_a_frame_with_no_ray_scene_to_tell_a_change_by_is_never_still():
         assert not settling.still
 
 
+def test_a_rough_surfaces_walked_rays_weigh_what_a_traced_ones_do():
+    """Each is one sample of the lobe, so a moving view averages as many of them."""
+    settling = ReflectionSettling()
+    for number in range(40):
+        settling.frame(moved(0.1 * number), None)
+    assert settling.lobe_weight == TRACED_MOVING_FRAME
+    for _ in range(40):
+        settling.frame(moved(3.9), None)
+    assert settling.lobe_weight == CHANGING_FRAME
+
+
+def test_a_rough_surfaces_first_walked_rays_are_averaged_evenly():
+    settling = ReflectionSettling()
+    weights = []
+    for number in range(8):
+        settling.frame(moved(0.1 * number), None)
+        weights.append(settling.lobe_weight)
+    assert weights == pytest.approx([1.0 / (number + 1) for number in range(8)])
+    settling.reset()
+    assert settling.lobe_weight == 1.0
+
+
 def test_a_view_is_still_from_its_second_frame_alike():
     settling = ReflectionSettling()
     settling.frame(CAMERA, 0)

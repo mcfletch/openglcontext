@@ -17,6 +17,7 @@ layout(std140) uniform SsrBlock {
     vec4 params;
     vec4 sizes;
     vec4 history;         // x: 1 where there is a frame before, y: iterations, z: top level, w: weight of the new frame
+    vec4 lobe;            // x: weight of the new frame on a rough surface
 };
 
 uniform sampler2D sceneDepth;
@@ -112,9 +113,9 @@ void main() {
 
     // The rays of a rough lobe that all met something do not show that every ray would: some are taken to have met
     // nothing, and as many to have met what the others did, in the spread the frame before is held to.
-    float lobe = smoothstep(SSR_MIRROR_ROUGHNESS, SSR_LOBE_ROUGHNESS, roughness);
+    float roughLobe = smoothstep(SSR_MIRROR_ROUGHNESS, SSR_LOBE_ROUGHNESS, roughness);
     vec4 hitColour = vec4(mean.rgb / max(hits, 1.0), 1.0);
-    float unseen = lobe * SSR_UNSEEN_RAYS;
+    float unseen = roughLobe * SSR_UNSEEN_RAYS;
     float counted = max(near + 2.0 * unseen, 1.0);
     mean = (mean + unseen * hitColour) / counted;
     moment = (moment + unseen * hitColour * hitColour) / counted;
@@ -130,8 +131,11 @@ void main() {
                                  historyTolerance(before.w, footprint, N), found);
         if (found) {
             vec4 spread = SSR_HISTORY_SIGMAS * sqrt(max(moment - mean * mean, vec4(0.0))) + 0.02;
-            earlier = clamp(earlier, mean - spread, mean + spread);
-            filtered = total > 0.0 ? mix(earlier, filtered, history.w) : earlier;
+            // A mirror's reflection slides with the camera and is held to the rays about the pixel.  So few of a rough
+            // lobe's rays find a small bright thing that the rays about a pixel often all miss it, or all meet it: held
+            // to them, the history would show each frame's pattern of rays, so a rough surface's is kept.
+            earlier = mix(clamp(earlier, mean - spread, mean + spread), earlier, roughLobe);
+            filtered = total > 0.0 ? mix(earlier, filtered, mix(history.w, lobe.x, roughLobe)) : earlier;
         }
     }
     frag = filtered;

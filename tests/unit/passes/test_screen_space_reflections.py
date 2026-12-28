@@ -12,7 +12,7 @@ from OpenGLContext.passes.screenspacereflections import ScreenSpaceReflections
 from OpenGLContext.render import resources
 from OpenGLContext.render.device import FilterMode, MipmapMode, SamplerDescription, TextureDescription, TextureFormat, TextureUsage, WrapMode
 from OpenGLContext.testing.glcontext import gl_available, hidden_window
-from tests.helpers.ambient_occlusion import PROJECTION, SIZE, read
+from tests.helpers.ambient_occlusion import PROJECTION, SIZE, WALL_DISTANCE, read
 from tests.helpers.screen_space_reflections import expected, make_texture, picture, upload
 
 
@@ -146,3 +146,55 @@ def test_a_still_view_of_a_rough_floor_settles(window):
         buffers.delete()
         for each in (depth_tex, shown, scene):
             each.delete()
+
+
+def lamp_in_a_rough_floor(step, lit_frames, dark_frames=0):
+    """The red of ``lit_frames`` frames of a rough floor with a lamp on the wall and ``dark_frames`` more with it out, and the floor's pixels
+    that show it. The camera moves by ``step`` a frame."""
+    depth_tex, buffers, hit, world, _normal = upload(0.45)
+    on_wall = hit & (np.abs(world[..., 2] + WALL_DISTANCE) < 1e-6)
+    lamp = np.zeros((SIZE, SIZE, 3), 'f4')
+    lamp[on_wall & (np.abs(world[..., 0]) < 0.25) & (np.abs(world[..., 1] - 0.8) < 0.25)] = 20.0
+    shown, dark, scene = make_texture(lamp), make_texture(np.zeros_like(lamp)), make_texture(np.zeros_like(lamp))
+    reflections = ScreenSpaceReflections()
+    try:
+        reflections.remember(shown, PROJECTION)
+        frames = []
+        for frame in range(lit_frames + dark_frames):
+            if frame == lit_frames:
+                reflections.remember(dark, PROJECTION)
+            camera = PROJECTION.copy()
+            camera[3, 0] += step * frame
+            corrected, _specular = reflections.apply(scene, depth_tex, buffers, PROJECTION, np.identity(4), camera, 0.6, frame=frame)
+            frames.append(read(corrected, 4, SIZE)[..., 0].copy())
+        picture = np.stack(frames)
+        mean = picture[lit_frames // 2:lit_frames].mean(axis=0)
+        floor = hit & ~on_wall
+        return picture, floor & (mean > 0.05 * mean[floor].max())
+    finally:
+        reflections.release()
+        buffers.delete()
+        for each in (depth_tex, shown, dark, scene):
+            each.delete()
+
+
+@pytest.mark.parametrize('step', [0.0, 1e-4], ids=['still', 'moving'])
+def test_a_lamps_reflection_in_a_rough_floor_does_not_shimmer(window, step):
+    """Few of a lobe's rays find a lamp, so the rays about a pixel often all miss it: the history averages them."""
+    picture, lit = lamp_in_a_rough_floor(step, 64)
+    assert lit.sum() > 200
+    settled = picture[32:, lit]
+    assert settled.std(axis=0).mean() / settled.mean() < 0.25
+
+
+def test_a_lamps_reflection_in_a_rough_floor_is_as_bright_in_a_moving_view_as_in_a_still_one(window):
+    still, lit = lamp_in_a_rough_floor(0.0, 64)
+    moving, _lit = lamp_in_a_rough_floor(1e-4, 64)
+    assert moving[32:, lit].mean() == pytest.approx(still[32:, lit].mean(), rel=0.1)
+
+
+@pytest.mark.parametrize('step', [0.0, 1e-4], ids=['still', 'moving'])
+def test_a_lamp_that_goes_out_leaves_a_rough_floor(window, step):
+    picture, lit = lamp_in_a_rough_floor(step, 64, 48)
+    settled = picture[32:64, lit].mean()
+    assert picture[-1, lit].mean() / settled < 0.06

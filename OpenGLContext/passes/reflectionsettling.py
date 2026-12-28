@@ -40,7 +40,8 @@ class ReflectionSettling:
 
     A frame with no ray scene, whose version is None, is never still: what moves on its screen is not counted.  While
     its camera stays it averages as a changing view does, with the history held to the rays about the pixel; while it
-    moves it weighs :data:`~OpenGLContext.passes.screenspacereflections.NEW_FRAME` (``moving``).
+    moves it weighs :data:`~OpenGLContext.passes.screenspacereflections.NEW_FRAME` (``moving``).  Those are a mirror's
+    weights; a rough surface's is :attr:`lobe_weight`, and its history is kept as it is.
     """
 
     def __init__(self, moving: float = NEW_FRAME, least: float = SETTLED_FRAME,
@@ -55,6 +56,9 @@ class ReflectionSettling:
         self._still = 0
         self._camera_still = 0
         self._anchored = False
+        #: What the last frame's rays weigh on a rough surface where they were walked on the screen: such a ray is one
+        #: sample of the lobe, as a traced one is, and a mirror's is not.
+        self.lobe_weight = 1.0
         #: The frames counted since the view was made or reset.
         self._age = 0
         self._counted = False
@@ -79,6 +83,8 @@ class ReflectionSettling:
         self._still = 0 if moved or version is None or version != self._version else self._still + 1
         self._anchored = moved and self._camera is not None and version is not None and version == self._version
         self._camera, self._version = camera, version
+        self.lobe_weight = max(
+            min(self.traced_moving, max(self.changing, 1.0 / (self._camera_still + 1))), 1.0 / (age + 1))
         if version is None:
             if moved:
                 return self.moving
@@ -95,6 +101,7 @@ class ReflectionSettling:
         """Forget the view, as releasing the pass does."""
         self._camera = self._version = None
         self._still = self._camera_still = self._age = 0
+        self.lobe_weight = 1.0
         self._counted = self._anchored = False
 
     @property

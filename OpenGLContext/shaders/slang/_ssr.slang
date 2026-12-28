@@ -14,6 +14,7 @@ struct Ssr {
     float4 traced;                 // x: 1 where the rays are traced by ray query, which a ray that finds nothing has left the scene, y: 1 where the rays are filtered,
                                    // z: 1 where half the pixels trace a frame, in a checkerboard, w: 1 where the camera and the ray scene are the frame before's,
                                    // 2 where the ray scene is and the camera has moved, 0 where the ray scene changed
+    float4 lobe;                   // x: weight of the new frame of the rays walked on the screen, on a rough surface
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<Ssr> ssr;

@@ -51,8 +51,8 @@ from OpenGLContext.passes.reflectionsettling import ReflectionSettling
 __all__ = ['BLOCK_BYTES', 'FILTER', 'FORMATS', 'HiZPair', 'DepthPyramid', 'ScreenReflections', 'block', 'has_pair',
            'hiz_of', 'unsupported_reason']
 
-#: The bytes of the uniform block the draws read: three matrices and four vectors.
-BLOCK_BYTES = 3 * 64 + 4 * 16
+#: The bytes of the uniform block the draws read: three matrices and five vectors.
+BLOCK_BYTES = 3 * 64 + 5 * 16
 
 #: The formats the pass renders to besides the G-buffer's: the pyramid and the kept depth are 32-bit float, the rest
 #: 16-bit.
@@ -79,7 +79,8 @@ def block(projection: np.ndarray, eye_to_previous: np.ndarray, size: tuple[int, 
           max_roughness: float,
           thickness: float, number: int, reach: float, usable: bool, top_level: int, new_frame: float,
           traced_rays: bool = False,
-          filtered: bool = True, checkerboard: bool = False, still: bool = False, anchored: bool = False) -> bytes:
+          filtered: bool = True, checkerboard: bool = False, still: bool = False, anchored: bool = False,
+          lobe_weight: float = 1.0) -> bytes:
     """The uniform block of a frame ``size`` pixels across and high whose rays are ``traced`` of it.
 
     ``projection`` is the row-vector matrix the frame was drawn with, ``eye_to_previous`` takes the eye of this frame to
@@ -88,7 +89,8 @@ def block(projection: np.ndarray, eye_to_previous: np.ndarray, size: tuple[int, 
     ``new_frame`` is the weight of this frame's rays against the frames before.  ``still`` says the camera and the ray
     scene are the frame before's (:class:`~OpenGLContext.passes.reflectionsettling.ReflectionSettling`), where the
     filter takes the frame before as it is, and ``anchored`` that the ray scene is and the camera has moved, where it
-    keeps the history of a rough surface; otherwise the history is held to the rays about the pixel.
+    keeps the history of a rough surface; otherwise the history is held to the rays about the pixel.  Rays walked on the
+    screen weigh ``lobe_weight`` on a rough surface, whose history is kept whatever moved.
     """
     matrix = np.asarray(projection, dtype=np.float64)
     return (framescene.matrix_bytes(framescene.inverse_of(matrix)) + framescene.matrix_bytes(matrix)
@@ -97,7 +99,8 @@ def block(projection: np.ndarray, eye_to_previous: np.ndarray, size: tuple[int, 
                 (1.0 / size[0], 1.0 / size[1], 1.0 / traced[0], 1.0 / traced[1]),
                 (1.0 if usable else 0.0, float(ITERATIONS), float(top_level), new_frame),
                 (1.0 if traced_rays else 0.0, 1.0 if filtered else 0.0, 1.0 if checkerboard else 0.0,
-                 1.0 if still else 2.0 if anchored else 0.0)],
+                 1.0 if still else 2.0 if anchored else 0.0),
+                (lobe_weight, 0.0, 0.0, 0.0)],
                dtype=np.float32).tobytes())
 
 
@@ -333,7 +336,7 @@ class ScreenReflections:
                        max_roughness,
                        thickness, number, reach, usable, levels, weight, traced_frame is not None, FILTER, checkerboard,
                        self._settling.still,
-                       self._settling.anchored)
+                       self._settling.anchored, self._settling.lobe_weight)
         # With no frame before, the trace stops at its first test and reads neither history texture.
         history = self.history.texture if usable and self.history.texture is not None else scene
         history_depth = earlier if usable and earlier is not None else pyramid

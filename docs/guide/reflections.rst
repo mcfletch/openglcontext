@@ -455,11 +455,17 @@ The filtered value is then blended with the filtered result of the frame before,
    :lineno-match:
    :caption: OpenGLContext/shaders/slang/ssr_resolve.slang, the history
 
-The pixel's eye-space position goes through ``eye_to_previous`` and the previous filtered texture is sampled there. The history is not trusted
-as it is. It is clamped to the mean of the 3 by 3 rays around the pixel plus or minus 1.5 standard deviations (and 0.02), the neighbourhood
-clamp that TAA uses. History that disagrees with what the surface now shows (a surface that changed under it) is pulled to the new rays' range, which is the
-history rejection. The blend weight of the new frame is ``NEW_FRAME`` = 0.3 while the camera moves; while it stays the frames are averaged, down to
-1/16 (``ReflectionSettling``).
+The pixel's eye-space position goes through ``eye_to_previous`` and the previous filtered texture is sampled there. What happens to that history
+depends on the roughness, with a smooth step between ``SSR_MIRROR_ROUGHNESS`` = 0.08 and ``SSR_LOBE_ROUGHNESS`` = 0.2:
+
+* A mirror's history is clamped to the mean of the 3 by 3 rays around the pixel plus or minus 1.5 standard deviations (and 0.02), the neighbourhood
+  clamp that TAA uses. Its reflection slides over the surface as the camera moves, and the clamp pulls history that disagrees with what the surface
+  now shows to the new rays' range. The blend weight of the new frame is ``NEW_FRAME`` = 0.3 while the camera moves; while it stays the frames are
+  averaged, down to 1/16.
+* A rough surface's history is kept as it is. A ray is one sample of the lobe, and the nine rays around a pixel often all miss a window or a lamp, or
+  all meet it: clamped to them, the floor under a bright window shows each frame's pattern of rays as scales that change with every step. The new
+  frame weighs 1/12 while the camera moves and down to 1/16 while it stays (``ReflectionSettling.lobe_weight``). A light that goes out leaves
+  such a surface over about 45 frames, after which 5% of its reflection is left, and the reflection of something that moves trails it by as much.
 
 Two textures ``filtered0`` and ``filtered1`` alternate as write target and history, so the pass never reads the texture it writes. A resize
 resets the history. ``screenreflections.FILTER`` = False switches the filter and the accumulation off for measuring. A rough floor

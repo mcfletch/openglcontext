@@ -117,6 +117,8 @@ float4 resolve_fragment(Screen input) : SV_Target {
         float2 before_uv = history_uv(previous_uv, ssr.sizes.xy, held);
         bool still = ssr.traced.w > 0.5 && ssr.traced.w < 1.5;
         bool anchored = ssr.traced.w > 1.5;
+        bool walked = ssr.traced.x < 0.5;
+        float weight = walked ? lerp(ssr.history.w, ssr.lobe.x, lobe) : ssr.history.w;
         float4 earlier;
         bool found = true;
         if (still) {
@@ -127,14 +129,16 @@ float4 resolve_fragment(Screen input) : SV_Target {
             earlier = history_at(before_uv, before.w, history_tolerance(before.w, footprint, n), 0.0, found);
             // Where only the camera has moved, a rough surface reflects what it did: its history is kept.  A mirror's reflection
             // slides with the camera, and anything's changes with the world: there it is held to the mean and spread of the rays
-            // about the pixel.
-            float loose = anchored ? lobe : 0.0;
+            // about the pixel.  So few of a rough lobe's rays find a small bright thing that the rays about a pixel often all
+            // miss it, or all meet it: held to them, the history would show each frame's pattern of rays.  A screen's walk is
+            // not told what moved, and keeps a rough surface's history through it.
+            float loose = anchored || walked ? lobe : 0.0;
             if (found && loose < 1.0) {
                 float4 spread = SSR_HISTORY_SIGMAS * sqrt(max(moment - mean * mean, float4(0.0))) + 0.02;
                 earlier = lerp(clamp(earlier, mean - spread, mean + spread), earlier, loose);
             }
         }
-        if (found) filtered = total > 0.0 ? lerp(earlier, filtered, ssr.history.w) : earlier;
+        if (found) filtered = total > 0.0 ? lerp(earlier, filtered, weight) : earlier;
     }
     return filtered;
 }

@@ -149,6 +149,7 @@ SSR = REGISTRY.define('SsrBlock', LOCAL_BINDINGS, [
     UniformField('params', UniformType.VEC4),
     UniformField('sizes', UniformType.VEC4),
     UniformField('history', UniformType.VEC4),
+    UniformField('lobe', UniformType.VEC4),
 ])
 
 #: ``passes/screenspacegi.py``: the search, the filter and the correction of one frame.

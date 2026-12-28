@@ -16,6 +16,7 @@ layout(std140) uniform SsrBlock {
     vec4 params;
     vec4 sizes;
     vec4 history;
+    vec4 lobe;            // read by ssr_resolve.frag
 };
 
 uniform sampler2D scene;

@@ -160,6 +160,7 @@ class ScreenSpaceReflections:
             'history': (1.0 if usable else 0.0, float(ITERATIONS), float(current_hiz.levels),
                         self._settling.frame(model_projection, None)),
         }
+        values['lobe'] = (self._settling.lobe_weight, 0.0, 0.0, 0.0)
 
         # With no frame before, the trace stops at its first test and reads neither history texture
         history = self.history.texture if usable and self.history.texture is not None else scene
