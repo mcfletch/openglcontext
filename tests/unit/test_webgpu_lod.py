@@ -47,9 +47,8 @@ def is_blue(pixel):
     return pixel[2] > pixel[0] + 40 and pixel[2] > pixel[1] + 40
 
 
-@pytest.mark.usefixtures('webgpu_is_available')
+@pytest.mark.needs_api('webgpu')
 class TestAFrameDrawnSmallerThanTheWindow:
-    @pytest.mark.needs_api('webgpu')
     def test_a_coverage_node_draws_the_coarser_level_its_fewer_pixels_ask_for(self):
         def chosen(scale):
             node = basenodes.ScreenCoverageLOD(level=scenes.levels(), screenCoverage=[0.25, 0.15, 0.0], radius=1.0)
@@ -58,16 +57,14 @@ class TestAFrameDrawnSmallerThanTheWindow:
         assert is_red(full) and is_green(half) and is_blue(quarter), (full, half, quarter)
 
 
-@pytest.mark.usefixtures('webgpu_is_available')
+@pytest.mark.needs_api('webgpu')
 class TestWhatEditingDoes:
-    @pytest.mark.needs_api('webgpu')
     def test_a_node_moved_away_changes_level_in_the_next_frame(self):
         node = basenodes.LOD(level=scenes.levels(), range=[10.0, 20.0])
         mover = basenodes.Transform(children=[node])
         near, far = frames([scenes.seen_from(5.0), scenes.sun(), mover], [None, lambda: setattr(mover, 'translation', (0, 0, -9.0))])
         assert is_red(near) and is_green(far)
 
-    @pytest.mark.needs_api('webgpu')
     def test_a_camera_that_moves_changes_the_level(self):
         node = basenodes.LOD(level=scenes.levels(), range=[10.0, 20.0])
         with scene_context([scenes.seen_from(5.0), scenes.sun(), node], size=SIZE, api='webgpu', ibl='off', tessellationLOD=False) as context:
@@ -78,25 +75,21 @@ class TestWhatEditingDoes:
                 far = centre(drawn_image(context))
         assert is_red(near) and is_green(far)
 
-    @pytest.mark.needs_api('webgpu')
     def test_the_ranges_of_the_node(self):
         node = basenodes.LOD(level=scenes.levels(), range=[10.0, 20.0])
         before, after = frames([scenes.seen_from(5.0), scenes.sun(), node], [None, lambda: setattr(node, 'range', [2.0, 20.0])])
         assert is_red(before) and is_green(after)
 
-    @pytest.mark.needs_api('webgpu')
     def test_the_coverage_of_a_node(self):
         node = basenodes.ScreenCoverageLOD(level=scenes.levels(), screenCoverage=[0.3, 0.1, 0.02], radius=1.0)
         before, after = frames([scenes.seen_from(3.0), scenes.sun(), node], [None, lambda: setattr(node, 'screenCoverage', [9.0, 0.1, 0.02])])
         assert is_red(before) and is_green(after)
 
-    @pytest.mark.needs_api('webgpu')
     def test_a_node_below_every_coverage_is_not_drawn(self):
         node = basenodes.ScreenCoverageLOD(level=scenes.levels(), screenCoverage=[0.9, 0.8, 0.7], radius=1.0)
         (found,) = frames([scenes.seen_from(6.0), scenes.sun(), node], [None])
         assert found.sum() == 0
 
-    @pytest.mark.needs_api('webgpu')
     def test_a_level_that_was_a_group_is_drawn_whole(self):
         group = basenodes.Group(children=[scenes.lit(basenodes.Sphere(radius=1.0), (0.9, 0.15, 0.1)),
                                           basenodes.Transform(translation=(0, 0, -3), children=[scenes.lit(basenodes.Box(), (0.1, 0.8, 0.2))])])
@@ -104,7 +97,6 @@ class TestWhatEditingDoes:
         (found,) = frames([scenes.seen_from(5.0), scenes.sun(), node], [None])
         assert is_red(found)
 
-    @pytest.mark.needs_api('webgpu')
     def test_each_level_is_drawn_once_before_the_node_chooses_by_distance(self):
         node = basenodes.LOD(level=scenes.levels(), range=[10.0, 20.0])
         seen = []
@@ -116,7 +108,6 @@ class TestWhatEditingDoes:
         assert [is_red(each) for each in seen[:3]] == [True, False, False] and is_green(seen[1]) and not is_red(seen[2])
         assert is_red(final), 'then the level its distance names'
 
-    @pytest.mark.needs_api('webgpu')
     def test_a_frame_that_changes_a_level_walks_what_holds_the_node_again_once(self):
         node = basenodes.LOD(level=scenes.levels(), range=[10.0, 20.0])
         with scene_context([scenes.seen_from(5.0), scenes.sun(), node], size=SIZE, api='webgpu', ibl='off') as context:
@@ -131,7 +122,6 @@ class TestWhatEditingDoes:
                 webgpuscene._walk_part = real
         assert walks == [1]
 
-    @pytest.mark.needs_api('webgpu')
     def test_a_frame_that_changes_no_level_does_not_walk_the_scene(self):
         node = basenodes.LOD(level=scenes.levels(), range=[10.0, 20.0])
         with scene_context([scenes.seen_from(5.0), scenes.sun(), node], size=SIZE, api='webgpu', ibl='off') as context:

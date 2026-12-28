@@ -179,7 +179,7 @@ def entry_of(description, stage):
     return None if found is None else found.entry
 
 
-@pytest.mark.usefixtures('webgpu_is_available')
+@pytest.mark.needs_api('webgpu')
 class TestWhatTheDrawsCarry:
     def draws_of(self, children, **definition):
         from OpenGLContext.passes.renderpass import webgpu_pass
@@ -193,7 +193,6 @@ class TestWhatTheDrawsCarry:
     def index_of(self, draw):
         return int(np.frombuffer(draw.block[-12:-8], dtype=np.float32)[0])
 
-    @pytest.mark.needs_api('webgpu')
     def test_the_draws_in_a_local_fog_share_a_state_and_the_others_have_none(self):
         fog = LocalFog(color=(1, 0, 0), visibilityRange=9.0)
         inside = [emissive_ball(), emissive_ball()]
@@ -204,20 +203,17 @@ class TestWhatTheDrawsCarry:
         assert sorted(indices) == [0, 1, 1]
         assert pass_.report().states == 2
 
-    @pytest.mark.needs_api('webgpu')
     def test_a_scene_with_none_of_them_has_the_empty_table_and_no_sources(self):
         planned, pass_ = self.draws_of([seen_from_six(), emissive_ball()])
         assert pass_.report().states == 1 and pass_.last_view.view.sources is None
         assert all(self.index_of(d) == 0 for d in planned.draws_of_shapes)
 
-    @pytest.mark.needs_api('webgpu')
     def test_a_disabled_fog_and_a_disabled_plane_give_a_draw_nothing(self):
         group = basenodes.Group(children=[LocalFog(enabled=False), x3dnodes.ClipPlane(enabled=False), emissive_ball()])
         planned, pass_ = self.draws_of([seen_from_six(), group])
         assert pass_.report().states == 1
         assert not any(d.clipped for d in planned.draws_of_shapes)
 
-    @pytest.mark.needs_api('webgpu')
     def test_a_clipped_caster_is_drawn_alone_by_its_own_pipeline_in_every_map(self):
         planned, _pass = self.draws_of(scenes.a_clipped_shadow(), shadowCascades=2)
         clipped = [d for layer in planned.map_draws() for d in layer if d.clipped]
@@ -225,7 +221,6 @@ class TestWhatTheDrawsCarry:
         assert all(d.kind == 'shadow' and not d.instanced for d in clipped)
         assert all(self.index_of(d) == 1 for d in clipped), 'each map reads the planes of the ball'
 
-    @pytest.mark.needs_api('webgpu')
     def test_a_shape_of_no_state_is_still_drawn_instanced_beside_ones_that_have_it(self):
         group = basenodes.Group(children=[x3dnodes.ClipPlane(plane=(1, 0, 0, 5)), *[emissive_ball(0.2) for _ in range(5)]])
         outside = [emissive_ball(0.2) for _ in range(5)]
@@ -233,7 +228,7 @@ class TestWhatTheDrawsCarry:
         assert sum(1 for d in planned.draws if d.instanced) >= 1
 
 
-@pytest.mark.usefixtures('webgpu_is_available')
+@pytest.mark.needs_api('webgpu')
 class TestEditingAnInput:
     """Each field a draw's state is made from, set, changes the next frame."""
 
@@ -241,32 +236,27 @@ class TestEditingAnInput:
         fog = LocalFog(color=(1, 0, 0), visibilityRange=9.0)
         return fog, [seen_from_six(), basenodes.Group(children=[fog, emissive_ball()])]
 
-    @pytest.mark.needs_api('webgpu')
     def test_a_local_fogs_colour(self):
         fog, scene = self.fogged_ball()
         before, after = edited(scene, lambda: setattr(fog, 'color', (0, 0, 1)))
         assert pixel(before)[0] > pixel(before)[2] and pixel(after)[2] > pixel(after)[0]
 
-    @pytest.mark.needs_api('webgpu')
     def test_a_local_fogs_range(self):
         fog, scene = self.fogged_ball()
         before, after = edited(scene, lambda: setattr(fog, 'visibilityRange', 1.0))
         assert pixel(after).tolist() == [255, 0, 0], 'fogged to its colour'
         assert pixel(before)[1] > 100, 'a range of 9 leaves the ball most of its colour'
 
-    @pytest.mark.needs_api('webgpu')
     def test_a_local_fogs_type(self):
         fog, scene = self.fogged_ball()
         before, after = edited(scene, lambda: setattr(fog, 'fogType', 'EXPONENTIAL'))
         assert np.abs(before - after).max() > 20
 
-    @pytest.mark.needs_api('webgpu')
     def test_a_local_fog_that_is_switched_off(self):
         fog, scene = self.fogged_ball()
         before, after = edited(scene, lambda: setattr(fog, 'enabled', False))
         assert pixel(before)[1] < 150 and pixel(after).min() > 200, 'the fog is gone'
 
-    @pytest.mark.needs_api('webgpu')
     def test_a_clip_planes_plane_and_whether_it_is_enabled(self):
         plane = x3dnodes.ClipPlane(plane=(1, 0, 0, 0))
         scene = [seen_from_six(), basenodes.Group(children=[plane, emissive_ball()])]
@@ -283,7 +273,6 @@ class TestEditingAnInput:
         assert pixel(other, 10).min() > 200 and pixel(other, 38).max() < 5
         assert pixel(whole, 10).min() > 200 and pixel(whole, 38).min() > 200
 
-    @pytest.mark.needs_api('webgpu')
     def test_a_fog_coordinates_depths(self):
         depths = x3dnodes.FogCoordinate(depth=[0.0, 0.0, 0.0, 0.0])
         sheet = meshgeometry.IndexedTriangleSet(
@@ -295,14 +284,12 @@ class TestEditingAnInput:
         before, after = edited(scene, lambda: setattr(depths, 'depth', [1.0, 1.0, 1.0, 1.0]))
         assert pixel(before)[0] > 200 and pixel(after)[2] > 200 and pixel(after)[0] < 50
 
-    @pytest.mark.needs_api('webgpu')
     def test_the_grids_intensity(self):
         grid = scenes.baked_grid()
         scene = [scenes.no_headlight(), grid, scenes.physical_ball((0, 0, 0))]
         before, after = edited(scene, lambda: setattr(grid, 'intensity', 3.0))
         assert pixel(after).sum() > pixel(before).sum() + 30
 
-    @pytest.mark.needs_api('webgpu')
     def test_a_billboards_axis(self):
         card = basenodes.Shape(appearance=basenodes.Appearance(material=basenodes.Material(diffuseColor=(0, 0, 0), emissiveColor=(1, 1, 1))),
                                geometry=meshgeometry.IndexedTriangleSet(
@@ -339,7 +326,7 @@ class TestShaderFeatures:
             assert 'static const uint %s = %du;' % (name, bit) in source
 
 
-@pytest.mark.usefixtures('webgpu_is_available')
+@pytest.mark.needs_api('webgpu')
 class TestPipelinesAreMadeForWhatTheirDrawsRead:
     """A lit pipeline compiles out the state reads, the planes, the zones and the mirror that none of its draws has."""
 
@@ -370,27 +357,22 @@ class TestPipelinesAreMadeForWhatTheirDrawsRead:
         return [int(description.constants['FEATURES']) for description in made
                 if entry_of(description, ShaderStage.FRAGMENT) in ('fragment_main', 'fragment_instanced')]
 
-    @pytest.mark.needs_api('webgpu')
     def test_a_plain_scene_is_drawn_with_none(self):
         assert self.lit_features([seen_from_six(), emissive_ball()]) == {0}
 
-    @pytest.mark.needs_api('webgpu')
     def test_a_clipped_shape_reads_the_state_and_its_planes_and_a_plain_one_beside_it_none(self):
         group = basenodes.Group(children=[x3dnodes.ClipPlane(plane=(1, 0, 0, 0)), emissive_ball()])
         found = self.lit_features([seen_from_six(), group, basenodes.Transform(translation=(0, 3, 0), children=[emissive_ball(0.2)])])
         assert found == {0, webgpustate.READS_STATE | webgpustate.CLIPS}
 
-    @pytest.mark.needs_api('webgpu')
     def test_a_local_fog_reads_the_state_alone(self):
         group = basenodes.Group(children=[LocalFog(color=(1, 0, 0), visibilityRange=9.0), emissive_ball()])
         assert self.lit_features([seen_from_six(), group]) == {webgpustate.READS_STATE}
 
-    @pytest.mark.needs_api('webgpu')
     def test_a_pbr_material_without_extensions_is_drawn_with_every_part_left_out(self):
         ball = basenodes.Shape(appearance=basenodes.Appearance(material=PhysicalMaterial(baseColor=(0.5, 0.2, 0.1))), geometry=basenodes.Sphere())
         assert self.lit_omissions([seen_from_six(), ball]) == {frozenset()}
 
-    @pytest.mark.needs_api('webgpu')
     def test_a_clearcoat_keeps_its_part_and_a_plain_material_beside_it_does_not(self):
         def ball(**fields):
             return basenodes.Shape(appearance=basenodes.Appearance(material=PhysicalMaterial(baseColor=(0.5, 0.2, 0.1), **fields)),
@@ -399,11 +381,9 @@ class TestPipelinesAreMadeForWhatTheirDrawsRead:
         found = self.lit_omissions([seen_from_six(), ball(), basenodes.Transform(translation=(0, 3, 0), children=[ball(clearcoat=0.6)])])
         assert found == {frozenset(), frozenset({'coat'})}
 
-    @pytest.mark.needs_api('webgpu')
     def test_a_material_lit_by_x3ds_rules_keeps_the_documents_part(self):
         assert self.lit_omissions([seen_from_six(), emissive_ball()], lighting='x3d') == {frozenset({'document'})}
 
-    @pytest.mark.needs_api('webgpu')
     def test_leaving_the_unused_parts_out_changes_no_pixel(self, monkeypatch):
         def ball(x, **fields):
             return basenodes.Transform(translation=(x, 0, 0), children=[basenodes.Shape(
@@ -423,7 +403,6 @@ class TestPipelinesAreMadeForWhatTheirDrawsRead:
         assert lean.std() > 10, 'the balls are in the picture'
         assert np.abs(lean - full).max() <= 1
 
-    @pytest.mark.needs_api('webgpu')
     def test_an_instanced_draw_reads_what_any_of_its_shapes_does(self):
         clipped = basenodes.Group(children=[x3dnodes.ClipPlane(plane=(1, 0, 0, 5)), emissive_ball(0.2)])
         balls = [emissive_ball(0.2) for _ in range(5)]

@@ -43,32 +43,27 @@ def planned_frame(children, **definition):
         return context, pass_, pass_.prepare(context)
 
 
-@pytest.mark.usefixtures('webgpu_is_available')
+@pytest.mark.needs_api('webgpu')
 class TestInAFrame:
-    @pytest.mark.needs_api('webgpu')
     def test_a_scattering_shape_is_a_draw_of_the_scatter_buffer(self):
         _context, _pass, planned = planned_frame(scenes.sphere_that_scatters())
         assert [draw.kind for draw in planned.scatter_draws] == ['mesh']
         assert planned.scatter_draws[0] in planned.draws
 
-    @pytest.mark.needs_api('webgpu')
     def test_a_shape_that_does_not_scatter_is_not(self):
         _context, _pass, planned = planned_frame(scenes.sphere_without_scatter())
         assert planned.scatter_draws == []
 
-    @pytest.mark.needs_api('webgpu')
     def test_a_scene_with_no_scattering_shape_draws_no_scatter_pass(self):
         context, pass_, _planned = planned_frame(scenes.box())
         assert 'scatter' not in pass_.report().stages
 
-    @pytest.mark.needs_api('webgpu')
     def test_the_buffer_is_the_target_s_size_and_a_float_target(self):
         context, pass_, _planned = planned_frame(scenes.sphere_that_scatters())
         assert 'scatter' in pass_.report().stages
         assert pass_._scatter.size == (48, 48)
         assert pass_._scatter.color.format == TextureFormat.RGBA32_FLOAT and pass_._scatter.depth.format == TextureFormat.DEPTH32_FLOAT
 
-    @pytest.mark.needs_api('webgpu')
     def test_twelve_scattering_spheres_of_one_radius_are_one_instanced_draw_that_is_a_scatter_draw(self):
         spheres = b''.join(
             b"<Transform translation='%d 0 0'>" % (index * 2) + scenes.shape(
@@ -79,7 +74,6 @@ class TestInAFrame:
         assert len(planned.scatter_draws) == 1 and planned.scatter_draws[0].instanced
         assert planned.scatter_draws[0].instances == 12
 
-    @pytest.mark.needs_api('webgpu')
     def test_the_colour_passes_read_the_buffer_and_the_blended_draws_an_empty_one(self):
         from OpenGLContext.passes.renderpass import webgpu_pass
 
@@ -97,7 +91,6 @@ class TestInAFrame:
             solid.blended = False
             assert pass_.scatter_texture(pass_._device, solid, colour._replace(scattering=True), reads) is pass_._no_scatter
 
-    @pytest.mark.needs_api('webgpu')
     def test_the_scatter_changes_the_picture(self):
         images = []
         for scene in (scenes.sphere_without_scatter(), scenes.sphere_that_scatters()):
@@ -106,7 +99,6 @@ class TestInAFrame:
                 images.append(drawn_image(context).astype(int))
         assert np.abs(images[0] - images[1]).max() > 40
 
-    @pytest.mark.needs_api('webgpu')
     def test_a_shared_map_is_read_only_where_the_map_it_shares_a_sampler_with_is_absent(self):
         from OpenGLContext.scenegraph import basenodes
 

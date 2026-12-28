@@ -166,9 +166,8 @@ def projectors_of(scene):
 AFTER_PROJECTORS = 3 * 16 + webgpuweather.WEATHER_BYTES + 3 * 16
 
 
-@pytest.mark.usefixtures('webgpu_is_available')
+@pytest.mark.needs_api('webgpu')
 class TestInAFrame:
-    @pytest.mark.needs_api('webgpu')
     def test_a_projector_is_walked_when_it_is_on_and_is_not_a_light(self):
         from OpenGLContext.passes import webgpuscene
 
@@ -176,18 +175,15 @@ class TestInAFrame:
         assert len(walked.projectors) == 1
         assert all(not hasattr(node, 'fieldOfView') for node, _path in walked.lights)
 
-    @pytest.mark.needs_api('webgpu')
     def test_a_projector_that_is_off_is_not_walked(self):
         assert not projectors_of(scenes.a_projector_that_is_off())
 
-    @pytest.mark.needs_api('webgpu')
     def test_the_frame_block_holds_the_projectors_that_cast(self):
         from OpenGLContext.passes import webgpuscene
 
         with prepared(scenes.two_projectors()) as (_context, _pass, planned):
             assert words(planned.frame_block, webgpuscene.PROJECTORS_OFFSET + webgpulayers.PROJECTOR_BYTES - 16, 1)[0] == 2
 
-    @pytest.mark.needs_api('webgpu')
     @pytest.mark.parametrize('scene', ['a_projector_that_is_off', 'a_projector_without_a_picture'])
     def test_a_frame_with_no_projector_that_casts_has_none_in_its_block(self, scene):
         from OpenGLContext.passes import webgpuscene
@@ -195,14 +191,12 @@ class TestInAFrame:
         with prepared(getattr(scenes, scene)()) as (_context, _pass, planned):
             assert planned.frame_block[webgpuscene.PROJECTORS_OFFSET:][:webgpulayers.PROJECTOR_BYTES] == webgpulayers.NO_PROJECTORS
 
-    @pytest.mark.needs_api('webgpu')
     def test_a_projector_sends_its_pictures_proportions(self):
         wide = scenes.pixels([[0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00]] * 2)
         scene = scenes.projector_ground(scenes.projector(wide))
         with prepared(scene):
             assert projectors_of(scene)[0].aspectRatio == 2.0
 
-    @pytest.mark.needs_api('webgpu')
     def test_the_picture_is_kept_while_it_is_unchanged_and_written_again_when_it_changes(self):
         scene = scenes.a_projector_on_the_ground()
         with prepared(scene) as (context, pass_, _planned):
@@ -214,7 +208,6 @@ class TestInAFrame:
             drawn_image(context)
             assert pass_._projector_pictures[0] is not held
 
-    @pytest.mark.needs_api('webgpu')
     def test_a_still_frame_decodes_no_projector_picture(self, monkeypatch):
         from OpenGLContext.passes import webgpuscene
 
@@ -225,7 +218,6 @@ class TestInAFrame:
             drawn_image(context)
             assert not decoded
 
-    @pytest.mark.needs_api('webgpu')
     def test_a_scoped_projector_has_scope_bits_from_the_first_projector_bit(self):
         from OpenGLContext.passes import projectorpass
 
@@ -233,12 +225,10 @@ class TestInAFrame:
             scopes = pass_.last_view.view.scopes.scoped
             assert scopes and all(slot >= projectorpass.PROJECTOR_SCOPE_BIT for slot, _ancestors in scopes)
 
-    @pytest.mark.needs_api('webgpu')
     def test_a_layered_draw_has_its_layers_in_its_mapping_block(self):
         with prepared(scenes.modulated_layers()) as (_context, _pass, planned):
             assert words(mesh_draw(planned).mapping, 336, 1)[0] == 2
 
-    @pytest.mark.needs_api('webgpu')
     def test_each_layers_texture_is_its_own_and_is_kept_between_frames(self):
         with prepared(scenes.modulated_layers()) as (context, pass_, planned):
             held = mesh_draw(planned).resources.layers
@@ -247,19 +237,16 @@ class TestInAFrame:
             again = mesh_draw(pass_.prepare(context)).resources.layers
             assert again.textures[:2] == held.textures[:2]
 
-    @pytest.mark.needs_api('webgpu')
     def test_a_cube_map_layer_has_a_cube(self):
         with prepared(scenes.cube_map_alone()) as (_context, pass_, planned):
             cube = mesh_draw(planned).resources.layers.cube
             assert cube is not pass_.no_layers(pass_._device).cube
             assert cube.cube and cube.layers == 6
 
-    @pytest.mark.needs_api('webgpu')
     def test_a_3d_texture_layer_has_a_volume(self):
         with prepared(scenes.volume_across_the_bounds()) as (_context, _pass, planned):
             assert mesh_draw(planned).resources.layers.volume.depth == 2
 
-    @pytest.mark.needs_api('webgpu')
     def test_a_changed_texture_of_a_layer_is_drawn_again(self):
         from OpenGLContext.passes import webgpuscene
 
@@ -271,27 +258,22 @@ class TestInAFrame:
             after = drawn_image(context)
         assert np.abs(before.astype(int) - after.astype(int)).max() > 40
 
-    @pytest.mark.needs_api('webgpu')
     def test_a_texture_layer_that_reads_the_second_coordinate_set_binds_the_extras(self):
         with prepared(scenes.two_coordinate_sets()) as (_context, _pass, planned):
             assert mesh_draw(planned).extras
 
-    @pytest.mark.needs_api('webgpu')
     def test_a_chain_of_the_first_coordinate_set_binds_no_extras(self):
         with prepared(scenes.modulated_layers()) as (_context, _pass, planned):
             assert not mesh_draw(planned).extras
 
-    @pytest.mark.needs_api('webgpu')
     def test_a_volume_layer_with_coordinates_binds_the_extras(self):
         with prepared(scenes.volume_coordinates()) as (_context, _pass, planned):
             assert mesh_draw(planned).extras
 
-    @pytest.mark.needs_api('webgpu')
     def test_a_generator_for_the_first_coordinate_set_is_in_the_mapping_block(self):
         with prepared(scenes.a_generator_for_the_first_set()) as (_context, _pass, planned):
             assert words(mesh_draw(planned).mapping, 336 + webgpulayers.LAYER_BYTES - 48, 1)[0] == texgen.MODES['SPHERE']
 
-    @pytest.mark.needs_api('webgpu')
     def test_shapes_with_stage_chains_are_drawn_apart_whatever_their_textures(self):
         from OpenGLContext.loaders.loader import Loader
 

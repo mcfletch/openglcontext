@@ -159,9 +159,8 @@ def drawn_webgpu(children, frames=3):
         return image.astype(int), pass_
 
 
-@pytest.mark.usefixtures('webgpu_is_available')
+@pytest.mark.needs_api('webgpu')
 class TestTheDrawer:
-    @pytest.mark.needs_api('webgpu')
     def test_the_textures_are_kept_while_the_pixels_are_the_node_s(self):
         children = scenes.SCENES['volume blended by a table']()
         node = next(each for each in children if hasattr(each, 'plan'))
@@ -174,7 +173,6 @@ class TestTheDrawer:
             again = [(texture, held.texture) for texture, held in drawer._held.items()]
         assert len(first) == 3 and first == again
 
-    @pytest.mark.needs_api('webgpu')
     def test_new_voxels_are_uploaded(self):
         children = scenes.default_style()
         node = children[1]
@@ -187,7 +185,6 @@ class TestTheDrawer:
             assert drawer._held[node.voxels].texture is not held
         assert np.abs(before - after).max() > 50
 
-    @pytest.mark.needs_api('webgpu')
     def test_a_value_of_a_style_reaches_the_picture(self):
         style = scenes.x3d.BoundaryEnhancementVolumeStyle(retainedOpacity=0.05, boundaryOpacity=0.0, opacityFactor=1.0)
         children = [scenes.view(), scenes.volume(style=style)]
@@ -197,7 +194,6 @@ class TestTheDrawer:
             after = drawn_image(context).astype(int)
         assert after.sum() > 2 * before.sum()
 
-    @pytest.mark.needs_api('webgpu')
     def test_a_new_transfer_table_is_uploaded(self):
         table = scenes.table(0x00000000, 0xFF0000FF)
         children = [scenes.view(), scenes.volume(style=scenes.x3d.OpacityMapVolumeStyle(transferFunction=table))]
@@ -208,27 +204,23 @@ class TestTheDrawer:
         assert before[..., 0].sum() > 5 * before[..., 1].sum()
         assert after[..., 1].sum() > 5 * after[..., 0].sum()
 
-    @pytest.mark.needs_api('webgpu')
     def test_a_volume_without_pixels_draws_nothing(self):
         empty = scenes.texture3d.PixelTexture3D()
         image, _pass = drawn_webgpu([scenes.view(), scenes.VolumeData(dimensions=scenes.DIMENSIONS, voxels=empty)])
         assert not image.any()
 
-    @pytest.mark.needs_api('webgpu')
     def test_a_volume_that_is_switched_off_draws_nothing(self):
         children = scenes.default_style()
         children[1].drawn = False
         image, _pass = drawn_webgpu(children)
         assert not image.any()
 
-    @pytest.mark.needs_api('webgpu')
     def test_a_volume_that_is_not_visible_has_no_draws(self):
         children = scenes.default_style()
         children[1].visible = False
         image, _pass = drawn_webgpu(children)
         assert not image.any()
 
-    @pytest.mark.needs_api('webgpu')
     def test_a_volume_draws_in_a_step_of_its_own_that_holds_the_depth_read_only(self):
         from OpenGLContext.passes.webgpunodes import NodeDraw
         from OpenGLContext.passes.webgpupass import WebGPUPass
@@ -251,7 +243,7 @@ PICK_SCENES = ('volume with the default style', 'volume behind an opaque box', '
 
 
 @pytest.mark.parametrize('name', PICK_SCENES)
-def test_the_volume_and_depth_under_each_point_match_desktop_gl(both_apis_are_available, name):
+def test_the_volume_and_depth_under_each_point_match_desktop_gl(name):
     desktop = picked('gl', scenes.SCENES[name](), size=scenes.SIZE, software=True)
     webgpu = picked('webgpu', scenes.SCENES[name](), size=scenes.SIZE, software=True)
     assert desktop.keys() == set(POINTS) and webgpu.keys() == set(POINTS), 'every event was delivered'

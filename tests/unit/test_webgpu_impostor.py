@@ -44,21 +44,18 @@ def frames(children, edit, count=3):
     return before, after
 
 
-@pytest.mark.usefixtures('webgpu_is_available')
+@pytest.mark.needs_api('webgpu')
 class TestEditingAnInput:
-    @pytest.mark.needs_api('webgpu')
     def test_the_object_turned_reads_another_tile(self):
         turn = basenodes.Transform(children=[scenes.impostor()])
         before, after = frames([scenes.seen_from_in_front(), turn], lambda: setattr(turn, 'rotation', (0, 1, 0, 1.9)))
         assert np.abs(before - after).max() > 40
 
-    @pytest.mark.needs_api('webgpu')
     def test_the_views_of_the_material(self):
         card = scenes.impostor()
         before, after = frames([scenes.seen_from_in_front(), card], lambda: setattr(card.appearance.material, 'octahedralViews', 2))
         assert np.abs(before - after).max() > 40
 
-    @pytest.mark.needs_api('webgpu')
     def test_the_layout_of_the_material(self):
         card = scenes.impostor()
         turn = basenodes.Transform(children=[card])
@@ -66,7 +63,6 @@ class TestEditingAnInput:
         before, after = frames(scene, lambda: setattr(card.appearance.material, 'octahedralHemi', False))
         assert np.abs(before - after).max() > 40
 
-    @pytest.mark.needs_api('webgpu')
     def test_an_ordinary_material_is_not_turned_to_the_viewer(self):
         card = scenes.impostor()
         turn = basenodes.Transform(rotation=(0, 1, 0, 1.3), children=[card])

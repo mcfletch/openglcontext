@@ -170,9 +170,9 @@ def merge_distances(monkeypatch):
     return seen
 
 
-@pytest.mark.usefixtures('software', 'built_at_once')
+@pytest.mark.needs_api('vulkan', prefer='software', validation=True)
+@pytest.mark.usefixtures('built_at_once')
 class TestTheLastRungMergesDistantLights:
-    @pytest.mark.needs_api('vulkan', prefer='software', validation=True)
     def test_a_frame_with_lamps_and_no_traced_shadows_ends_on_it(self, readings, monkeypatch):
         seen = merge_distances(monkeypatch)
         readings(100.0)
@@ -181,21 +181,18 @@ class TestTheLastRungMergesDistantLights:
             assert context.renderStats.qualityRung == 'distant'
         assert seen[0] == 0.0 and seen[-1] == qualityladder.MERGE_DISTANCE
 
-    @pytest.mark.needs_api('vulkan', prefer='software', validation=True)
     def test_a_frame_with_traced_shadows_has_no_such_rung(self, readings):
         readings(100.0)
         with glowing(shadowing={'method': 'rays'}) as context:
             draw(context, ENOUGH)
             assert context.renderStats.qualityRung == 'shared'
 
-    @pytest.mark.needs_api('vulkan', prefer='software', validation=True)
     def test_a_scene_with_the_lamps_off_has_no_such_rung(self, readings):
         readings(100.0)
         with glowing(lights={'emissive': False}) as context:
             draw(context, ENOUGH)
             assert context.renderStats.qualityRung == 'shared'
 
-    @pytest.mark.needs_api('vulkan', prefer='software', validation=True)
     def test_a_distance_the_definition_names_is_left_alone(self, readings, monkeypatch):
         seen = merge_distances(monkeypatch)
         readings(100.0)
@@ -214,7 +211,8 @@ def with_levels():
     return [*scenes.neon_street(), lod.ScreenCoverageLOD(level=levels, screenCoverage=[0.5, 0.01], radius=0.5)]
 
 
-@pytest.mark.usefixtures('software', 'built_at_once')
+@pytest.mark.needs_api('vulkan', prefer='software', validation=True)
+@pytest.mark.usefixtures('built_at_once')
 class TestTheLastRungDrawsCoarserLevels:
     def drawn(self, readings, monkeypatch, scene, **definition):
         shares = []
@@ -234,40 +232,35 @@ class TestTheLastRungDrawsCoarserLevels:
             draw(context, ENOUGH)
             return context.renderStats.qualityRung, shares
 
-    @pytest.mark.needs_api('vulkan', prefer='software', validation=True)
     def test_a_scene_with_level_of_detail_nodes_ends_on_it_with_traced_shadows(self, readings, monkeypatch):
         rung, shares = self.drawn(readings, monkeypatch, with_levels())
         assert rung == 'distant'
         assert shares[0] == 1.0 and shares[-1] == qualityladder.LEVEL_DETAIL
 
-    @pytest.mark.needs_api('vulkan', prefer='software', validation=True)
     def test_a_scene_without_them_has_no_such_rung(self, readings, monkeypatch):
         rung, _shares = self.drawn(readings, monkeypatch, scenes.neon_street())
         assert rung == 'shared'
 
-    @pytest.mark.needs_api('vulkan', prefer='software', validation=True)
     def test_a_share_the_definition_names_is_left_alone(self, readings, monkeypatch):
         rung, shares = self.drawn(readings, monkeypatch, with_levels(), quality={'levelDetail': 0.8})
         assert rung == 'shared'
         assert set(shares) == {0.8}
 
 
-@pytest.mark.usefixtures('software', 'built_at_once')
+@pytest.mark.needs_api('vulkan', prefer='software', validation=True)
+@pytest.mark.usefixtures('built_at_once')
 class TestWhetherItRuns:
-    @pytest.mark.needs_api('vulkan', prefer='software', validation=True)
     def test_it_is_off_unless_asked_for(self, readings):
         readings(100.0)
         with lit() as context:
             draw(context, ENOUGH)
             assert context.renderStats.qualityRung is None
 
-    @pytest.mark.needs_api('vulkan', prefer='software', validation=True)
     def test_it_starts_at_full_quality(self, no_readings):
         with lit(quality={'adapt': 'ladder'}) as context:
             draw(context, 2)
             assert context.renderStats.qualityRung == 'full'
 
-    @pytest.mark.needs_api('vulkan', prefer='software', validation=True)
     def test_the_environment_switches_it_on(self, monkeypatch, no_readings):
         monkeypatch.setenv('OPENGLCONTEXT_QUALITY_ADAPT', 'settings')
         renderoptions.reset_env_cache()
@@ -275,7 +268,6 @@ class TestWhetherItRuns:
             draw(context, 2)
             assert context.renderStats.qualityRung == 'full'
 
-    @pytest.mark.needs_api('vulkan', prefer='software', validation=True)
     def test_a_run_whose_frames_are_read_back_stays_at_full_quality(self, readings, monkeypatch):
         readings(100.0)
         seen = used(monkeypatch)
@@ -285,7 +277,6 @@ class TestWhetherItRuns:
             assert context.renderStats.qualityRung is None
         assert seen[-1]['lights.sampleShare'] == 1 and seen[-1]['reflections.rayShare'] == 1
 
-    @pytest.mark.needs_api('vulkan', prefer='software', validation=True)
     def test_the_gpus_time_reaches_it(self, monkeypatch):
         found = []
         reading = webgpuquality.QualityPacer.reading
@@ -302,9 +293,9 @@ class TestWhetherItRuns:
         assert found and all(each.gpu_milliseconds > 0.0 and each.cpu_milliseconds > 0.0 for each in found), found
 
 
-@pytest.mark.usefixtures('software', 'built_at_once')
+@pytest.mark.needs_api('vulkan', prefer='software', validation=True)
+@pytest.mark.usefixtures('built_at_once')
 class TestWhatARungChanges:
-    @pytest.mark.needs_api('vulkan', prefer='software', validation=True)
     def test_a_gpu_over_its_time_draws_with_the_cheaper_settings(self, readings, monkeypatch):
         readings(100.0)
         seen = used(monkeypatch)
@@ -314,14 +305,12 @@ class TestWhatARungChanges:
         assert seen[0] == {'lights.sampleShare': 1, 'reflections.rayShare': 1, 'fog.haloLights': fogvolume.HALO_LIGHTS}
         assert seen[-1] == {'lights.sampleShare': 2, 'reflections.rayShare': 2, 'fog.haloLights': 4}
 
-    @pytest.mark.needs_api('vulkan', prefer='software', validation=True)
     def test_a_frame_the_cpu_makes_slowly_stays_at_full_quality(self, readings):
         readings(30.0, cpu=40.0)
         with lit(quality={'adapt': 'ladder'}) as context:
             draw(context, ENOUGH)
             assert context.renderStats.qualityRung == 'full'
 
-    @pytest.mark.needs_api('vulkan', prefer='software', validation=True)
     def test_a_setting_the_definition_names_is_left_alone(self, readings, monkeypatch):
         readings(100.0)
         seen = used(monkeypatch)
@@ -330,7 +319,6 @@ class TestWhatARungChanges:
             assert context.renderStats.qualityRung == 'shared'
         assert seen[-1]['lights.sampleShare'] == 1 and seen[-1]['reflections.rayShare'] == 2
 
-    @pytest.mark.needs_api('vulkan', prefer='software', validation=True)
     def test_a_setting_the_shell_names_is_left_alone(self, readings, monkeypatch):
         monkeypatch.setenv('OPENGLCONTEXT_RAY_REFLECTION_SHARE', '1')
         renderoptions.reset_env_cache()
@@ -340,14 +328,12 @@ class TestWhatARungChanges:
             draw(context, ENOUGH)
         assert seen[-1]['lights.sampleShare'] == 2 and seen[-1]['reflections.rayShare'] == 1
 
-    @pytest.mark.needs_api('vulkan', prefer='software', validation=True)
     def test_with_every_setting_named_there_is_nothing_below_full(self, readings):
         readings(100.0)
         with lit(quality={'adapt': 'ladder', 'shadingRate': '1x1'}, lights={'sampleShare': 1, 'sampleNearest': False}, reflections={'rayShare': 1}, occlusion={'rayShare': 1}, fog={'haloLights': 8}) as context:
             draw(context, ENOUGH)
             assert context.renderStats.qualityRung == 'full'
 
-    @pytest.mark.needs_api('vulkan', prefer='software', validation=True)
     def test_a_change_of_rung_makes_no_pipeline(self, no_readings):
         with lit(quality={'adapt': 'ladder'}) as context:
             draw(context, 4)
@@ -358,7 +344,6 @@ class TestWhatARungChanges:
                 assert context.renderStats.qualityRung == name
         assert not made, [getattr(each, 'label', each) for each in made]
 
-    @pytest.mark.needs_api('vulkan', prefer='software', validation=True)
     def test_the_application_names_the_frame_time(self, readings):
         readings(100.0)
         with lit(quality={'adapt': 'ladder'}) as context:
@@ -366,7 +351,6 @@ class TestWhatARungChanges:
             draw(context, ENOUGH)
             assert context.renderStats.qualityRung == 'full'
 
-    @pytest.mark.needs_api('vulkan', prefer='software', validation=True)
     def test_the_definition_names_the_frame_time(self, readings):
         """A reading of 100 ms is under the 200 ms the definition names, so the ladder stays on ``full``; with the default it would go down."""
         readings(100.0)
@@ -377,7 +361,6 @@ class TestWhatARungChanges:
             draw(context, ENOUGH)
             assert context.renderStats.qualityRung != 'full'
 
-    @pytest.mark.needs_api('vulkan', prefer='software', validation=True)
     def test_the_environment_names_the_frame_time(self, readings, monkeypatch):
         readings(100.0)
         monkeypatch.setenv('OPENGLCONTEXT_QUALITY_TARGET_MS', '200')
@@ -386,7 +369,6 @@ class TestWhatARungChanges:
             draw(context, ENOUGH)
             assert context.renderStats.qualityRung == 'full'
 
-    @pytest.mark.needs_api('vulkan', prefer='software', validation=True)
     def test_the_target_set_on_the_pass_outranks_the_definition(self, readings):
         readings(100.0)
         with lit(quality={'adapt': 'ladder', 'target': 200.0}) as context:
@@ -394,7 +376,6 @@ class TestWhatARungChanges:
             draw(context, ENOUGH)
             assert context.renderStats.qualityRung != 'full'
 
-    @pytest.mark.needs_api('vulkan', prefer='software', validation=True)
     def test_resolution_follows_the_ladders_frame_time(self, readings):
         """Dynamic resolution's own target is 15 ms: a reading of 10 ms is over the 5 the application names, and the scale drops."""
         with lit(quality={'adapt': 'ladder', 'temporalAA': 'taau', 'renderScale': 0.75}) as context:
@@ -404,7 +385,6 @@ class TestWhatARungChanges:
             draw(context, 3 * ENOUGH)
             assert held._temporal.driver.plan.effective_scale < 0.75
 
-    @pytest.mark.needs_api('vulkan', prefer='software', validation=True)
     def test_a_new_device_keeps_the_frame_time_the_application_named(self, no_readings):
         with lit(quality={'adapt': 'ladder'}) as context:
             draw(context, 2)
@@ -415,7 +395,6 @@ class TestWhatARungChanges:
             assert held.quality_ladder.target_milliseconds == 20.0
             assert context.renderStats.qualityRung == 'full'
 
-    @pytest.mark.needs_api('vulkan', prefer='software', validation=True)
     def test_resolution_gives_way_after_the_last_rung(self, readings):
         with lit(quality={'adapt': 'ladder', 'temporalAA': 'taau', 'renderScale': 0.75}) as context:
             def scale():
@@ -430,9 +409,9 @@ class TestWhatARungChanges:
             assert scale() < 0.75
 
 
-@pytest.mark.usefixtures('software', 'built_at_once')
+@pytest.mark.needs_api('vulkan', prefer='software', validation=True)
+@pytest.mark.usefixtures('built_at_once')
 class TestADeviceThatShadesEveryPixel:
-    @pytest.mark.needs_api('vulkan', prefer='software', validation=True)
     def test_its_ladder_has_no_coarse_rung_and_says_nothing_alarming(self, readings, caplog):
         readings(100.0)
         with caplog.at_level(logging.WARNING), lit(quality={'adapt': 'ladder'}) as context:
@@ -441,7 +420,6 @@ class TestADeviceThatShadesEveryPixel:
             assert [each.name for each in webgpu_pass(context).quality_ladder.governor.ladder.rungs] == ['full', 'shared']
         assert not [each for each in caplog.records if 'shading' in each.getMessage()]
 
-    @pytest.mark.needs_api('vulkan', prefer='software', validation=True)
     def test_a_shading_rate_asked_of_it_is_said_once_and_every_pixel_shaded(self, caplog):
         with caplog.at_level(logging.INFO), lit(quality={'shadingRate': '2x1'}) as context:
             draw(context, 4)
