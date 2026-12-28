@@ -6,6 +6,7 @@ from OpenGLContext import renderoptions
 from OpenGLContext.passes.renderpass import webgpu_pass
 from OpenGLContext.testing.glcontext import vulkan_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
+from tests.helpers import vulkan_stored_figures
 from tests.helpers.population_render import SIZE, two_figures
 from tests.helpers.vulkan_stored_figures import drawn
 
@@ -158,7 +159,7 @@ def test_figures_with_a_state_of_their_own_move(monkeypatch):
 
     steps = (0.0, 0.0, 0.0, 0.1, 0.1)
     clear, _planned, _passed = drawn(False, steps=steps)
-    monkeypatch.setitem(globals(), '_two_figures', fogged)
+    monkeypatch.setattr(vulkan_stored_figures, 'two_figures', fogged)
     pictures, planned, _passed = drawn(True, steps=steps)
     assert len([each for each in planned.draws if each.skin is not None]) == 2
     moved, expected = ((np.abs(each[4] - each[2]).max(axis=2) > 8).sum() for each in (pictures, clear))

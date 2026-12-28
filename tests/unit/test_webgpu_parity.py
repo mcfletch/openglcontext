@@ -22,11 +22,7 @@ change in the lighting maths fails and a compiler's rounding does not.
 import numpy as np
 import pytest
 
-from tests.unit import webgpu_mirror_scenes as mirror_scenes
-from tests.unit import webgpu_lod_scenes as lod_scenes
 from tests.helpers import scenes
-from tests.unit import webgpu_water_scenes as water_scenes
-from tests.unit import webgpu_zone_scenes as zone_scenes
 from tests.helpers.webgpu_parity import CASES, assert_the_pictures_match, by_case, desktop_picture, render, where_drawn
 
 pytestmark = pytest.mark.needs_api('gl', 'webgpu', software=True)
@@ -39,12 +35,6 @@ def no_environment_is_left_registered():
 
     yield
     ibl.set_equirect_env(None)
-
-
-scenes.DEFINITIONS.update(zone_scenes.DEFINITIONS)
-scenes.DEFINITIONS.update(mirror_scenes.DEFINITIONS)
-scenes.DEFINITIONS.update(water_scenes.DEFINITIONS)
-scenes.DEFINITIONS.update(lod_scenes.DEFINITIONS)
 
 
 @pytest.mark.parametrize('name', by_case(sorted(CASES)))

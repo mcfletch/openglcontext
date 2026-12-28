@@ -128,6 +128,12 @@ def render(api, children, size=scenes.SIZE, base=None, software=False, **definit
     return image.astype(int), errors.messages
 
 
+#: The context settings a case of another module of scenes is drawn with, beside those of :mod:`tests.helpers.scenes`.
+scenes.DEFINITIONS.update(zone_scenes.DEFINITIONS)
+scenes.DEFINITIONS.update(mirror_scenes.DEFINITIONS)
+scenes.DEFINITIONS.update(water_scenes.DEFINITIONS)
+scenes.DEFINITIONS.update(lod_scenes.DEFINITIONS)
+
 CASES = {**scenes.SCENES, **scenes.EXTRA_SCENES, **zone_scenes.SCENES, **mirror_scenes.SCENES, **water_scenes.SCENES, **lod_scenes.SCENES}
 
 
