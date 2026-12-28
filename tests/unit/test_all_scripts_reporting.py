@@ -7,19 +7,14 @@ the skip message is what a reader has to work from.
 
 import importlib.util
 import os
-import sys
 
 import pytest
 
 from OpenGLContext.context import Context
+from tests.helpers import script_suite
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
-sys.path.insert(0, os.path.join(ROOT, 'tests'))
-try:
-    import test_all_scripts
-finally:
-    sys.path.pop(0)
 
 
 class TestTheSkipMessage:
@@ -39,7 +34,7 @@ class TestTheSkipMessage:
     def test_it_reads_as_a_sentence(self, stdout, expected):
         """Not as a Python list literal: ``splitlines()[-1:]`` is a slice, and
         formatting one gives the reader ``['...']`` with the quotes."""
-        message = test_all_scripts.skip_reason('nehe6.py', stdout)
+        message = script_suite.skip_reason('nehe6.py', stdout)
         assert message == 'nehe6.py: %s' % (expected,)
         assert '[' not in message and "'" not in message
 

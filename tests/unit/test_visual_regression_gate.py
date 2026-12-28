@@ -6,17 +6,13 @@ branch was a literal ``pass``, so a black or wrong-colour frame passed as long
 as the process exited 0. These tests pin the gate to real behaviour.
 """
 
-import sys
 
 import numpy as np
 
 from PIL import Image
 
-from OpenGLContext.testing.paths import tests_root
 
-# test_all_scripts stays in the tests root (it runs the demo scripts there).
-sys.path.insert(0, str(tests_root(__file__)))
-import test_all_scripts as tas
+from tests.helpers import script_suite as tas
 
 
 def _write(path, rgb):

@@ -9,14 +9,12 @@ import subprocess
 
 import pytest
 
+from tests.helpers.interactive_clicks import assert_injected_click_reaches_handler, assert_picked_click_reaches_application
+from tests.helpers.tiles_demos import assert_terrain_demo_renders, assert_vegetation_renders
 from tests.unit import (
-    test_event_injection_interactive,
     test_gltf_environment_sky_render,
     test_octahedral_impostor_gl,
-    test_pick_delivery_interactive,
     test_shadow_rendering,
-    test_tiles_terrain_render,
-    test_tiles_vegetation_render,
     viewcapture,
 )
 
@@ -34,8 +32,8 @@ def crashing_child(monkeypatch):
 CAPTURES = {
     'shadows': lambda tmp_path: test_shadow_rendering._capture('on', str(tmp_path / 'on.png')),
     'environment sky': lambda tmp_path: test_gltf_environment_sky_render.capture(tmp_path, b'{}', 'sky'),
-    'tiles terrain': test_tiles_terrain_render.test_terrain_demo_renders_non_blank,
-    'tiles vegetation': test_tiles_vegetation_render.test_vegetation_renders_green_foliage,
+    'tiles terrain': assert_terrain_demo_renders,
+    'tiles vegetation': assert_vegetation_renders,
 }
 
 
@@ -52,8 +50,8 @@ def test_a_crashed_impostor_driver_fails(tmp_path_factory, crashing_child):
 
 
 @pytest.mark.parametrize('test', [
-    test_event_injection_interactive.test_injected_click_reaches_handler,
-    test_pick_delivery_interactive.test_picked_click_reaches_an_on_demand_application,
+    assert_injected_click_reaches_handler,
+    assert_picked_click_reaches_application,
 ])
 def test_an_application_that_does_not_start_fails(test, monkeypatch):
     """The runner's report of a child that died before it opened its event socket."""

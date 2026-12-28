@@ -7,15 +7,11 @@ editing source.
 """
 
 import argparse
-import sys
 from pathlib import Path
 
-from OpenGLContext.testing.paths import tests_root
 from OpenGLContext.testing import framebuffer_comparison as fbc
 
-# test_all_scripts stays in the tests root (it runs the demo scripts there).
-sys.path.insert(0, str(tests_root(__file__)))
-import test_all_scripts as tas
+from tests.helpers import script_suite as tas
 
 
 def test_display_detected_from_x11(monkeypatch):
