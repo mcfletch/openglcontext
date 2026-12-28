@@ -1,6 +1,7 @@
 """Geometry type for "point-arrays" w/ colour support"""
 
 from OpenGLContext.render import compat as render_compat
+from OpenGLContext.scenegraph.appearancecolor import appearance_solid_color
 from OpenGLContext import lighting
 from OpenGLContext.passes.drawingsize import pixel_scale
 from OpenGLContext.render import backend as render_backend
@@ -277,7 +278,6 @@ class PointSet(coordinatebounded.CoordinateBounded, basenodes.PointSet):
         uniforms of the point size and colour, the vertex array and the draw.
         """
         from OpenGLContext.passes.selfdraw import PointDraw, own_state  # noqa: PLC0415 the passes import the scenegraph
-        from OpenGLContext.passes.shaderpass import appearance_solid_color  # noqa: PLC0415 as above
 
         shader = getattr(mode, 'shader_program', None)
         if shader is None or not getattr(shader, 'program', None) or not self.coord:

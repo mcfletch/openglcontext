@@ -394,12 +394,18 @@ they are listed in ``BACKEND_IMPORTERS`` in ``tools/gl_surface.py``, each with i
 and a new WebGPU pass module is added there. Tests and tutorials that are about desktop OpenGL keep
 importing ``OpenGL.GL``; the rule covers the engine's package only.
 
-The same test fails when a module of ``scenegraph/`` or ``character/`` that is not listed
-in ``PASS_IMPORTERS`` imports a render pass (a ``*pass`` or ``webgpu*`` module of
-``passes/``) outside ``if TYPE_CHECKING:``. A node gets what only a pass has, such as the
-joint palette of a WebGPU device, through :mod:`OpenGLContext.render.passhooks`, where
-``passes.renderpass`` registers it; the bits of a material block's flags word are in
-:mod:`OpenGLContext.render.materialflags`.
+The same test fails when a module of ``scenegraph/`` or ``character/`` imports a render
+pass (a ``*pass`` or ``webgpu*`` module of ``passes/``) outside ``if TYPE_CHECKING:``. A node
+gets what only a pass has through :mod:`OpenGLContext.render.passhooks`, where
+``passes.renderpass`` registers it: the joint palette of a WebGPU device, a panorama made
+ahead of its frame, the frame's lights, the box of a geometry and the draw of a volume. What
+both sides need and no API is named by is in a module of its own: the bits of a material
+block's flags word (:mod:`OpenGLContext.render.materialflags`), the normal matrix
+(:mod:`OpenGLContext.render.matrices`), the colour an appearance gives geometry that has
+none (:mod:`OpenGLContext.scenegraph.appearancecolor`) and the stand-in for the pass's
+programs while an appearance's own one draws (:mod:`OpenGLContext.render.appearanceprogram`).
+A node that compiles a program links it with
+:func:`OpenGLContext.passes.programlink.link_program`.
 
 :func:`OpenGLContext.render.backend.current` answers the backend the calling
 thread draws with. A context owns its backend, ``context.backend``, and code that
@@ -1253,7 +1259,7 @@ Per-draw matrices
 
 :class:`OpenGLContext.passes.drawrecords.DrawRecords` holds the matrices of a run of draws: ``modelview``,
 an ``(n, 4, 4)`` float32 array, and ``normal``, an ``(n, 3, 3)`` float32 array, each made for every draw in a
-few NumPy calls. A row of ``normal`` is the matrix ``shaderpass.normal_matrix`` answers for the same modelview
+few NumPy calls. A row of ``normal`` is the matrix ``render.matrices.normal_matrix`` answers for the same modelview
 (the cofactors over the determinant of the upper 3 by 3, and the 3 by 3 itself where the determinant is
 below 1e-12). ``row_of(matrix)`` finds the row made from a matrix object, and ``projection_bytes(projection)``
 converts the projection once for the draws that share it. The records hold arrays and no API object, so a GL,

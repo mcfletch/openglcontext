@@ -13,6 +13,7 @@ from typing import Any, Optional
 import functools
 
 from OpenGLContext import displaylist, lighting
+from OpenGLContext.scenegraph.appearancecolor import appearance_solid_color
 from OpenGLContext.passes.drawingsize import output_viewport
 from OpenGLContext.render import backend as render_backend
 from OpenGLContext.render import compat as render_compat
@@ -347,7 +348,6 @@ class IndexedLineSet(
         array and the ranges of the polylines.
         """
         from OpenGLContext.passes.selfdraw import NO_STATE, ArrayDraw, WideLineDraw, own_state  # noqa: PLC0415 the passes import the scenegraph
-        from OpenGLContext.passes.shaderpass import appearance_solid_color  # noqa: PLC0415 as above
 
         shader = getattr(mode, 'shader_program', None)
         if (shader is None or not getattr(shader, 'program', None) or not self.coord

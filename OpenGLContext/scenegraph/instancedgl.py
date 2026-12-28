@@ -27,6 +27,7 @@ from OpenGLContext.render.device import (
 
 from OpenGLContext import contextresources
 from OpenGLContext.passes import frameblocks, frameplan
+from OpenGLContext.passes.programlink import link_program
 from OpenGLContext.scenegraph.fog import FOG_DENSITY
 from OpenGLContext.scenegraph.walk import reachable
 
@@ -87,7 +88,7 @@ class ViewPrograms:
     """A node's own program, and the same program compiled for shared draws.
 
     A pass draws a shape once for several views by compiling the program for
-    that many views (:func:`OpenGLContext.passes.shaderpass.link_program`); a
+    that many views (:func:`OpenGLContext.passes.programlink.link_program`); a
     node that brings its own program does the same with this. :meth:`for_mode`
     answers the program the draw in progress wants: the one a single view
     draws with, or the form for the views and strategy the pass's own programs
@@ -127,7 +128,6 @@ class ViewPrograms:
         return self._forms[key]
 
     def _build(self, strategy: str, views: int, gbuffer: bool = False) -> Optional[int]:
-        from OpenGLContext.passes.shaderpass import link_program
         from OpenGLContext.passes.shadersource import preprocess_shader
         defines = ['#define LAYER_GBUFFER 1'] if gbuffer else None
         try:

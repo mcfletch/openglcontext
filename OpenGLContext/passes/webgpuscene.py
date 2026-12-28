@@ -1138,7 +1138,7 @@ def x3d_shading(shading: str, color_space: str) -> tuple[float, float, float, fl
 def solid_colour(shape: Any) -> tuple[float, float, float]:
     """The one colour a shape's lines or points are drawn in where they carry none: the GL pass's own."""
     from OpenGLContext import lighting
-    from OpenGLContext.passes.shaderpass import appearance_solid_color
+    from OpenGLContext.scenegraph.appearancecolor import appearance_solid_color
 
     colour = appearance_solid_color(getattr(shape, 'drawnAppearance', None) or shape.appearance or None,
                                     lighting.x3d_lit(shape.geometry))

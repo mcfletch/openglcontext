@@ -5,6 +5,7 @@ from collections.abc import Iterator
 from typing import Any, Optional
 
 from OpenGLContext.render import compat as render_compat
+from OpenGLContext.scenegraph.appearancecolor import appearance_solid_color
 from OpenGLContext.render import programs, resources
 from OpenGLContext.render.compat import Face, Feature, StateGroup, TextureGeneration
 from OpenGLContext.render.device import CullMode, TextureKind
@@ -267,8 +268,6 @@ class Shape(basenodes.Shape):
         Sets up material and texture uniforms on the shader, then
         calls geometry's render method (which will use shader path).
         """
-        from OpenGLContext.passes.shaderpass import appearance_solid_color
-
         shader_program = getattr(mode, 'shader_program', None)
         if shader_program is None:
             return

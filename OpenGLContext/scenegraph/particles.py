@@ -35,7 +35,7 @@ writes depth. Neither enters a shadow map.
 from __future__ import annotations
 
 from OpenGLContext.passes.drawingsize import output_viewport, pixel_scale
-from OpenGLContext.render import immediate
+from OpenGLContext.render import immediate, passhooks
 import inspect
 import io
 import logging
@@ -62,6 +62,7 @@ from OpenGLContext.render.device import BufferUsage, VertexFormat
 from OpenGLContext.events import systemtime
 from OpenGLContext.scenegraph import boundingvolume
 from OpenGLContext.render import draws
+from OpenGLContext.render.matrices import normal_matrix
 from OpenGLContext.scenegraph.instancedgl import (
     GLLayer, InstanceBuffer, delete_gl, load_program, texture_rgba,
 )
@@ -404,8 +405,6 @@ class ParticleRenderer:
 
     def _light(self, look: ParticleLook, mode: Any, modelview: Any) -> None:
         """The frame's lights and the material, for a lit look"""
-        from OpenGLContext.passes.shaderpass import normal_matrix  # noqa: PLC0415 GL module
-        from OpenGLContext.passes.volumepass import upload_frame_lights  # noqa: PLC0415 GL module
         block = self.block
         block.set('uLit', 1 if look.lit else 0)
         if not look.lit:
@@ -416,7 +415,7 @@ class ParticleRenderer:
         block.set('uSpecular', specular)
         block.set('uAmbientIntensity', float(look.material[6]))
         block.set('uShininess', float(look.material[7]))
-        upload_frame_lights(mode)
+        passhooks.upload_frame_lights(mode)
 
     def _clip(self, mode: Any) -> None:
         """The clip planes reaching the system, in eye space (X3D's ClipPlane)"""

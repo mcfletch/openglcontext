@@ -43,6 +43,9 @@ Matrix3 = npt.NDArray[np.float32]
 from OpenGLContext.passes import frameblocks, glstate
 from OpenGLContext.render import backend as render_backend
 from OpenGLContext.render import blocks, uniforms
+from OpenGLContext.render.appearanceprogram import ShaderAppearanceProgram
+from OpenGLContext.render.matrices import normal_matrix
+from OpenGLContext.scenegraph.appearancecolor import appearance_solid_color
 from OpenGLContext.passes.shadersource import (
     SHADER_DIR,
     SHADOW_INCLUDE_MARKER,
@@ -59,123 +62,12 @@ from OpenGLContext.passes.shadersource import (
     vertex_routing_source,
 )
 from OpenGLContext.passes.drawrecords import DrawRecords
+from OpenGLContext.passes.programlink import (  # noqa: F401 link_program is imported from here by name
+    forget_geometry_stage, has_geometry_stage, link_program, record_geometry_stage, release_geometry_stage_hold,
+)
 from OpenGLContext.passes.shaderpass_shadow import _ShadowUniformMixin
 from OpenGLContext.passes.texturelayerpass import LayerUnits, TextureLayersMixin
 from OpenGLContext.scenegraph.texturemapping import texture_transform_matrix
-
-
-#: The programs with a geometry stage, by GL name, for each context that linked one.
-_GEOMETRY_STAGE: dict[Optional[contextresources.ContextKey], set[int]] = {}
-
-
-def record_geometry_stage(program: int) -> None:
-    """Record that ``program`` of the current context has a geometry stage."""
-    _GEOMETRY_STAGE.setdefault(contextresources.context_key(), set()).add(int(program))
-
-
-def has_geometry_stage(program: int) -> bool:
-    """Whether ``program`` of the current context was recorded as having a geometry stage."""
-    return int(program) in _GEOMETRY_STAGE.get(contextresources.context_key(), ())
-
-
-def forget_geometry_stage(program: int) -> None:
-    """Drop the record of ``program`` of the current context, as it is deleted."""
-    _GEOMETRY_STAGE.get(contextresources.context_key(), set()).discard(int(program))
-
-
-@contextresources.on_context_lost
-def _forget_geometry_stages() -> None:
-    """Drop the dying context's names, which the next context issues again."""
-    _GEOMETRY_STAGE.pop(contextresources.context_key(), None)
-
-
-def release_geometry_stage_hold(names: Iterable[Optional[int]]) -> None:
-    """Bind each of `names` that has a geometry stage, then none
-
-    Mesa keeps the program bound after one with a geometry stage alive,
-    deleted or not, until a program with a geometry stage is bound again; a
-    pass deleting its programs binds those first, so every one it deletes
-    goes.
-    """
-    staged = [int(name) for name in names if name and has_geometry_stage(name)]
-    for name in staged:
-        programs.use_program(name)
-    if staged:
-        programs.use_program(0)
-
-
-def link_program(vert_source: str, frag_source: str, validate: bool = True,
-                 views: int = 0, strategy: str = 'geometry',
-                 position: str = 'vPosition',
-                 geometry_source: Optional[str] = None) -> int:
-    """The name of a program compiled and linked from preprocessed sources.
-
-    ``views`` of two or more compiles it for a shared draw of that many views,
-    the fragment stage told ``MULTIVIEW_VIEWS`` and the ``ViewBlock`` pointed
-    at its binding. ``position`` is the vertex stage's eye-space position,
-    which a geometry stage projects to each view. ``strategy`` says how a
-    draw reaches them: ``'geometry'``
-    adds a geometry stage generated from the vertex shader, which sends each
-    triangle to the views in ``viewMask`` (see
-    :func:`OpenGLContext.passes.shadersource.geometry_stage_source`);
-    ``'vertex'`` compiles the vertex stage to route each instanced copy to a
-    view in ``viewList`` (see
-    :func:`OpenGLContext.passes.shadersource.vertex_routing_source`).
-    ``geometry_source`` is a program's own geometry stage, for a program not
-    compiled for several views.
-    """
-    stages: list[tuple[ShaderStage, str]] = []
-    if geometry_source is not None and not views:
-        stages.append((ShaderStage.GEOMETRY, geometry_source))
-    if views:
-        from OpenGLContext.multiview.strategy import MultiviewCapabilities
-        capabilities = MultiviewCapabilities.detect()
-        if strategy == 'vertex':
-            vert_source = vertex_routing_source(
-                vert_source, views, capabilities.vertex_extension or '')
-        else:
-            geometry = geometry_stage_source(vert_source, views, capabilities.gl_version,
-                                             position=position)
-            vert_source = inject_defines(
-                vert_source, geometry_input_defines(vert_source))
-            stages.append((ShaderStage.GEOMETRY, geometry))
-        frag_source = inject_defines(frag_source, ['#define MULTIVIEW_VIEWS %d' % views])
-    stages.insert(0, (ShaderStage.VERTEX, vert_source))
-    stages.append((ShaderStage.FRAGMENT, frag_source))
-    program = programs.create_program(
-        programs.stage_description(*stages),
-        blocks=blocks.view_block_registry(views) if views else None, validate=validate).id
-    if views or geometry_source is not None:
-        record_geometry_stage(program)
-    return program
-
-
-def normal_matrix(modelview: Matrix4) -> Matrix4:
-    """Inverse-transpose of a modelview's upper-left 3x3 (the normal matrix).
-
-    Computed as the cofactor matrix / determinant directly, avoiding a
-    ``np.linalg.inv`` (LAPACK) call per shape per frame -- ~3x faster, which
-    matters for high-node-count scenes (CAD assemblies, skinned characters).
-    Falls back to the plain 3x3 for a singular (degenerate) transform.
-    """
-    a = modelview.tolist()
-    (a00, a01, a02) = a[0][0], a[0][1], a[0][2]
-    (a10, a11, a12) = a[1][0], a[1][1], a[1][2]
-    (a20, a21, a22) = a[2][0], a[2][1], a[2][2]
-    c00 = a11 * a22 - a12 * a21
-    c01 = a12 * a20 - a10 * a22
-    c02 = a10 * a21 - a11 * a20
-    det = a00 * c00 + a01 * c01 + a02 * c02
-    if -1e-12 < det < 1e-12:
-        return np.ascontiguousarray(modelview[:3, :3], dtype='f')
-    inv = 1.0 / det
-    # Row-major cofactor matrix already equals adjugate-transpose, so cofactor/det
-    # is exactly inv(M).T -- the normal matrix.
-    return np.array((
-        (c00 * inv, c01 * inv, c02 * inv),
-        ((a02 * a21 - a01 * a22) * inv, (a00 * a22 - a02 * a20) * inv, (a01 * a20 - a00 * a21) * inv),
-        ((a01 * a12 - a02 * a11) * inv, (a02 * a10 - a00 * a12) * inv, (a00 * a11 - a01 * a10) * inv),
-    ), dtype='f')
 
 
 def _as_floats(value: Iterable[float]) -> tuple[float, ...]:
@@ -225,85 +117,6 @@ def setters_of(backend: Any) -> Setters:
 def _mat4_bytes(location: int, raw: bytes) -> None:
     """Set one 4x4 matrix given as the bytes of its float32 elements."""
     _LAZY_SETTERS.mat4(location, np.frombuffer(raw, np.float32))
-
-
-def _ignore(*args: Any, **named: Any) -> None:
-    """Accept a call the pass would answer and the shader author already has."""
-
-
-class ShaderAppearanceProgram(object):
-    """Stands in for the pass's programs while an appearance's own one draws.
-
-    A geometry node asks the pass which program to bind its vertex arrays
-    against, and then for somewhere to put a material, a light set, a texture
-    and the matrices. When the appearance is a ``Shader`` node carrying a GLSL
-    program of its own, only the first of those has an answer: the uniforms are
-    the shader author's, and ``GLSLObject.render`` has already supplied the ones
-    the engine offers by name (``mat_modelproj`` and its relatives). So the
-    program is reported and the rest are accepted and dropped.
-
-    The geometry's arrays land where the shader reads them because
-    ``GLSLObject.compile`` binds the engine's attribute names to the locations
-    :mod:`OpenGLContext.scenegraph.vertexsemantics` declares before it links.
-    """
-
-    #: What a geometry node configures on the pass's shader and this one has
-    #: nothing to say about. Anything outside the set is an AttributeError
-    #: rather than a silent no-op, so a geometry that needs a real answer says
-    #: so instead of drawing wrongly.
-    _ACCEPTED = frozenset((
-        'set_matrices', 'set_solid_color', 'set_text_mode', 'set_vertex_color',
-        'set_wave', 'set_texture_enabled', 'set_texture_transform',
-        'set_default_texture_transform', 'set_default_material',
-        'bind_texture', 'unbind_texture',
-    ))
-
-    def __init__(self, program: int) -> None:
-        self.program = program
-        self.unlit_program = program
-        self.vertex_color_program = program
-        self.point_program = program
-        self.line_program = program
-        self.wide_line_program = program
-        self.depth_program = program
-
-    def use(self, lit: bool = True, vertex_colors: bool = False) -> bool:
-        programs.use_program(self.program)
-        return True
-
-    def use_vertex_color(self) -> bool:
-        return self.use()
-
-    def use_point(self) -> bool:
-        return self.use()
-
-    def use_line(self) -> bool:
-        return self.use()
-
-    def use_depth(self) -> bool:
-        return self.use()
-
-    def unuse(self) -> None:
-        programs.use_program(0)
-
-    def bound_program(self) -> int:
-        """The one program this has: an appearance draws with its own."""
-        return int(self.program)
-
-    def required_inputs(self, program: Optional[int] = None) -> frozenset[str]:
-        """Nothing: what this program can be drawn without is its author's.
-
-        The engine knows its own shaders' defaults and reports a geometry that
-        cannot feed one (:func:`OpenGLContext.passes.shadersource.required_inputs`).
-        A ``Shader`` node's GLSL is outside that agreement, so the check has
-        nothing to hold it to.
-        """
-        return frozenset()
-
-    def __getattr__(self, name: str) -> Any:
-        if name in self._ACCEPTED or name.startswith('_set_uniform'):
-            return _ignore
-        raise AttributeError(name)
 
 
 class SceneShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
@@ -1623,33 +1436,6 @@ def configure_light_from_node(
             intensity=intensity,
             program=program,
         )
-
-
-def appearance_solid_color(appearance: Any, x3d: bool = False) -> Color4:
-    """The one colour an appearance draws geometry that carries no colour of
-    its own -- a line, an unlit point cloud.
-
-    Under X3D's rules (`x3d`) the material's emissive colour, as 19775-1
-    gives it for lines and points. Under the engine's, a material that emits
-    takes its emissive colour, because that is what an unlit surface of it
-    looks like, and anything else its base/diffuse colour. White where there
-    is no material at all, which is what a caller who gave the geometry no
-    appearance is asking for.
-    """
-    material = getattr(appearance, 'material', None) if appearance else None
-    if material is None:
-        return (1.0, 1.0, 1.0, 1.0)
-    alpha = 1.0 - float(getattr(material, 'transparency', 0.0) or 0.0)
-    emissive = getattr(material, 'emissiveColor', None)
-    if emissive is not None and (x3d or any(float(part) > 0.0 for part in emissive)):
-        return (float(emissive[0]), float(emissive[1]), float(emissive[2]),
-                alpha)
-    base = getattr(material, 'baseColor', None)
-    if base is None:
-        base = getattr(material, 'diffuseColor', None)
-    if base is None:
-        return (1.0, 1.0, 1.0, alpha)
-    return (float(base[0]), float(base[1]), float(base[2]), alpha)
 
 
 def configure_material_from_node(

@@ -124,23 +124,6 @@ BACKEND_IMPORTERS: dict[str, str] = {
 }
 
 
-#: The modules of ``scenegraph/`` and ``character/`` that import a render pass, each with what it takes from it.  A node
-#: draws through what a pass registers (``render/passhooks.py``): a module that stops importing a pass is taken off the
-#: list, and one that starts is refused.  The paths are relative to ``OpenGLContext/``.
-PASS_IMPORTERS: dict[str, str] = {
-    'scenegraph/indexedlineset.py': 'shaderpass: the colour a line set takes from its appearance',
-    'scenegraph/instancedgl.py': 'shaderpass: links its GL program',
-    'scenegraph/particles.py': "shaderpass and volumepass: the normal matrix and the frame's lights of a lit particle draw",
-    'scenegraph/pointset.py': 'shaderpass: the colour a point set takes from its appearance',
-    'scenegraph/shaders.py': 'shaderpass: the program of an authored Shader node',
-    'scenegraph/shape.py': 'shaderpass: the colour a shape takes from its appearance',
-    'scenegraph/texture3d.py': 'texturelayerpass: the box a layer of a 3D texture is drawn into',
-    'scenegraph/volumedata.py': 'volumepass: draws the volume',
-    'scenegraph/x3dparticles.py': 'shaderpass: the colour a particle system takes from its appearance',
-    'scenegraph/x3dshaders.py': 'shaderpass: compiles and links authored programs',
-}
-
-
 def _is_render_pass(module: str) -> bool:
     """Whether ``module`` is a module of ``OpenGLContext/passes/`` that draws: a ``*pass`` or ``webgpu*`` module."""
     parts = module.split('.')
@@ -223,8 +206,8 @@ def boundary_violations(root: Path = ROOT) -> list[str]:
     backend, a backend imports no other backend but ``common``, ``backends/gles`` imports
     no desktop binding, nothing outside ``backends/gl/compat`` calls a fixed-function entry point,
     a module outside ``backends/`` imports a backend package of one API only where
-    :data:`BACKEND_IMPORTERS` lists it, and a module of ``scenegraph/`` or ``character/`` imports a render pass
-    only where :data:`PASS_IMPORTERS` lists it.
+    :data:`BACKEND_IMPORTERS` lists it, and no module of ``scenegraph/`` or ``character/`` imports a
+    render pass.
     """
     problems: list[str] = []
     for path in sorted(root.rglob('*.py')):
@@ -242,7 +225,7 @@ def boundary_violations(root: Path = ROOT) -> list[str]:
         if parts[0] != 'backends' and parts[0] != 'render' and relative.as_posix() not in BACKEND_IMPORTERS:
             problems.extend('%s imports %s: code outside backends/ reaches an API backend through render/' % (where, m)
                             for m in api_backend_imports(tree))
-        if parts[0] in ('character', 'scenegraph') and where not in PASS_IMPORTERS:
+        if parts[0] in ('character', 'scenegraph'):
             problems.extend('%s imports %s: a node imports no render pass, and draws through render/passhooks.py' % (where, m)
                             for m in render_pass_imports(tree))
         if parts[0] == 'render':

@@ -138,6 +138,24 @@ def _prepare_panorama(pixels: Any) -> None:
     prepare_panorama(pixels)
 
 
+def _frame_lights(mode: Any) -> None:
+    from OpenGLContext.passes.volumepass import upload_frame_lights  # noqa: PLC0415 a GL module, read when drawn
+    upload_frame_lights(mode)
+
+
+def _geometry_box(geometry: Any, mode: Any) -> passhooks.Box:
+    from OpenGLContext.passes.texturelayerpass import box_of  # noqa: PLC0415 a GL module, read when drawn
+    return box_of(geometry, mode)
+
+
+def _draw_volume(*arguments: Any) -> None:
+    from OpenGLContext.passes import volumepass  # noqa: PLC0415 a GL module, read when drawn
+    volumepass.draw(*arguments)
+
+
+passhooks.register_frame_lights(_frame_lights)
+passhooks.register_geometry_box(_geometry_box)
+passhooks.register_volume_draw(_draw_volume)
 passhooks.register_skin_palette(_skin_palette)
 passhooks.register_panorama_preparer(_prepare_panorama)
 
