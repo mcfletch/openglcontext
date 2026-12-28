@@ -28,19 +28,9 @@ from OpenGL.GL import (
 
 from OpenGLContext.scenegraph.background import Background
 from OpenGLContext.scenegraph.hdrbackground import HDRBackground
+from tests.helpers.cameras import perspective
 
 SIZE = 64
-
-
-def _perspective(fovy, aspect, near, far):
-    f = 1.0 / math.tan(fovy / 2.0)
-    P = np.zeros((4, 4), dtype='f')
-    P[0, 0] = f / aspect
-    P[1, 1] = f
-    P[2, 2] = (far + near) / (near - far)
-    P[2, 3] = -1.0
-    P[3, 2] = (2 * far * near) / (near - far)
-    return P
 
 
 class _Mode:
@@ -50,7 +40,7 @@ class _Mode:
     def __init__(self):
         self.cache = cache.Cache()
         self.matrix = np.identity(4, dtype='f')
-        self.projection = _perspective(math.radians(60), 1.0, 1.0, 500.0)
+        self.projection = perspective(math.radians(60), 1.0, 1.0, 500.0, dtype='f')
 
 
 def _panorama(h=32, w=64):

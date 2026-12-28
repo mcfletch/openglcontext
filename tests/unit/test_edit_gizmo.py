@@ -8,7 +8,6 @@ wherever the ray happened to land.
 Headless: the closest approach of two lines is a division, and the arms are
 scenegraph nodes that need no window to be built or walked.
 """
-import math
 
 import numpy as np
 import pytest
@@ -17,35 +16,9 @@ from OpenGLContext.edit.gizmo import AXES, TranslationGizmo, axis_parameter
 from OpenGLContext.events.mouseevents import MouseEvent
 from OpenGLContext.scenegraph.basenodes import Transform, sceneGraph
 from OpenGLContext.scenegraph.nodepath import NodePath
+from tests.helpers.cameras import view_matrices
 
 
-FIELD_OF_VIEW = math.radians(60.0)
-
-
-def _matrices(eye=(0.0, 10.0, 20.0), target=(0.0, 0.0, 0.0),
-              viewport=(0, 0, 800, 600), fov=FIELD_OF_VIEW):
-    """A camera looking at a target, as the row-vector matrices an event has."""
-    forward = np.asarray(target, 'd') - np.asarray(eye, 'd')
-    forward /= np.linalg.norm(forward)
-    right = np.cross(forward, (0.0, 1.0, 0.0))
-    right /= np.linalg.norm(right)
-    up = np.cross(right, forward)
-    view = np.identity(4)
-    view[:3, 0] = right
-    view[:3, 1] = up
-    view[:3, 2] = -forward
-    view[3, :3] = -np.array([np.dot(eye, right), np.dot(eye, up),
-                             np.dot(eye, -forward)])
-    aspect = viewport[2] / viewport[3]
-    f = 1.0 / math.tan(fov / 2.0)
-    near, far = 0.5, 500.0
-    projection = np.zeros((4, 4))
-    projection[0, 0] = f / aspect
-    projection[1, 1] = f
-    projection[2, 2] = (far + near) / (near - far)
-    projection[2, 3] = -1.0
-    projection[3, 2] = 2 * far * near / (near - far)
-    return view, projection, viewport
 
 
 class _Event(MouseEvent):
@@ -53,7 +26,7 @@ class _Event(MouseEvent):
     from is the engine's own unprojection rather than a second copy of it."""
 
     def __init__(self, x, y, paths=(), button=0, modifiers=(0, 0, 0)):
-        view, projection, viewport = _matrices()
+        view, projection, viewport = view_matrices()
         self.modelViewMatrix = view
         self.projectionMatrix = projection
         self.viewport = viewport
@@ -70,7 +43,7 @@ class _Event(MouseEvent):
 
 def _pixel_of(point):
     """The window pixel a world point is drawn at, by the test camera."""
-    view, projection, viewport = _matrices()
+    view, projection, viewport = view_matrices()
     clip = np.dot(np.append(np.asarray(point, 'd'), 1.0),
                   np.dot(view, projection))
     ndc = clip[:3] / clip[3]

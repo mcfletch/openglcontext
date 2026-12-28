@@ -9,7 +9,6 @@ dragged and no longer says where it is going.
 Headless: unprojection is matrix arithmetic and a ray meeting a plane is a
 division.
 """
-import math
 
 import numpy as np
 import pytest
@@ -18,35 +17,9 @@ from OpenGLContext.events.mouseevents import MouseEvent
 from OpenGLContext.edit.surface import (
     horizon_plane, pointer_from, ray_from, ray_plane, surface_normal,
 )
+from tests.helpers.cameras import view_matrices
 
 
-FIELD_OF_VIEW = math.radians(60.0)
-
-
-def _matrices(eye=(0.0, 10.0, 20.0), target=(0.0, 0.0, 0.0),
-              viewport=(0, 0, 800, 600), fov=FIELD_OF_VIEW):
-    """A camera looking at a target, as the row-vector matrices an event has."""
-    forward = np.asarray(target, 'd') - np.asarray(eye, 'd')
-    forward /= np.linalg.norm(forward)
-    right = np.cross(forward, (0.0, 1.0, 0.0))
-    right /= np.linalg.norm(right)
-    up = np.cross(right, forward)
-    view = np.identity(4)
-    view[:3, 0] = right
-    view[:3, 1] = up
-    view[:3, 2] = -forward
-    view[3, :3] = -np.array([np.dot(eye, right), np.dot(eye, up),
-                             np.dot(eye, -forward)])
-    aspect = viewport[2] / viewport[3]
-    f = 1.0 / math.tan(fov / 2.0)
-    near, far = 0.5, 500.0
-    projection = np.zeros((4, 4))
-    projection[0, 0] = f / aspect
-    projection[1, 1] = f
-    projection[2, 2] = (far + near) / (near - far)
-    projection[2, 3] = -1.0
-    projection[3, 2] = 2 * far * near / (near - far)
-    return view, projection, viewport
 
 
 class _Event(MouseEvent):
@@ -54,7 +27,7 @@ class _Event(MouseEvent):
     engine's own rather than a second copy of it written for the test."""
 
     def __init__(self, x, y, depth=None, button=0, modifiers=(0, 0, 0)):
-        view, projection, viewport = _matrices()
+        view, projection, viewport = view_matrices()
         self.modelViewMatrix = view
         self.projectionMatrix = projection
         self.viewport = viewport
