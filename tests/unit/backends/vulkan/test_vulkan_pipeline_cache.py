@@ -5,6 +5,7 @@ or a GPU, whichever is present, and skip where there is neither.
 """
 
 import struct
+import threading
 from types import SimpleNamespace
 
 import pytest
@@ -16,6 +17,7 @@ pytest.importorskip('OpenGL.vk')
 from OpenGL import vk  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan import pipelinecache  # noqa: E402 after the skip
 from OpenGLContext.backends.vulkan.device import VulkanDevice  # noqa: E402 after the skip
+from OpenGLContext.render import slang  # noqa: E402 after the skip
 
 
 def properties_of(vendor=0x10DE, device=0x2486, driver=0x1234, uuid=bytes(range(16))):
@@ -92,6 +94,17 @@ class TestTheStoredBlob:
             diskcache.enable()
 
 
+class TestAnotherBuildOfTheShaders:
+    def test_its_pipelines_are_stored_apart(self, monkeypatch):
+        """A driver's cache only grows, so one kept across shader builds holds every pipeline of every build."""
+        properties = properties_of()
+        monkeypatch.setattr(slang, 'digest', lambda directory: 'one build')
+        first = pipelinecache.entry_key(properties)
+        assert first == pipelinecache.entry_key(properties)
+        monkeypatch.setattr(slang, 'digest', lambda directory: 'another build')
+        assert pipelinecache.entry_key(properties) != first
+
+
 @pytest.fixture
 def device(open_vulkan_device):
     with open_vulkan_device(prefer='', ray_tracing=False) as made:
@@ -116,15 +129,15 @@ class TestTheDevicesCache:
     def test_a_cache_grown_past_what_was_loaded_is_stored_at_close(self, device, monkeypatch):
         properties = device.properties
         grown = blob_for(properties, b'more compiled shaders')
-        real = vk.vkGetPipelineCacheData
-        monkeypatch.setattr(vk, 'vkGetPipelineCacheData', lambda handle, cache: grown)
+        real = pipelinecache.compiled
+        monkeypatch.setattr(pipelinecache, 'compiled', lambda handle, cache: grown)
         assert device.save_pipeline_cache()
-        monkeypatch.setattr(vk, 'vkGetPipelineCacheData', real)
+        monkeypatch.setattr(pipelinecache, 'compiled', real)
         assert pipelinecache.load(properties) == grown
 
     def test_a_cache_that_gained_nothing_is_not_written_again(self, device, monkeypatch):
         grown = blob_for(device.properties, b'compiled')
-        monkeypatch.setattr(vk, 'vkGetPipelineCacheData', lambda handle, cache: grown)
+        monkeypatch.setattr(pipelinecache, 'compiled', lambda handle, cache: grown)
         assert device.save_pipeline_cache()
         assert not device.save_pipeline_cache()
 
@@ -158,7 +171,7 @@ class TestSavedBeforeTheProcessEnds:
     @staticmethod
     def grown(device, monkeypatch):
         blob = blob_for(device.properties, b'compiled shaders')
-        monkeypatch.setattr(vk, 'vkGetPipelineCacheData', lambda handle, cache: blob)
+        monkeypatch.setattr(pipelinecache, 'compiled', lambda handle, cache: blob)
         return blob
 
     def test_the_exit_path_stores_the_cache(self, device, monkeypatch):
@@ -187,9 +200,11 @@ class TestSavedBeforeTheProcessEnds:
         blob = self.grown(device, monkeypatch)
         device.pipeline_quiet = 3600.0
         device.submit(device.begin_frame())
+        device.wait_for_store()
         assert pipelinecache.load(device.properties) == b''  # pipelines were made a moment ago
         device.pipeline_quiet = 0.0
         device.submit(device.begin_frame())
+        device.wait_for_store()
         assert pipelinecache.load(device.properties) == blob
 
     def test_a_quiet_cache_that_did_not_grow_is_asked_for_once(self, device, monkeypatch):
@@ -201,9 +216,129 @@ class TestSavedBeforeTheProcessEnds:
 
         pipeline_of(device)
         asked = []
-        real = vk.vkGetPipelineCacheData
-        monkeypatch.setattr(vk, 'vkGetPipelineCacheData', lambda handle, cache: asked.append(1) or real(handle, cache))
+        real = pipelinecache.compiled
+        monkeypatch.setattr(pipelinecache, 'compiled', lambda handle, cache: asked.append(1) or real(handle, cache))
         device.pipeline_quiet = 0.0
         for _ in range(3):
             device.submit(device.begin_frame())
+        device.wait_for_store()
         assert len(asked) == 1
+
+
+class TestStoredBesideTheFrames:
+    """The store a submitted frame starts reads the cache from the driver and writes it on a thread of its own."""
+
+    @pytest.fixture
+    def held(self, device, monkeypatch):
+        """``device`` with a pipeline to store, whose write waits until the event given back is set."""
+        may_write, written = threading.Event(), []
+
+        def save(properties, data):
+            assert may_write.wait(30.0)
+            written.append(threading.current_thread())
+            return True
+
+        monkeypatch.setattr(pipelinecache, 'compiled',
+                            lambda handle, cache: blob_for(device.properties, b'compiled shaders'))
+        monkeypatch.setattr(pipelinecache, 'save', save)
+        device.pipeline_quiet = 0.0
+        device.pipeline_made()
+        yield may_write, written
+        may_write.set()
+        device.wait_for_store()
+
+    def test_a_frame_does_not_wait_for_the_write(self, device, held):
+        may_write, written = held
+        device.submit(device.begin_frame())
+        assert not written  # submit returned with the write still held
+        may_write.set()
+        device.wait_for_store()
+        assert len(written) == 1
+        assert written[0] is not threading.current_thread()
+
+    def test_pipelines_made_during_a_write_are_stored_after_it(self, device, held, monkeypatch):
+        may_write, written = held
+        device.store_rest = 0.0
+        device.submit(device.begin_frame())
+        device.pipeline_made()
+        device.submit(device.begin_frame())  # one write at a time: this frame starts none
+        monkeypatch.setattr(pipelinecache, 'compiled',
+                            lambda handle, cache: blob_for(device.properties, b'compiled shaders and more'))
+        may_write.set()
+        device.wait_for_store()
+        assert len(written) == 1
+        device.submit(device.begin_frame())
+        device.wait_for_store()
+        assert len(written) == 2
+
+    def test_closing_the_device_waits_for_the_write(self, device, held):
+        may_write, written = held
+        device.submit(device.begin_frame())
+        threading.Timer(0.05, may_write.set).start()
+        device.close()
+        assert len(written) == 1
+
+    def test_a_write_that_fails_is_logged_and_the_frames_go_on(self, device, monkeypatch, caplog):
+        def fail(handle, cache):
+            raise vk.VkError(vk.VK_ERROR_OUT_OF_HOST_MEMORY, 'vkGetPipelineCacheData')
+
+        monkeypatch.setattr(pipelinecache, 'compiled', fail)
+        device.pipeline_quiet = 0.0
+        device.pipeline_made()
+        device.submit(device.begin_frame())
+        device.wait_for_store()
+        device.store_rest = 0.0
+        for _ in range(3):
+            device.submit(device.begin_frame())
+            device.wait_for_store()
+        assert caplog.text.count('the pipeline cache was not stored') == 1
+        assert device._pipelines_stored == device._pipelines_made  # tried again once another pipeline is made
+
+    def test_a_store_that_fails_as_the_device_closes_leaves_it_closed(self, device, monkeypatch, caplog):
+        def fail(handle, cache):
+            raise vk.VkError(vk.VK_ERROR_OUT_OF_HOST_MEMORY, 'vkGetPipelineCacheData')
+
+        monkeypatch.setattr(pipelinecache, 'compiled', fail)
+        device.close()
+        assert device._closed
+        assert 'the pipeline cache was not stored' in caplog.text
+
+    def test_a_frame_waits_between_stores_in_proportion_to_what_the_last_took(self, device, held, monkeypatch):
+        may_write, written = held
+        may_write.set()
+        device.store_rest = 1e9
+        device.submit(device.begin_frame())
+        device.wait_for_store()
+        device.pipeline_made()
+        device.submit(device.begin_frame())
+        device.wait_for_store()
+        assert len(written) == 1
+        device._next_store = 0.0  # the rest has passed
+        monkeypatch.setattr(pipelinecache, 'compiled',
+                            lambda handle, cache: blob_for(device.properties, b'compiled shaders and more'))
+        device.submit(device.begin_frame())
+        device.wait_for_store()
+        assert len(written) == 2
+
+
+class TestReadIntoABuffer:
+    def test_it_is_what_the_command_answers(self, device):
+        answered = bytes(vk.vkGetPipelineCacheData(device.handle, device.pipeline_cache))
+        assert pipelinecache.compiled(device.handle, device.pipeline_cache).tobytes() == answered
+        assert pipelinecache.compiled_size(device.handle, device.pipeline_cache) == len(answered)
+
+    def test_a_cache_that_grew_since_its_size_was_asked_for_is_read_again(self, monkeypatch):
+        sizes = iter([3, 5])
+        wanted = []
+
+        def command(handle, cache, size, data):
+            if data is None:
+                size.value = next(sizes)
+                return vk.VK_SUCCESS
+            wanted.append(size.value)
+            data[:] = 7
+            return vk.VK_INCOMPLETE if size.value == 3 else vk.VK_SUCCESS
+
+        monkeypatch.setattr(vk, 'vkGetPipelineCacheData', command)
+        assert pipelinecache.compiled(None, None).tolist() == [7] * 5
+        assert wanted == [3, 5]
