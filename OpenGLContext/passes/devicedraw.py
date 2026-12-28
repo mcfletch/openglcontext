@@ -233,7 +233,7 @@ class Resources:
     """The textures and samplers of a lit draw's maps, one object for a bind group to be cached by.
 
     One is made for each set of textures and samplers
-    (:meth:`~OpenGLContext.passes.webgpupass.WebGPUPass.resources_for`), so two
+    (:meth:`~OpenGLContext.passes.devicetextures.DeviceTextures.resources_for`), so two
     shapes that read the same ones share a bind group.
     """
 
@@ -876,10 +876,10 @@ class Static:
         #: scene.
         self.mirror = False
         #: The box of the posed geometry and the ``skin_version`` of the pose it holds, made by
-        #: :meth:`~OpenGLContext.passes.webgpupass.WebGPUPass.crowd_batch`.
+        #: :meth:`~OpenGLContext.passes.devicecrowds.DeviceCrowds.crowd_batch`.
         self.posed: Optional[tuple[int, np.ndarray]] = None
         #: What shapes share when a crowd of them is drawn from a table with no draw of its own for each
-        #: (:meth:`~OpenGLContext.passes.webgpupass.WebGPUPass.crowd_batch`);
+        #: (:meth:`~OpenGLContext.passes.devicecrowds.DeviceCrowds.crowd_batch`);
         #: None for a shape that needs a draw of its own.
         self.crowd_key: Any = None
 

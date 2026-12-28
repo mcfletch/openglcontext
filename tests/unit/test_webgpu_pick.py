@@ -121,8 +121,8 @@ class TestResolving:
                 context.addPickEvent(event)
                 context.OnDraw(force=1)
                 context.flushPendingPicks()
-                held = held or context._webgpuPass._pick
-                assert context._webgpuPass._pick is held
+                held = held or context._webgpuPass.picks.target
+                assert context._webgpuPass.picks.target is held
         assert held is not None and held.size == SIZE and found['paths']
 
     def test_moves_that_no_handler_hears_are_not_resolved(self):
@@ -234,7 +234,7 @@ class TestWithoutWaiting:
         found = self.click(context)
         context.OnDraw(force=1)
         for _ in range(200):
-            if not context._webgpuPass._pick_batches:
+            if not context._webgpuPass.picks.batches:
                 break
             context.OnDraw(force=1)
         context.DoEventCascade()
@@ -246,7 +246,7 @@ class TestWithoutWaiting:
         monkeypatch.setattr(webgpupick.PickRead, 'ready', lambda self: False)
         found = self.click(context)
         context.OnDraw(force=1)
-        taken = np.asarray(context._webgpuPass._pick_batches[0].model_view).copy()
+        taken = np.asarray(context._webgpuPass.picks.batches[0].model_view).copy()
         context.platform.position = (0, 0, 20)
         context.triggerRedraw(1)
         context.OnDraw(force=1)
@@ -269,14 +269,14 @@ class TestWithoutWaiting:
 
         monkeypatch.setattr(webgpupick.PickRead, 'ready', lambda self: False)
         found = self.listen(context)
-        for index in range(context._webgpuPass.MAX_PICKS_IN_FLIGHT + 2):
+        for index in range(context._webgpuPass.picks.MAX_PICKS_IN_FLIGHT + 2):
             event = MouseButtonEvent()
             event.button, event.state, event.modifiers, event.pickPoint = 0, 1, (0, 0, 0), (10 + index, 48)
             context.addPickEvent(event)
             context.OnDraw(force=1)
-        assert context._webgpuPass.report().picks_in_flight == context._webgpuPass.MAX_PICKS_IN_FLIGHT
+        assert context._webgpuPass.report().picks_in_flight == context._webgpuPass.picks.MAX_PICKS_IN_FLIGHT
         context.flushPendingPicks()
-        assert len(found) == context._webgpuPass.MAX_PICKS_IN_FLIGHT + 2
+        assert len(found) == context._webgpuPass.picks.MAX_PICKS_IN_FLIGHT + 2
 
     def test_a_pick_in_flight_when_the_device_is_lost_is_answered_with_no_surface(self, context, monkeypatch):
         from OpenGLContext.passes import webgpupick

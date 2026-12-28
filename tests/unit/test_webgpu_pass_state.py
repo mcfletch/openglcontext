@@ -129,8 +129,8 @@ class TestANewAttributeCannotBeMissed:
 class TestPicksInFlightWhenTheDeviceChanges:
     """Their texels went with the device, so each event is answered with no surface, and the staging memory is given back without a wait."""
 
-    def test_forgetting_answers_them(self):
-        from OpenGLContext.passes import webgpupick
+    def test_forgetting_answers_them(self, monkeypatch):
+        from OpenGLContext.passes import devicepicks, webgpupick
 
         answered, released = [], []
 
@@ -138,14 +138,11 @@ class TestPicksInFlightWhenTheDeviceChanges:
             def release(self):
                 released.append(True)
 
-        class Pass(webgpupass.WebGPUPass):
-            def deliver_batch(self, batch):
-                answered.append(batch.read.result())
-
-        made = Pass(object())
-        batch = webgpupass._PickBatch([object(), object()], Read(), [(1, 1), (2, 2)], [], np.eye(4), np.eye(4), (0, 0, 8, 8))
-        made._pick_batches = [batch]
+        monkeypatch.setattr(devicepicks.DevicePicks, 'deliver_batch', lambda self, batch: answered.append(batch.read.result()))
+        made = webgpupass.WebGPUPass(object())
+        batch = devicepicks._PickBatch([object(), object()], Read(), [(1, 1), (2, 2)], [], np.eye(4), np.eye(4), (0, 0, 8, 8))
+        made.picks.batches = [batch]
         made._forget(object())
         assert released == [True]
         assert answered == [[(webgpupick.NOTHING, webgpupick.FAR)] * 2]
-        assert made._pick_batches == []
+        assert made.picks.batches == []

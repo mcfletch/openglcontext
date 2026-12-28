@@ -6,7 +6,7 @@ depth, with the nearest surface winning, as it does in the GL pass's selection b
 (:mod:`OpenGLContext.passes.selectionbuffers`), by a depth buffer of its own.  The depth is a colour
 target because a depth texture can be copied only whole.  An id is a place in the frame's table of
 paths, from 1, and 0 is nothing.  The shader's side is ``fragment_pick`` of ``shaders/slang/pbr_lit.slang`` and the pass's is
-:meth:`~OpenGLContext.passes.webgpupass.WebGPUPass.queue_picks`.
+:meth:`~OpenGLContext.passes.devicepicks.DevicePicks.queue_picks`.
 
 The texel under each pointer event is copied into a staging buffer by the frame that drew the targets
 (:meth:`Targets.copy_out`) and read on a frame that follows, once the GPU has finished: a frame with a

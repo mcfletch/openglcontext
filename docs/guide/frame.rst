@@ -66,7 +66,7 @@ The end of the frame, from the water to the fog, is:
 .. literalinclude:: ../../OpenGLContext/passes/webgpupass.py
    :language: python
    :start-at: self.screen.encode_water(device, frame, planned, target, depth,
-   :end-before: picks = self.pick_targets(device, target.width, target.height)
+   :end-before: picks = self.picks.pick_targets(device, target.width, target.height)
    :lineno-match:
    :caption: OpenGLContext/passes/webgpupass.py, WebGPUPass.draw_frame
 

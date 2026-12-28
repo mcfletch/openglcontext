@@ -36,7 +36,7 @@ class RayInputs:
     states: webgpustate.StateTable
     #: The emission from which a surface is made into a light (``lights.emissive``); it casts no shadow of those lights.
     threshold: float
-    #: The identities of the plan's entries that a predicate is true of, under a name (:meth:`WebGPUPass.stored_token`).
+    #: The identities of the plan's entries that a predicate is true of, under a name (:meth:`~OpenGLContext.passes.devicestored.DeviceStored.stored_token`).
     stored_token: Callable[[str, Callable[[Any], Any]], tuple[int, ...]]
     #: The entries of the store that moved lately, in the order of their columns.
     moving: Sequence[webgpustore.Entry]

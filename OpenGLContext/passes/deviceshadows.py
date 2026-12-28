@@ -81,7 +81,7 @@ class _LampFacts(NamedTuple):
 
 
 class _FigureCasters(NamedTuple):
-    """The shadow casters of the static store's posed figures as one set of columns (:meth:`WebGPUPass.figure_casters`).
+    """The shadow casters of the static store's posed figures as one set of columns (:meth:`DeviceShadows.figure_casters`).
 
     ``casters`` are the draws the columns were made from and ``stamp`` the palette stamp their first joints are of;
     ``versions`` are the
