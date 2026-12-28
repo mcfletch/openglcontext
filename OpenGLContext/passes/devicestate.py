@@ -21,7 +21,7 @@ log = logging.getLogger(__name__)
 class FrameState:
     """What the parts of a device pass share."""
 
-    __slots__ = ('context', 'device', 'frames', 'loading', 'traced', 'picking', '_noted')
+    __slots__ = ('context', 'device', 'frames', 'loading', 'traced', 'traced_figures', 'picking', '_noted')
 
     def __init__(self, context: Any) -> None:
         self.context = context
@@ -38,6 +38,8 @@ class FrameState:
         self.loading = True
         #: Whether this frame's shadows are traced (``shadowing.method`` on a device with ray queries).
         self.traced = False
+        #: Whether this frame's traced shadows have the store's figures in the ray scene (``shadowing.figures``).
+        self.traced_figures = False
         #: Whether the frame being planned has pointer events, so that its draws carry their paths.
         self.picking = False
 
@@ -56,6 +58,13 @@ class FrameState:
     def instance_minimum() -> int:
         """The fewest instances worth one instanced draw: ``OPENGLCONTEXT_INSTANCE_MIN``, 4 where it is unset."""
         return int(renderoptions.env_number_once('OPENGLCONTEXT_INSTANCE_MIN', 4, integer=True))
+
+    @property
+    def keeps_targets(self) -> bool:
+        """Whether the targets the frame is drawn into are copy sources, which ``WebGPUPass.debug_targets`` reads them
+        through:
+        ``OPENGLCONTEXT_DEBUG_TARGETS``."""
+        return renderoptions.env_flag_once('OPENGLCONTEXT_DEBUG_TARGETS', False)
 
     def request_redraw(self) -> None:
         """Ask the context for another frame."""

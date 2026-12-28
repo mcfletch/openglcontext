@@ -4,6 +4,7 @@ import types
 import pytest
 
 from OpenGLContext import renderoptions
+from OpenGLContext.passes.deviceshadows import DeviceShadows
 from OpenGLContext.passes.devicestate import FrameState
 from OpenGLContext.passes.webgpupass import WebGPUPass
 
@@ -14,7 +15,8 @@ def pass_():
     made = WebGPUPass.__new__(WebGPUPass)
     made.context = types.SimpleNamespace()
     made.frame_state = FrameState(made.context)
-    made._cascade_count = types.SimpleNamespace(count=lambda *arguments, **keywords: 1)  # noqa: SLF001 the frame rate's count, not read
+    counted = types.SimpleNamespace(count=lambda *arguments, **keywords: 1)  # the frame rate's count, not read
+    made.shadows = DeviceShadows(made.frame_state, None, None, None, None, None, counted, lambda: None)
     yield made
     renderoptions.reset_env_cache()
 
@@ -30,6 +32,6 @@ def test_the_variable_of_instancing_is_read_once(pass_, monkeypatch):
 
 def test_the_variable_of_the_cascades_is_read_once(pass_, monkeypatch):
     monkeypatch.setenv('OPENGLCONTEXT_SHADOW_CASCADES', '2')
-    assert pass_.shadow_cascades(pass_.context) == 2
+    assert pass_.shadows.shadow_cascades(pass_.context) == 2
     monkeypatch.setenv('OPENGLCONTEXT_SHADOW_CASCADES', '3')
-    assert pass_.shadow_cascades(pass_.context) == 2
+    assert pass_.shadows.shadow_cascades(pass_.context) == 2

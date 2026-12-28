@@ -34,7 +34,7 @@ def frames(children, reuse, mover, steps):
     with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off', shadowCascades=2, shadowing={'method': 'maps'}, quality={'temporalAA': 'off'},
                        bloom=False) as context:
         drawn_image(context)
-        context._webgpuPass._shadow_memory.reuse = reuse
+        context._webgpuPass.shadows.memory.reuse = reuse
         for _ in range(3):
             drawn_image(context)
         for offset in steps:

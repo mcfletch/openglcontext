@@ -5,6 +5,7 @@ import contextlib
 import numpy as np
 import pytest
 
+from OpenGLContext.passes.deviceshadows import DeviceShadows  # noqa: E402 after the skip
 from OpenGLContext.passes import webgpucasters, webgpuscene, webgpushadow
 from OpenGLContext.testing.scaling import check_scaling
 
@@ -127,7 +128,7 @@ def test_objects_are_a_stride_apart_that_the_device_binds_at(alignment, stride):
 pytest.importorskip('OpenGL.vk')
 
 from OpenGLContext.backends.vulkan import encoders as vulkan_encoders  # noqa: E402 after the skip
-from OpenGLContext.passes import webgpupass  # noqa: E402 after the skip
+from OpenGLContext.passes import deviceshadows  # noqa: E402 after the skip
 from OpenGLContext.passes.devicepipelines import DevicePipelines  # noqa: E402 after the skip
 from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
 from OpenGLContext.passes.webgpupass import WebGPUPass  # noqa: E402 after the skip
@@ -228,9 +229,9 @@ def test_the_draws_of_a_still_scene_are_not_made_again(available):
         for _ in range(3):
             drawn_image(context)
         pool = webgpu_pass(context)
-        made = pool._shadow_memory.casters
+        made = pool.shadows.memory.casters
         drawn_image(context)
-        assert pool._shadow_memory.casters is made
+        assert pool.shadows.memory.casters is made
 
 
 def test_the_columns_of_casters_that_stand_still_are_made_once_and_again_where_one_moves(available):
@@ -242,14 +243,14 @@ def test_the_columns_of_casters_that_stand_still_are_made_once_and_again_where_o
         pool = webgpu_pass(context)
         scenes.shadows_every_frame(context)
         pool.prepare(context)
-        kept = pool._steady_casters
+        kept = pool.shadows._steady_casters
         assert kept is not None and len(kept[3]) == 7
         pool.prepare(context)
-        assert pool._steady_casters[3] is kept[3], 'the same meshes at the same places are not made into columns again'
+        assert pool.shadows._steady_casters[3] is kept[3], 'the same meshes at the same places are not made into columns again'
         mover.translation = (2.0, 0.6, 0.0)
         pool.prepare(context)
-        assert pool._steady_casters[3] is not kept[3]
-        assert len(pool._steady_casters[3]) == 6, 'the caster that moved is not one of the columns of casters that stand still'
+        assert pool.shadows._steady_casters[3] is not kept[3]
+        assert len(pool.shadows._steady_casters[3]) == 6, 'the caster that moved is not one of the columns of casters that stand still'
 
 
 def props(places=((-2.0, 1.2, 1.0), (2.0, 1.2, 1.0))):
@@ -270,19 +271,19 @@ def test_a_shape_of_placements_that_stands_still_is_in_the_columns_made_once(ava
         pool = webgpu_pass(context)
         scenes.shadows_every_frame(context)
         pool.prepare(context)
-        kept = pool._steady_casters[3]
+        kept = pool.shadows._steady_casters[3]
         assert len(kept) == 9
         assert any(np.allclose(world[3, :3], (2.0, 1.2, 1.0)) for world in kept.worlds)
         pool.prepare(context)
-        assert pool._steady_casters[3] is kept
+        assert pool.shadows._steady_casters[3] is kept
         shape.placements[1, 3, 0] = 1.0     # the array the node holds, edited in place: nothing is announced
         for expected in (7, 7):
             pool.prepare(context)
-            assert len(pool._steady_casters[3]) == expected, 'placements that changed are not among the casters that stand still'
-        for _ in range(webgpupass.STILL_FRAMES):
+            assert len(pool.shadows._steady_casters[3]) == expected, 'placements that changed are not among the casters that stand still'
+        for _ in range(deviceshadows.STILL_FRAMES):
             pool.prepare(context)
-        assert len(pool._steady_casters[3]) == 9
-        assert any(np.allclose(world[3, :3], (1.0, 1.2, 1.0)) for world in pool._steady_casters[3].worlds)
+        assert len(pool.shadows._steady_casters[3]) == 9
+        assert any(np.allclose(world[3, :3], (1.0, 1.2, 1.0)) for world in pool.shadows._steady_casters[3].worlds)
 
 
 def test_the_shadows_of_placements_are_the_same_kept_and_made_each_frame(available, monkeypatch):
@@ -293,19 +294,19 @@ def test_the_shadows_of_placements_are_the_same_kept_and_made_each_frame(availab
         return image.astype(int)
 
     kept = drawn()
-    monkeypatch.setattr(WebGPUPass, 'steady_casters', lambda self, plain: (self.steady_columns([], (True, 4)), plain))
+    monkeypatch.setattr(DeviceShadows, 'steady_casters', lambda self, plain: (self.steady_columns([], (True, 4)), plain))
     assert np.abs(kept - drawn()).max() == 0
 
 
 def test_a_picture_is_the_same_with_the_columns_of_casters_that_stand_still_made_each_frame(available, monkeypatch):
     kept = picture()
-    original = WebGPUPass.steady_casters
+    original = DeviceShadows.steady_casters
 
     def always(self, plain):
         self._steady_casters = None
         return original(self, plain)
 
-    monkeypatch.setattr(WebGPUPass, 'steady_casters', always)
+    monkeypatch.setattr(DeviceShadows, 'steady_casters', always)
     assert np.abs(kept - picture()).max() == 0
 
 

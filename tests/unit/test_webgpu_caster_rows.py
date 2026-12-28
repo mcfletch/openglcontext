@@ -103,12 +103,12 @@ def _rows_made_by_an_arrival(settled, arrivals):
         for _ in range(40):
             drawn_image(context)
         pool = webgpu_pass(context)
-        before = pool._caster_rows.made
+        before = pool.shadows._caster_rows.made
         context.getSceneGraph().children.extend(more)
         for _ in range(24):
             drawn_image(context)
         assert len(pool.last_view.stored) == settled + arrivals
-        return pool._caster_rows.made - before
+        return pool.shadows._caster_rows.made - before
 
 
 def test_a_shape_arriving_in_a_scene_costs_rows_for_the_shape_and_not_for_the_scene(available):

@@ -87,16 +87,16 @@ def test_the_motion_of_stored_figures_is_drawn_as_that_of_figures_drawn_one_by_o
 
 def test_the_casters_of_stored_figures_are_one_set_of_columns_kept_while_the_figures_are_and_placed_each_frame():
     _pictures, planned, passed = _drawn(True)
-    split = passed.cast_figures(planned.stored_casters)
+    split = passed.shadows.cast_figures(planned.stored_casters)
     figures = split.figures
-    columns = passed.figure_casters(split)
+    columns = passed.shadows.figure_casters(split)
     assert len(columns) == len(figures) and len(columns.templates) == len({each.mesh for each in figures})
     assert np.allclose(columns.worlds[0], figures[0].world)
     before = columns.boxes.copy()
     entry = next(each for each in passed._store.posed_entries() if each.slot == figures[0].slot)
     moved = np.array(entry.world) + np.array([[0, 0, 0, 0]] * 3 + [[5.0, 0.0, 0.0, 0.0]])
     passed._store.move([entry], [moved])
-    assert passed.figure_casters(split) is columns
+    assert passed.shadows.figure_casters(split) is columns
     assert np.allclose(columns.boxes[0] - before[0], (5.0, 0.0, 0.0))
     assert np.array_equal(columns.boxes[1:], before[1:])
 

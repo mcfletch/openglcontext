@@ -207,7 +207,7 @@ LEAD_STAGE = 'frame start > prepareViews'
 VULKAN_STAGES = (
     'OpenGLContext.passes.webgpupass:WebGPUPass.draw_frame', 'OpenGLContext.passes.webgpupass:WebGPUPass.prepare',
     'OpenGLContext.passes.webgpupass:WebGPUPass.prepare_part', 'OpenGLContext.passes.webgpupass:WebGPUPass.level_walk',
-    'OpenGLContext.passes.webgpupass:WebGPUPass.plan_shadows', 'OpenGLContext.passes.deviceshapes:DeviceShapes.shape_draws',
+    'OpenGLContext.passes.deviceshadows:DeviceShadows.plan_shadows', 'OpenGLContext.passes.deviceshapes:DeviceShapes.shape_draws',
     'OpenGLContext.passes.devicenodes:DeviceNodes.node_draws', 'OpenGLContext.passes.deviceshapes:DeviceShapes.collapse',
     'OpenGLContext.passes.webgpupass:WebGPUPass.upload_rays', 'OpenGLContext.passes.webgpupass:WebGPUPass.encode_prepass',
     'OpenGLContext.passes.webgpupass:WebGPUPass.encode_lit_gbuffer', 'OpenGLContext.passes.webgpupass:WebGPUPass.encode_screen_space',

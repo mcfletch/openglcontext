@@ -7,8 +7,11 @@ of it from frame to frame.
 
 from __future__ import annotations
 
+import itertools
 import logging
+import operator
 import weakref
+from collections.abc import Callable
 from typing import Any, Optional, cast
 
 import numpy as np
@@ -16,7 +19,7 @@ import numpy as np
 from OpenGLContext import renderoptions
 from OpenGLContext.passes import (
     webgpuscene, webgpustate)
-from OpenGLContext.passes.devicedraw import (Draw, Settled, Static, oit_enabled)
+from OpenGLContext.passes.devicedraw import (Planned, Draw, Settled, Static, oit_enabled)
 from OpenGLContext.passes.devicerayscene import traced_figure
 from OpenGLContext.passes.devicestate import FrameState
 from OpenGLContext.passes.deviceview import ShapeView, ViewShapes
@@ -247,3 +250,34 @@ class DeviceStored:
                 made.posed_rays = traced_figure(entry)
             entry.caster = made
         return cast(Draw, entry.caster)
+
+    def stored_token(self, plan: 'Planned', name: str, wanted: Callable[[Any], Any]) -> tuple[int, ...]:
+        """The identities of the entries of ``plan`` that ``wanted`` is true of: kept with the walk the entries were
+        found by while it answers frames, else made."""
+        walk = plan.kept_walk()
+        if walk is not None:
+            return walk.token(name, self._store.generation, wanted)
+        stored = plan.stored
+        return tuple(itertools.compress(map(id, stored), map(wanted, stored)))  # noqa: OGC131 the plan holds them
+
+    def moving_entries(self, plan: 'Planned') -> list[webgpustore.Entry]:
+        """The entries of ``plan`` that moved lately, in the order of their columns."""
+        walk = plan.kept_walk()
+        if walk is not None:
+            return walk.among('moving', self._store.generation, self._store.dynamic_entries)
+        return sorted((entry for entry in plan.stored if entry.dynamic), key=operator.attrgetter('slot'))
+
+    def posed_entries(self, plan: 'Planned') -> list[webgpustore.Entry]:
+        """The entries of ``plan`` that are skinned figures (:attr:`~OpenGLContext.passes.webgpustore.Entry.posed`)."""
+        walk = plan.kept_walk()
+        if walk is not None:
+            return walk.among('posed', self._store.generation, self._store.posed_entries)
+        return [entry for entry in plan.stored if entry.posed]
+
+    def ray_figures(self, plan: 'Planned') -> list[webgpustore.Entry]:
+        """The figures of ``plan`` that are posed in its ray scene (:func:`traced_figure`)."""
+        walk = plan.kept_walk()
+        if walk is not None:
+            store = self._store
+            return walk.among('traced', store.generation, lambda: filter(traced_figure, store.posed_entries()))
+        return [entry for entry in plan.stored if traced_figure(entry)]

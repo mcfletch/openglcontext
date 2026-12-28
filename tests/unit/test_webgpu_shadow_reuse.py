@@ -64,7 +64,7 @@ def planned_scene(children, reuse=True, **definition):
 def start(context, reuse):
     frames = Frames(context, reuse)
     frames.load()
-    frames.pass_._shadow_memory.reuse = reuse
+    frames.pass_.shadows.memory.reuse = reuse
     return frames
 
 
@@ -209,13 +209,13 @@ class TestEachInputRedrawsTheMaps:
                 frames = start(context, reuse)
                 settle(frames)
                 frames.draw()
-                before = frames.pass_._shadow_memory.last.block
+                before = frames.pass_.shadows.memory.last.block
                 BLOCK_ONLY[name](parts)
                 image, passes = frames.draw()
                 pictures[reuse] = image
                 if reuse:
                     assert passes == 0
-                    assert frames.pass_._shadow_memory.last.block != before, 'the lit surface was told'
+                    assert frames.pass_.shadows.memory.last.block != before, 'the lit surface was told'
         assert np.abs(pictures[True] - pictures[False]).max() == 0
 
     def test_a_light_put_out_leaves_no_map(self):
@@ -275,7 +275,7 @@ class TestTheKeptMemory:
         with planned_scene(scenes.sun_shadow()) as context:
             frames = Frames(context)
             settle(frames)
-            memory = frames.pass_._shadow_memory
+            memory = frames.pass_.shadows.memory
             assert isinstance(memory, webgpushadow.ShadowMemory)
             assert memory.reuse
 
@@ -387,7 +387,7 @@ class TestTheCascadesTheFrameRateAllows:
             if fps is not None:
                 context.frameCounter.recentFps = lambda: fps
             drawn_image(context)
-            plan = context._webgpuPass._shadow_memory.last.plan if context._webgpuPass._shadow_memory.last else None
+            plan = context._webgpuPass.shadows.memory.last.plan if context._webgpuPass.shadows.memory.last else None
             counts.append(0 if plan is None else len(plan.layers))
         return counts
 

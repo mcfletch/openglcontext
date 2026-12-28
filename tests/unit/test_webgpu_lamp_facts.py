@@ -77,7 +77,7 @@ def test_a_light_whose_shadows_are_turned_off_is_asked_again(asked):
         light.shadows = False
         drawn_image(context)
         assert asked['casting_mask'] == before['casting_mask'] + 1
-        assert context._webgpuPass._lamp_facts.dedicated == 0
+        assert context._webgpuPass.shadows.facts.dedicated == 0
 
 
 def test_a_light_that_becomes_scoped_is_asked_again(asked):
@@ -85,10 +85,10 @@ def test_a_light_that_becomes_scoped_is_asked_again(asked):
     light = next(each for each in children if isinstance(each, basenodes.DirectionalLight))
     with scene_context(children, size=SIZE, api='webgpu', ibl='off') as context:
         settled(context)
-        assert context._webgpuPass._lamp_facts.scoped == ()
+        assert context._webgpuPass.shadows.facts.scoped == ()
         setattr(light, 'global', False)
         drawn_image(context)
-        assert len(context._webgpuPass._lamp_facts.scoped) == 1
+        assert len(context._webgpuPass.shadows.facts.scoped) == 1
 
 
 def test_a_light_carried_by_a_transform_that_moves_draws_its_map_again():

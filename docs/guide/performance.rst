@@ -695,7 +695,7 @@ The method returns nothing before a frame has traced a mask, so the name is abse
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 Every target is readable without a switch except two. ``scene`` is the HDR colour the frame was drawn into and ``scene-depth`` is the depth it was tested against. They are the targets of the temporal resolve, and a texture
-used as a render target is a copy source only if the pass makes it one. ``OPENGLCONTEXT_DEBUG_TARGETS=1`` does that (``WebGPUPass.keeps_targets``), and the two targets then exist for a frame drawn into the temporal
+used as a render target is a copy source only if the pass makes it one. ``OPENGLCONTEXT_DEBUG_TARGETS=1`` does that (``FrameState.keeps_targets``), and the two targets then exist for a frame drawn into the temporal
 scene target, which means ``quality.temporalAA`` is on. The shadow-map array is made a copy source by the same switch, and ``TARGETS`` has no entry for it. The variable is a start-up switch, read once. Set it before the first frame, in the
 environment or through ``renderoptions.set_env``, or through the ``environment`` argument of ``scene_context``, as the examples do.
 

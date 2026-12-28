@@ -216,12 +216,12 @@ def test_the_plans_of_a_still_scene_are_the_same_objects_after_the_bind_groups_a
         pool = webgpu_pass(context)
         table = pool.recorder.groups
         held = dict(table.plans)
-        sets = [pool._steady_casters[3].resolved] if pool._steady_casters is not None else []
+        sets = [pool.shadows._steady_casters[3].resolved] if pool.shadows._steady_casters is not None else []
         for _ in range(GROUP_FRAMES + 2):
             drawn_image(context)
         assert pool.recorder.groups is table
         assert all(table.plans.get(key) is plan for key, plan in held.items())
-        assert [pool._steady_casters[3].resolved] == sets if sets else True
+        assert [pool.shadows._steady_casters[3].resolved] == sets if sets else True
 
 
 def test_the_rows_of_a_device_with_no_native_loop_are_the_draws_of_meshes_in_order():
