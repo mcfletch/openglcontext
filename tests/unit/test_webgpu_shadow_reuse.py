@@ -46,7 +46,7 @@ class Frames:
         """
         for _ in range(limit):
             image, passes = self.draw()
-            if not self.pass_._loading:
+            if not self.pass_.frame_state.loading:
                 return image, passes
         raise AssertionError('the pass was still loading after %d frames' % limit)
 

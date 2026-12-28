@@ -131,7 +131,7 @@ class TestThePartsOfAFrame:
 
     def test_each_part_has_a_slot_of_the_frame_buffer_once_uploaded(self):
         for _context, pass_, planned in self.plan(scenes.layer_over_the_one_beneath()):
-            pass_.upload(pass_._device, planned)
+            pass_.upload(pass_.frame_state.device, planned)
             assert [plan.frame_slot for plan in planned.stack] == [0, 1]
 
     def test_the_part_navigation_drives_is_the_plan_prepare_answers(self):

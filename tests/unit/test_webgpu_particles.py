@@ -78,7 +78,7 @@ class TestTheDrawOfAFrame:
             writes = []
             real = drawer._rows.write
             drawer._rows.write = lambda *arguments, **named: (writes.append(1), real(*arguments, **named))[1]
-            frame = context.drawingPass()._frames
+            frame = context.drawingPass().frame_state.frames
             from OpenGLContext.passes.webgpunodes import NodeFrame
 
             for _ in range(2):

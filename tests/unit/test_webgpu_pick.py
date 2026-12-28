@@ -8,6 +8,7 @@ depth under the pointer.  The same points are picked on both and the answers com
 import numpy as np
 import pytest
 
+from OpenGLContext.passes.devicestatics import DeviceStatics  # noqa: E402 after the skip
 from OpenGLContext.events.mouseevents import MouseButtonEvent
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import scene_context
@@ -144,7 +145,7 @@ class TestResolving:
                 return np.asarray(context._webgpuPass._projection)
 
         trimmed = projection()
-        monkeypatch.setattr(WebGPUPass, 'volume_of', lambda self, shape: None)
+        monkeypatch.setattr(DeviceStatics, 'volume_of', lambda self, shape: None)
         untrimmed = projection()
         assert trimmed[2][2] == pytest.approx(-0.99414, abs=1e-4) and trimmed[3][2] == pytest.approx(-0.59824, abs=1e-4)
         assert untrimmed[2][2] < -1.0 and untrimmed[3][2] == pytest.approx(-0.6, abs=1e-3)

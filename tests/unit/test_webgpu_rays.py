@@ -722,7 +722,7 @@ def alpha_picture(opaque_share, size=32):
 
 
 def test_the_coverage_of_a_masked_material_is_the_share_of_its_texels_its_cutoff_keeps(device):
-    from OpenGLContext.passes.webgpupass import picture_texture
+    from OpenGLContext.passes.devicetextures import picture_texture
 
     kept = picture_texture(device, [alpha_picture(0.25)], False)
     soft = alpha_picture(0.0)
@@ -734,7 +734,7 @@ def test_the_coverage_of_a_masked_material_is_the_share_of_its_texels_its_cutoff
 
 
 def test_the_coverage_of_a_picture_that_is_opaque_everywhere_is_not_counted(device):
-    from OpenGLContext.passes.webgpupass import picture_texture
+    from OpenGLContext.passes.devicetextures import picture_texture
 
     solid = picture_texture(device, [alpha_picture(1.0)], False)
     assert webgpurays.coverage_of(masked(0.5, textures=(solid,) + (None,) * 5)) is None
@@ -750,7 +750,7 @@ def masks_of(rays):
 
 
 def test_a_masked_caster_is_placed_beside_a_thinned_copy_that_the_estimate_rays_meet(thinning, device):
-    from OpenGLContext.passes.webgpupass import picture_texture
+    from OpenGLContext.passes.devicetextures import picture_texture
 
     leaf = picture_texture(device, [alpha_picture(0.5)], False)
     cards = card_mesh(40)
@@ -765,7 +765,7 @@ def test_a_masked_caster_is_placed_beside_a_thinned_copy_that_the_estimate_rays_
 
 
 def test_a_masked_caster_whose_picture_is_nearly_all_opaque_is_placed_again_whole_and_opaque(thinning, device):
-    from OpenGLContext.passes.webgpupass import picture_texture
+    from OpenGLContext.passes.devicetextures import picture_texture
 
     leaf = picture_texture(device, [alpha_picture(63 / 64, size=64)], False)
     thinning.update([(Mesh(), place(0), masked(0.5, textures=(leaf,) + (None,) * 5))])
@@ -775,7 +775,7 @@ def test_a_masked_caster_whose_picture_is_nearly_all_opaque_is_placed_again_whol
 
 
 def test_a_masked_caster_whose_picture_is_nearly_all_clear_has_no_copy_for_the_estimate_rays(thinning, device):
-    from OpenGLContext.passes.webgpupass import picture_texture
+    from OpenGLContext.passes.devicetextures import picture_texture
 
     leaf = picture_texture(device, [alpha_picture(0.0)], False)
     thinning.update([(Mesh(), place(0), masked(0.5, textures=(leaf,) + (None,) * 5))])
@@ -783,7 +783,7 @@ def test_a_masked_caster_whose_picture_is_nearly_all_clear_has_no_copy_for_the_e
 
 
 def test_masked_placements_are_not_thinned_where_the_mode_is_exact(rays, device):
-    from OpenGLContext.passes.webgpupass import picture_texture
+    from OpenGLContext.passes.devicetextures import picture_texture
 
     leaf = picture_texture(device, [alpha_picture(0.5)], False)
     rays.update([(Mesh(), place(0), masked(0.5, textures=(leaf,) + (None,) * 5))])
@@ -799,7 +799,7 @@ def kept_cards(rays):
 
 
 def test_the_copy_of_a_masked_mesh_follows_its_material_texture_and_cutoff(thinning, device):
-    from OpenGLContext.passes.webgpupass import picture_texture
+    from OpenGLContext.passes.devicetextures import picture_texture
 
     cards = card_mesh(400)
     mesh = Mesh()
@@ -910,7 +910,7 @@ def test_the_moving_set_that_loses_its_last_entry_leaves_the_scene(rays, monkeyp
 
 def test_one_mesh_with_two_masked_materials_has_a_thinned_copy_for_each(thinning, device):
     """The share a thinned copy keeps is that of the material of its own placement, not of the material noted last for the mesh."""
-    from OpenGLContext.passes.webgpupass import picture_texture
+    from OpenGLContext.passes.devicetextures import picture_texture
 
     cards = card_mesh(400)
     mesh = Mesh()

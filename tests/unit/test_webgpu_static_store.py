@@ -156,7 +156,7 @@ def textured(monkeypatch, table, **definition):
         drawn(context)
         picture = drawn(context)
         pool = webgpu_pass(context)
-        held = None if pool._map_table is None else (pool._map_table.places_used, pool._map_table.rows_used)
+        held = None if pool.statics.map_table is None else (pool.statics.map_table.places_used, pool.statics.map_table.rows_used)
         return picture, len(pool.last_view.stored_runs), held
 
 
@@ -181,7 +181,7 @@ def test_a_shape_removed_gives_back_the_place_of_its_texture(monkeypatch):
     children = textured_field()
     with scene_context(children, size=SIZE, api='vulkan', software=True, ibl='off') as context:
         drawn(context)
-        table = webgpu_pass(context)._map_table
+        table = webgpu_pass(context).statics.map_table
         assert table.places_used == len(TEXTURES)
         context.getSceneGraph().children = children[:4]
         del children[4:]

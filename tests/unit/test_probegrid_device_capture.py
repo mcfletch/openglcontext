@@ -67,7 +67,7 @@ def test_the_grid_is_off_while_the_bounce_light_is_traced():
     with scene_context(_panel_room(), size=SIZE, api='vulkan', ibl='off', bloom=False, gi={'method': 'rays', 'sceneProbeGrid': True}) as context:
         drawn_image(context)
         held = renderpass.webgpu_pass(context)
-        if not held.traced_gi(context, held._device):
+        if not held.traced_gi(context, held.frame_state.device):
             pytest.skip('this device traces no rays')
         assert held._probe_grid.captures.waiting == 0 and not held._probe_paths
 

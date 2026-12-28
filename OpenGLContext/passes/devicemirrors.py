@@ -216,7 +216,7 @@ class DeviceMirrors:
         if (asked is None or asked[0] != view or len(asked[1]) != len(worlds)
                 or any(was is not now for was, now in zip(asked[1], worlds, strict=True))):
             self._sight_asked = (view, list(worlds))
-            self._host.request_redraw()
+            self._host.frame_state.request_redraw()
 
     def _measure(self, context: Any, device: Device, planner: Any) -> None:
         """Move the planner's time scale by what the mirror views of an earlier frame cost, where the definition sets a ``reflectionMilliseconds``.
@@ -315,7 +315,7 @@ class DeviceMirrors:
                             shown=lambda frame: [record for record in frame.toRender if any(record[4] is path for path in mirror_paths)])
         if not plan.lookups:
             if plan.unfinished:
-                self._host.request_redraw()
+                self._host.frame_state.request_redraw()
             return []
         atlas = self.atlas
         if atlas is None or atlas.size != size:
@@ -354,7 +354,7 @@ class DeviceMirrors:
         if plans:
             plans[-1].mipmap_atlas = plan.rough
         if plan.unfinished or self._incomplete:
-            self._host.request_redraw()
+            self._host.frame_state.request_redraw()
         return plans
 
     @staticmethod

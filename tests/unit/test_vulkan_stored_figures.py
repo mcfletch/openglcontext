@@ -138,7 +138,7 @@ def test_a_figure_that_arrives_between_the_frames_that_hold_shapes_is_drawn_alon
         for _ in range(4):
             drawn_image(context)
         passed = webgpu_pass(context)
-        while (passed._frames + 1) % devicedraw.HOLD_EVERY == 0:
+        while (passed.frame_state.frames + 1) % devicedraw.HOLD_EVERY == 0:
             drawn_image(context)
         before = drawn_image(context).astype(int)
         context.getSceneGraph().children.append(later)

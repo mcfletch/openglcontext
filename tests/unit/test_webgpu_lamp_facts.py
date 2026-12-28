@@ -44,7 +44,7 @@ def asked(monkeypatch):
 def settled(context):
     for _ in range(20):
         drawn_image(context)
-        if not context._webgpuPass._loading:
+        if not context._webgpuPass.frame_state.loading:
             break
     for _ in range(3):
         drawn_image(context)

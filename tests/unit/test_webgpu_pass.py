@@ -5,6 +5,7 @@ import logging
 import numpy as np
 import pytest
 
+from OpenGLContext.passes.devicestatics import DeviceStatics  # noqa: E402 after the skip
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context, settled_image
@@ -39,18 +40,18 @@ class TestMeshes:
         box = basenodes.Box(size=(2, 2, 2))
         with scene_context([scenes.sun(), scenes.lit(box)], size=(32, 32), api='webgpu') as context:
             drawn_image(context)
-            held = context._webgpuPass._meshes[box]
+            held = context._webgpuPass.statics.meshes[box]
             drawn_image(context)
-            assert context._webgpuPass._meshes[box] is held
+            assert context._webgpuPass.statics.meshes[box] is held
 
     def test_a_changed_geometry_is_uploaded_again_and_drawn_at_its_new_size(self):
         box = basenodes.Box(size=(1, 1, 1))
         with scene_context([scenes.sun(), scenes.lit(box)], size=(48, 48), api='webgpu') as context:
             small = drawn_image(context)
-            held = context._webgpuPass._meshes[box]
+            held = context._webgpuPass.statics.meshes[box]
             box.size = (3, 3, 3)
             large = drawn_image(context)
-            assert context._webgpuPass._meshes[box] is not held
+            assert context._webgpuPass.statics.meshes[box] is not held
         assert int(large.any(axis=2).sum()) > 2 * int(small.any(axis=2).sum())
 
     def test_a_changed_texture_is_uploaded_again(self):
@@ -209,7 +210,7 @@ class TestGlass:
         monkeypatch.delenv('OPENGLCONTEXT_WEBGPU_ADAPTER', raising=False)
         with scene_context(self.glass_scene(), size=(48, 48), api='webgpu', ibl='off', webgpuAdapter='software') as context:
             drawn_image(context)
-            assert context._webgpuPass.transmission_mode() == 'blend'
+            assert context._webgpuPass.statics.transmission_mode() == 'blend'
             assert 'backdrop' not in context._webgpuPass.report().stages
 
     def test_a_hardware_adapter_refracts_glass_by_default(self):
@@ -217,7 +218,7 @@ class TestGlass:
             device = context.windowsystem.device
             device.software, device.description = False, 'AMD Radeon 8060S (IntegratedGPU, Vulkan)'
             drawn_image(context)
-            assert context._webgpuPass.transmission_mode() == 'full'
+            assert context._webgpuPass.statics.transmission_mode() == 'full'
             assert 'backdrop' in context._webgpuPass.report().stages
 
     def test_the_backdrop_is_kept_while_the_target_is_the_same_size(self):
@@ -265,7 +266,7 @@ class TestGlass:
 def test_a_shape_that_fails_is_logged_and_the_rest_of_the_frame_is_drawn(monkeypatch, caplog):
     from OpenGLContext.passes import webgpupass
 
-    real = webgpupass.WebGPUPass.build_static
+    real = DeviceStatics.build_static
     broken = basenodes.Box(size=(9, 9, 9))
 
     def sometimes(self, device, shape):
@@ -273,7 +274,7 @@ def test_a_shape_that_fails_is_logged_and_the_rest_of_the_frame_is_drawn(monkeyp
             raise RuntimeError('this shape cannot be prepared')
         return real(self, device, shape)
 
-    monkeypatch.setattr(webgpupass.WebGPUPass, 'build_static', sometimes)
+    monkeypatch.setattr(DeviceStatics, 'build_static', sometimes)
     with caplog.at_level(logging.ERROR, logger='OpenGLContext'):
         image = drawn([scenes.sun(), scenes.lit(broken), scenes.lit(basenodes.Sphere(radius=1.8))])
     assert image.any()
@@ -307,13 +308,13 @@ class TestWhatIsKeptBetweenFrames:
         from OpenGLContext.passes import webgpupass
 
         made = []
-        real = webgpupass.WebGPUPass.build_static
+        real = DeviceStatics.build_static
 
         def counting(self, device, shape):
             made.append(shape)
             return real(self, device, shape)
 
-        monkeypatch.setattr(webgpupass.WebGPUPass, 'build_static', counting)
+        monkeypatch.setattr(DeviceStatics, 'build_static', counting)
         return made
 
     def sphere(self):
@@ -408,11 +409,11 @@ class TestMaterialMaps:
         shape = scenes.mapped(baseTexture=scenes.weave(), normalTexture=scenes.bumps())
         with scene_context([scenes.sun(), shape], size=(32, 32), api='webgpu', ibl='off') as context:
             drawn_image(context)
-            held = {node: entry[2] for node, entry in context._webgpuPass._textures.items()}
+            held = {node: entry[2] for node, entry in context._webgpuPass.textures.uploads.items()}
             assert len(held) == 2
             for _ in range(3):
                 drawn_image(context)
-            assert {node: entry[2] for node, entry in context._webgpuPass._textures.items()} == held
+            assert {node: entry[2] for node, entry in context._webgpuPass.textures.uploads.items()} == held
 
     def test_shapes_that_read_the_same_textures_share_their_bind_resources(self):
         base, normal = scenes.weave(), scenes.bumps()
@@ -431,7 +432,7 @@ class TestMaterialMaps:
         bumped = scenes.mapped(basenodes.Box(size=(2, 2, 2)), normalTexture=scenes.bumps())
         with scene_context([scenes.sun(), flat, bumped], size=(32, 32), api='webgpu', ibl='off') as context:
             drawn_image(context)
-            meshes = context._webgpuPass._meshes
+            meshes = context._webgpuPass.statics.meshes
             assert meshes[flat.geometry]._extras is None
             assert meshes[bumped.geometry]._extras is not None
 
@@ -523,7 +524,7 @@ class TestInstancing:
         shapes = [placed.children[0] for placed in field[1:]]
         with scene_context(field, size=(32, 32), api='webgpu', ibl='off') as context:
             settled_image(context)
-            meshes = {id(context._webgpuPass._meshes[shape.geometry]) for shape in shapes}
+            meshes = {id(context._webgpuPass.statics.meshes[shape.geometry]) for shape in shapes}
         assert len(meshes) == 1
 
     def test_a_geometry_changed_after_sharing_a_mesh_has_a_mesh_of_its_own(self):
@@ -533,7 +534,7 @@ class TestInstancing:
             settled_image(context)
             shapes[0].geometry.radius = 1.2
             settled_image(context)
-            held = context._webgpuPass._meshes
+            held = context._webgpuPass.statics.meshes
             assert held[shapes[0].geometry] is not held[shapes[1].geometry]
             assert held[shapes[1].geometry] is held[shapes[2].geometry]
             assert context._webgpuPass.stats.instanceGroups == 1

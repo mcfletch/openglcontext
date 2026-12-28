@@ -156,8 +156,8 @@ class TestAFrameThatChangedNothingAsksNoShape:
             figures.columns()
             figures.columns()
             asked = []
-            real_static, real_matrix = figures.pass_.static_for, nodepath._NodePath.transformMatrix
-            monkeypatch.setattr(figures.pass_, 'static_for', lambda *a, **k: (asked.append('static'), real_static(*a, **k))[1])
+            real_static, real_matrix = figures.pass_.statics.static_for, nodepath._NodePath.transformMatrix
+            monkeypatch.setattr(figures.pass_.statics, 'static_for', lambda *a, **k: (asked.append('static'), real_static(*a, **k))[1])
 
             def counted(path, *a, **k):
                 asked.append('matrix')

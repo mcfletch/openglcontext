@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 from OpenGLContext.passes import webgpupass
+from OpenGLContext.passes.devicestate import FrameState
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.unit import webgpu_mirror_scenes as mirror_scenes
@@ -27,8 +28,8 @@ def differences(held, fresh, path, depth=0):
     """
     if held is fresh or depth > DEPTH:
         return []
-    if depth and isinstance(held, webgpupass.WebGPUPass):
-        return []  # a reference back to the pass, whose attributes are compared from the top
+    if depth and isinstance(held, (webgpupass.WebGPUPass, FrameState)):
+        return []  # what the parts share: the pass, whose attributes are compared from the top, and the state it keeps between devices
     if type(held) is not type(fresh):
         return ['%s is a %s, a new pass has a %s' % (path, type(held).__name__, type(fresh).__name__)]
     if isinstance(held, np.ndarray):
@@ -82,11 +83,12 @@ class TestForgettingTheDevice:
             held = context._webgpuPass
             fresh = webgpupass.WebGPUPass(context)
             held._forget(context.windowsystem.device)
-            skipped = set(webgpupass.WebGPUPass.PERSISTENT) | {'_device'}
+            skipped = set(webgpupass.WebGPUPass.PERSISTENT)
             found = [each for name_ in vars(fresh) if name_ not in skipped
                      for each in differences(getattr(held, name_), getattr(fresh, name_), name_)]
             assert not found, '\n'.join(found)
-            assert held._device is context.windowsystem.device
+            assert held.frame_state.device is context.windowsystem.device
+            assert (held.frame_state.loading, held.frame_state.traced, held.frame_state.picking) == (True, False, False)
 
     def test_a_pass_that_forgot_draws_the_frame_it_drew(self):
         with scene_context(scenes.sun_and_spot_shadows(), size=SIZE, api='webgpu') as context:

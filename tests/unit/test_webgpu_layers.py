@@ -248,7 +248,7 @@ class TestInAFrame:
     def test_a_cube_map_layer_has_a_cube(self):
         with prepared(scenes.cube_map_alone()) as (_context, pass_, planned):
             cube = mesh_draw(planned).resources.layers.cube
-            assert cube is not pass_.no_layers(pass_._device).cube
+            assert cube is not pass_.textures.no_layers(pass_.frame_state.device).cube
             assert cube.cube and cube.layers == 6
 
     def test_a_3d_texture_layer_has_a_volume(self):

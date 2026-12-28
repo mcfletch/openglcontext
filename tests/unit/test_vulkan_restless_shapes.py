@@ -4,7 +4,7 @@ import pytest
 
 pytest.importorskip('OpenGL.vk')
 
-from OpenGLContext.passes import webgpupass  # noqa: E402 after the skip
+from OpenGLContext.passes import devicestatics, webgpupass  # noqa: E402 after the skip
 from OpenGLContext.passes.renderpass import webgpu_pass  # noqa: E402 after the skip
 from OpenGLContext.passes.webgpustore import StaticStore  # noqa: E402 after the skip
 from OpenGLContext.scenegraph import basenodes  # noqa: E402 after the skip
@@ -118,7 +118,7 @@ class TestAShapeWhoseLookIsSetEveryFrame:
         assert len(asked) <= 2 * 12, 'only the two shapes that change are asked of the store'
 
     def test_it_goes_back_into_the_store_when_it_is_left_alone(self, monkeypatch):
-        monkeypatch.setattr(webgpupass, 'RESTLESS_FRAMES', 10)
+        monkeypatch.setattr(devicestatics, 'RESTLESS_FRAMES', 10)
         children, materials = field()
         with scene(children) as context:
             settle(context)

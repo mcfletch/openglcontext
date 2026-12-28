@@ -859,9 +859,9 @@ class DevicePipelines:
             if state.traced:
                 rays = of.rays
                 assert rays is not None
-                mask = reads.mask or host.white(device)
-                second = reads.second or host.white(device)
-                sampled = reads.sampled or host.white(device)
+                mask = reads.mask or host.textures.white(device)
+                second = reads.second or host.textures.white(device)
+                sampled = reads.sampled or host.textures.white(device)
                 found.append((4, self.group_for(
                     device, pipeline, 4, ('rays', kind, rays.serial, mask, sampled, second),
                     functools.partial(rays.bindings, mask, sampled, second)), ()))

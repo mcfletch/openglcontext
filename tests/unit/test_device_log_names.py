@@ -6,6 +6,8 @@ import numpy as np
 import pytest
 from vrml import cache
 
+from OpenGLContext.passes.devicestate import FrameState
+from OpenGLContext.passes.devicestatics import DeviceStatics
 from OpenGLContext.backends.common.passdraws import PassDraws
 from OpenGLContext.character.webgpuskeleton import WebGPUSkeleton
 from OpenGLContext.passes.webgpuoverlay import WebGPUOverlayRenderer
@@ -34,15 +36,16 @@ def pass_on(api):
 
 
 @pytest.mark.parametrize('api', APIS)
-def test_a_shape_that_cannot_be_prepared(api, caplog):
+def test_a_shape_that_cannot_be_prepared(api, caplog, monkeypatch):
     pass_, device = pass_on(api)
     pass_.context.cache = cache.Cache()
-    pass_._last_statics, pass_._ahead, pass_._changes = {}, None, Changes()
-    pass_.complete_static, pass_.note_remade = refuse, lambda shape: None
+    statics = DeviceStatics(FrameState(pass_.context), None, Changes())
+    monkeypatch.setattr(statics, 'complete_static', refuse)
+    monkeypatch.setattr(statics, 'note_remade', lambda shape: None)
     shape = basenodes.Shape(geometry=basenodes.Box())
     with caplog.at_level(logging.ERROR, logger='OpenGLContext'):
         for _frame in range(2):
-            assert WebGPUPass.static_for(pass_, device, shape).kind == 'none'
+            assert statics.static_for(device, shape).kind == 'none'
     assert caplog.messages == ['the shape %r could not be prepared for %s and is left out until a field of it is set' % (shape, api)]
 
 

@@ -106,7 +106,7 @@ def test_a_shape_that_cannot_be_built_is_tried_once_and_again_when_it_is_edited(
         shape = basenodes.Shape(geometry=basenodes.Box(), appearance=basenodes.Appearance(
             material=PhysicalMaterial(baseColor=(1, 0, 0), emissiveColor=(1, 0, 0))))
         context.getSceneGraph().children[0].children = [shape]
-        check_failing_layer(lambda: context.OnDraw(force=1), passing, 'build_static', context=context)
+        check_failing_layer(lambda: context.OnDraw(force=1), passing.statics, 'build_static', context=context)
         assert drawn_image(context)[:, :, 0].max() < 128, 'the shape that failed is left out'
         shape.geometry.size = (2, 2, 2)
         assert drawn_image(context)[:, :, 0].max() > 128, 'an edit of the shape tries it again'

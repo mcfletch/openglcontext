@@ -87,7 +87,7 @@ def test_the_adapter_s_timestamps_are_read_and_given_to_the_controller(monkeypat
     monkeypatch.setattr(webgputemporal.WebGPUTemporal, 'observe', observe)
     with context_of(quality={'adapt': 'resolution'}) as context:
         drawn_image(context)
-        if webgpu_pass(context)._device.create_timer() is None:
+        if webgpu_pass(context).frame_state.device.create_timer() is None:
             pytest.skip('this adapter has no timestamp queries')
         for _ in range(8):
             timer = webgpu_pass(context)._temporal._timer
