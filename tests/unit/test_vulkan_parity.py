@@ -1,6 +1,6 @@
 """The same scene drawn on desktop GL and on Vulkan comes out the same.
 
-The cases, the harness and the tolerances are ``test_webgpu_parity``'s: Vulkan
+The cases, the harness and the tolerances are those of ``tests.helpers.webgpu_parity``: Vulkan
 runs the same raster pass and the same WGSL, translated to SPIR-V by naga.
 Both pictures are made on the CPU rasterisers, llvmpipe and lavapipe.  The
 Khronos validation layer watches where it is installed, and an error it logs
@@ -58,7 +58,7 @@ def both_apis_are_available(monkeypatch):
 
 
 def render_vulkan(children, **named):
-    """:func:`~tests.unit.test_webgpu_parity.render` on Vulkan, with the validation layer's errors among those logged."""
+    """:func:`~tests.helpers.webgpu_parity.render` on Vulkan, with the validation layer's errors among those logged."""
     layer = parity.Errors()
     logging.getLogger('OpenGL.vk.debug').addHandler(layer)
     try:

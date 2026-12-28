@@ -1,6 +1,6 @@
 """The layer nodes (terrain, vegetation, particles, the overlay, splats, volumes) drawn on desktop GL and on WebGPU come out the same.
 
-The scenes are in ``webgpu_layer_scenes.py``.  The comparison is the one of ``test_webgpu_parity.py``: the largest channel
+The scenes are in ``webgpu_layer_scenes.py``.  The comparison is the one of ``tests/helpers/webgpu_parity.py``: the largest channel
 difference allowed is 2 of 255, with a mean of 0.1 and 0.1% of the pixels over 1, unless a scene is listed here with the
 tolerance its two rasterisers need.
 """

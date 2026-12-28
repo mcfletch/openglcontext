@@ -1765,7 +1765,7 @@ be read as a 2D array.
 The face-set probe (``test_a_face_set_lights_the_scene_as_it_does_on_desktop_gl``) differs from desktop GL by up to 42 of 255 on 26
 pixels of 9216 on the OpenGL backend, and by 1 on Vulkan.
 
-The tolerances of the comparison are those of ``test_webgpu_parity.py`` on lavapipe.  The OpenGL backend adds 2 to the largest
+The tolerances of the comparison are those of ``tests/helpers/webgpu_parity.py`` on lavapipe.  The OpenGL backend adds 2 to the largest
 difference, a mean of 0.3 and 2% of the pixels over 1 (naga's GLSL and the driver round floats alone, a mean of 0.34 on the zones); a GPU adds
 a largest difference of 22 on up to 32 pixels (a GPU filters a texture in 8 bits, 17 on the sharp map of ``every map``), a mean of 0.3
 and 6% of the pixels over 1.  Desktop GL is llvmpipe for those pictures wherever the machine's own GL is a GPU
