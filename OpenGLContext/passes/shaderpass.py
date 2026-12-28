@@ -910,9 +910,7 @@ class SceneShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
     def set_solid_color(self, color: Color4, fogged: bool = False) -> None:
         """Draw the unlit program's next shapes in one colour; `fogged` for a
         shape of the scene, which the frame's fog is over"""
-        loc = self._get_location('solidColor', self.unlit_program)
-        if loc != -1:
-            self.setters.vec4(loc, color)
+        self._set_uniform4f('solidColor', color, self.unlit_program)
         self._set_uniform1i('fogSolid', int(fogged), self.unlit_program)
 
     def set_point_size(self, size: Any, program: int) -> None:
