@@ -38,6 +38,11 @@ class Ranges:
         """Whether nothing is taken."""
         return len(self._offsets) == 1 and int(self._offsets[0]) == 0 and int(self._lengths[0]) == self.size
 
+    @property
+    def free(self) -> int:
+        """The bytes of every free range together."""
+        return int(self._lengths.sum())
+
     def take(self, size: int, alignment: int) -> Optional[int]:
         """The offset of ``size`` bytes at a multiple of ``alignment``, from the first free range with room; None where there is none."""
         offsets, lengths = self._offsets, self._lengths
@@ -125,6 +130,11 @@ class MemoryPool:
     def blocks(self) -> int:
         """How many blocks are allocated."""
         return sum(len(blocks) for blocks in self._blocks.values())
+
+    def held(self) -> tuple[int, int]:
+        """The bytes of every block, and how many of those no resource has."""
+        blocks = [block for kind in self._blocks.values() for block in kind]
+        return sum(block.ranges.size for block in blocks), sum(block.ranges.free for block in blocks)
 
     def allocate(self, key: Hashable, size: int, alignment: int) -> Allocation:
         """``size`` bytes of the memory ``key`` at a multiple of ``alignment``."""

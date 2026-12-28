@@ -147,3 +147,12 @@ def test_the_time_to_take_a_range_does_not_grow_with_the_gaps_that_alignment_lef
         return take
 
     check_scaling(prepare, n=1000, most=3.0)
+
+
+def test_what_a_pool_holds_is_its_blocks_and_what_of_them_no_resource_has(pool):
+    assert pool.held() == (0, 0)
+    first = pool.allocate('image', 300, 1)
+    pool.allocate('image', 5000, 1)
+    assert pool.held() == (6000, 700)
+    pool.release(first)
+    assert pool.held() == (6000, 1000)

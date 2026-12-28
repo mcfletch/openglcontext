@@ -100,6 +100,8 @@ SURFACE_EXTENSIONS = {
 QUERY_EXTENSIONS = ('VK_KHR_acceleration_structure', 'VK_KHR_ray_query', 'VK_KHR_deferred_host_operations')
 #: What a fragment shading rate other than every pixel needs.
 SHADING_RATE_EXTENSION = 'VK_KHR_fragment_shading_rate'
+#: What says how much of a memory heap a process uses and may use.
+BUDGET_EXTENSION = 'VK_EXT_memory_budget'
 
 
 
@@ -646,12 +648,37 @@ class VulkanDevice(VulkanPipelines, VulkanResources):
         audit = self.audit
         if device_address or audit is not None:
             info.pNext = vk.VkMemoryAllocateFlagsInfo(flags=vk.VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT)
-        memory = vk.vkAllocateMemory(self.handle, info)
+        try:
+            memory = vk.vkAllocateMemory(self.handle, info)
+        except vk.VkErrorOutOfDeviceMemory:
+            log.error('%s', self.memory_report(made, size))
+            raise
         visible = self.memory_layout.types[index].flags & HOST_VISIBLE
         block = _Block(memory, vk.map_memory(self.handle, memory, 0, size) if visible else None)
         if audit is not None:
             audit.block_made(block, key, size, *self._probe(memory, made))
         return block
+
+    def memory_report(self, index: int, size: int) -> str:
+        """What a request for ``size`` bytes of the memory type ``index`` met: what this device holds, and what the driver
+        says of the heap where it has ``VK_EXT_memory_budget``.
+
+        The driver's use is this process's, and its budget what the process may use with the other programs on the GPU as
+        they are.
+        """
+        megabyte = 1024.0 * 1024.0
+        heap = int(self.memory_properties.memoryTypes[index].heapIndex)
+        held, free = self.memory.held()
+        report = '%s has no memory for %.0f MB: the device holds %.0f MB in %d blocks, %.0f MB of them free; heap %d has %.0f MB' % (
+            self.description, size / megabyte, held / megabyte, self.memory.blocks, free / megabyte, heap,
+            self.memory_properties.memoryHeaps[heap].size / megabyte)
+        if BUDGET_EXTENSION not in {each.extensionName.decode()
+                                    for each in vk.vkEnumerateDeviceExtensionProperties(self.physical, None)}:
+            return report
+        budget = vk.VkPhysicalDeviceMemoryBudgetPropertiesEXT()
+        vk.vkGetPhysicalDeviceMemoryProperties2(self.physical, vk.VkPhysicalDeviceMemoryProperties2(pNext=budget))
+        return '%s, of which this process uses %.0f MB and may use %.0f MB' % (
+            report, budget.heapUsage[heap] / megabyte, budget.heapBudget[heap] / megabyte)
 
     def _probe(self, memory: Any, index: int) -> tuple[Any, int]:
         """``(buffer, address)`` of a small buffer at the start of a block, which says where the driver put the block; ``(None, 0)`` where the memory takes no buffer."""
