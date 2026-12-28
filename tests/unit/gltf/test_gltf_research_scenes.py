@@ -18,6 +18,7 @@ from OpenGLContext.bin import gltf_regression as R
 from OpenGLContext.loaders import gltf_demos
 from OpenGLContext.loaders.hdr import load_hdr
 from OpenGLContext.loaders.gltf_demos import SceneSpec
+from OpenGLContext.testing import renderregression as RR
 from OpenGLContext.viewer import source as viewer_source
 
 PACK = gltf_demos.RESEARCH_PACK
@@ -335,10 +336,13 @@ class TestTheRayTracedView:
             R.main(['--rays', '--api', 'gl', '--report-only'])
         assert '--rays' in capsys.readouterr().err
 
-    def test_it_draws_only_the_scenes_that_ask_for_it(self):
-        drawn = R.select_scenes(None, rays=True)
-        assert drawn and all(spec.rays for spec in drawn)
-        assert R.select_scenes(['Duck'], rays=True) == []
+    def test_it_draws_every_scene(self, monkeypatch, tmp_path):
+        asked = []
+        monkeypatch.setattr(R, 'render_scenes', lambda scenes, *rest: asked.extend(scenes) or [])
+        monkeypatch.setattr(RR, 'provenance', lambda renderer: {'git': '', 'rendered_at': '', 'vulkan_device': ''})
+        arguments = ['--rays', '--out-dir', str(tmp_path), '--report', str(tmp_path / 'r.html')]
+        R.run(R.build_parser().parse_args(arguments))
+        assert {spec.name for spec in asked} == {spec.name for spec in gltf_demos.iter_scenes()}
 
     def test_the_record_says_the_view_was_traced(self):
         args = argparse.Namespace(frames=8, delay=0.5, size=(900, 640), api='vulkan', rays=True)

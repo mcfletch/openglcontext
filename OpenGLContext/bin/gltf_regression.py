@@ -384,10 +384,9 @@ def _parse_capture_stats(stdout: str | None) -> dict[str, Any]:
 # --------------------------------------------------------------------------- #
 # Driver.
 # --------------------------------------------------------------------------- #
-def select_scenes(only: list[str] | None, rays: bool = False) -> list[gltf_demos.SceneSpec]:
-    """The scenes to run: all, or the subset named in ``only`` (case-sensitive); of those, only the
-    scenes drawn in the ray-traced view where `rays`."""
-    scenes = [s for s in gltf_demos.iter_scenes() if s.rays or not rays]
+def select_scenes(only: list[str] | None) -> list[gltf_demos.SceneSpec]:
+    """The scenes to run: all, or the subset named in ``only`` (case-sensitive)."""
+    scenes = list(gltf_demos.iter_scenes())
     if not only:
         return scenes
     wanted = set(only)
@@ -645,7 +644,7 @@ def run(args: argparse.Namespace) -> int:
         print('Provenance: git %s, %s, %s' % (
             provenance['git'], provenance['rendered_at'],
             provenance.get('vulkan_device') or provenance.get('gl_renderer')))
-        drawn = render_scenes(select_scenes(args.only, rays), out_dir, baseline_root,
+        drawn = render_scenes(select_scenes(args.only), out_dir, baseline_root,
                               parthenon, args, provenance)
 
     print('Verdicts against %s%s:' % (baseline_root, ' (drawn on %s)' % api if api else ''))
@@ -672,8 +671,7 @@ def build_parser(prog: str = 'oglc-gltf-regression') -> argparse.ArgumentParser:
                         'desktop GL\'s and webgpu with Vulkan\'s, which --bless does not write from them')
     p.add_argument('--rays', action='store_true',
                    help='draw the ray-traced view on Vulkan: traced shadows, reflections and bounce light, and '
-                        'glowing surfaces as lights, for the scenes that ask for it; its baselines are the '
-                        'vulkan_rays folder')
+                        'glowing surfaces as lights; its baselines are the vulkan_rays folder')
     p.add_argument('--delay', type=float, default=DEFAULT_DELAY,
                    help='settle seconds before capture (default %.2f)' % DEFAULT_DELAY)
     p.add_argument('--jobs', type=int, default=DEFAULT_JOBS, metavar='N',

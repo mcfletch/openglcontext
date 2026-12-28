@@ -75,8 +75,9 @@ class SceneSpec:
     upstream: bool = True           # a Khronos reference screenshot exists for comparison
     anim_time: Optional[float] = None  # pin animation to this time (s) for a posed,
                                        # deterministic capture; None => bind pose
-    rays: bool = False              # also drawn in the ray-traced view
-                                    # (oglc-gltf-regression --rays)
+    rays: bool = False              # the test suite draws its ray-traced view and
+                                    # compares it with a baseline; every scene is
+                                    # drawn so by oglc-gltf-regression --rays
     rays_averaged: bool = False     # that view averages its frames (quality.temporalAA):
                                     # the sampled shadows of many lamps are grain without it
     probe_grid: bool = False        # on desktop GL, lit by a light-probe grid over the

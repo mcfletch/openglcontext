@@ -999,8 +999,8 @@ for one), prints each picture's mean luma and its share of black and white pixel
 and writes a contact sheet. A raster view takes about two seconds, so it serves as the loop for a change to how a scene is lit.
 
 The ray-traced view has baselines of its own in ``gltf_baseline/vulkan_rays/``.
-``oglc-gltf-regression --rays`` draws, on Vulkan, the scenes whose ``SceneSpec``
-sets ``rays``, with the raster pass's traced shadows, reflections and bounce
+``oglc-gltf-regression --rays`` draws the scenes on Vulkan with the raster
+pass's traced shadows, reflections and bounce
 light and with glowing surfaces made into lights
 (``OPENGLCONTEXT_SHADOW_METHOD``, ``OPENGLCONTEXT_REFLECTIONS``,
 ``OPENGLCONTEXT_GI`` and ``OPENGLCONTEXT_EMISSIVE_LIGHTS``; see
@@ -1009,8 +1009,8 @@ light and with glowing surfaces made into lights
 interactive view traces one ray and takes the irradiance cache past 6 m. A scene whose ``SceneSpec`` sets ``rays_averaged`` is drawn with
 ``quality.temporalAA``, which averages the grain of the sampled shadows of its lamps. It cannot be combined with ``--api gl``. ``--rays --bless``
 blesses only renders whose JSON records ``"rays": true``, and a raster
-``--bless`` leaves them. The suite compares each such view in
-``test_ray_traced_view_matches_baseline``, and holds it to the Vulkan
+``--bless`` leaves them. The suite compares the views of the scenes whose ``SceneSpec`` sets ``rays``, each
+of which has a baseline, in ``test_ray_traced_view_matches_baseline``, and holds them to the Vulkan
 tolerances and waivers.
 A run that draws stops with the reason on a device that traces no rays.
 
@@ -1126,8 +1126,7 @@ every graphics API:
      - The scripts and tutorials of ``tests/test_all_scripts.py``
 
 Each check is drawn with every ``--api``: ``gl``, ``gles``, ``webgpu``, ``vulkan``, and
-``rays``, which is Vulkan with traced shadows, reflections and bounce light. The glTF
-scenes ray traced are those whose ``SceneSpec`` sets ``rays``. The ray-traced view has
+``rays``, which is Vulkan with traced shadows, reflections and bounce light. The ray-traced view has
 baselines of its own, in the ``vulkan_rays`` folder of each check's reference images.
 
 The table at the top of the page counts the verdicts of each check on each API,
