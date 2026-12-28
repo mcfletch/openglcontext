@@ -92,9 +92,9 @@ class TestWhatItCannotDraw:
             with scene_context(scenes.probe_of_the_studio_and_a_sun(), size=(48, 48), api='webgpu',
                                ibl='full') as context:
                 first = settled_image(context)
-                held = context._webgpuPass._probe
+                held = context._webgpuPass.environment.probe
                 second = drawn_image(context)
-                assert context._webgpuPass._probe is held and held is not None
+                assert context._webgpuPass.environment.probe is held and held is not None
         assert (first == second).all()
         assert not [r for r in caplog.records if 'prefiltered' in r.getMessage()]
         with scene_context(scenes.probe_of_the_studio_and_a_sun(), size=(48, 48), api='webgpu', ibl='off') as context:
@@ -127,38 +127,38 @@ class TestWhatItCannotDraw:
         try:
             with scene_context(scenes.probe_of_the_studio(), size=(48, 48), api='webgpu', ibl='full') as context:
                 studio = drawn_image(context)
-                held = context._webgpuPass._probe
+                held = context._webgpuPass.environment.probe
                 assert held.studio
                 ibl.set_equirect_env(scenes.panorama(16, 32))
                 for _ in range(40):
                     lit = drawn_image(context)
-                    if context._webgpuPass._probe is not held:
+                    if context._webgpuPass.environment.probe is not held:
                         break
-                assert context._webgpuPass._probe is not held
-                assert not context._webgpuPass._probe.studio
+                assert context._webgpuPass.environment.probe is not held
+                assert not context._webgpuPass.environment.probe.studio
         finally:
             ibl.set_equirect_env(None)
         assert np.abs(studio.astype(int) - lit.astype(int)).max() > 20
 
     def test_the_previous_probe_lights_the_frames_a_new_one_is_drawn_over(self):
-        from OpenGLContext.passes import ibl, webgpupass
+        from OpenGLContext.passes import deviceenvironment, ibl
 
         try:
             with scene_context(scenes.probe_of_the_studio(), size=(48, 48), api='webgpu', ibl='full') as context:
                 drawn_image(context)
-                held = context._webgpuPass._probe
+                held = context._webgpuPass.environment.probe
                 ibl.set_equirect_env(scenes.panorama(16, 32))
                 drawn_image(context)
-                building = context._webgpuPass._probe_build
-                assert building is not None and context._webgpuPass._probe is held
-                assert building.passes > webgpupass.PROBE_STEP_PASSES
+                building = context._webgpuPass.environment.probe_build
+                assert building is not None and context._webgpuPass.environment.probe is held
+                assert building.passes > deviceenvironment.PROBE_STEP_PASSES
                 frames = 1
-                while context._webgpuPass._probe_build is not None:
+                while context._webgpuPass.environment.probe_build is not None:
                     drawn_image(context)
                     frames += 1
                     assert frames <= building.passes
-                assert frames == -(-building.passes // webgpupass.PROBE_STEP_PASSES)
-                assert context._webgpuPass._probe is not held
+                assert frames == -(-building.passes // deviceenvironment.PROBE_STEP_PASSES)
+                assert context._webgpuPass.environment.probe is not held
         finally:
             ibl.set_equirect_env(None)
 
@@ -168,22 +168,22 @@ class TestWhatItCannotDraw:
             drawn_image(context)
             light.intensity = 2.0
             drawn_image(context)
-            assert context._webgpuPass._probe.source.data is light
-            assert context._webgpuPass._probe_build is None
+            assert context._webgpuPass.environment.probe.source.data is light
+            assert context._webgpuPass.environment.probe_build is None
 
     def test_the_first_probe_is_finished_in_the_frame_that_asks_for_it(self):
         with scene_context(scenes.probe_of_the_studio(), size=(48, 48), api='webgpu', ibl='full') as context:
             drawn_image(context)
-            assert 'probe' in context._webgpuPass.report().stages and context._webgpuPass._probe_build is None
+            assert 'probe' in context._webgpuPass.report().stages and context._webgpuPass.environment.probe_build is None
 
     def test_an_image_light_that_is_edited_builds_the_probe_again(self):
         light = scenes.image_light()
         with scene_context(scenes.probe_spheres(light), size=(48, 48), api='webgpu', ibl='full') as context:
             before = drawn_image(context)
-            held = context._webgpuPass._probe
+            held = context._webgpuPass.environment.probe
             light.intensity = 2.0
             after = drawn_image(context)
-            assert context._webgpuPass._probe is not held
+            assert context._webgpuPass.environment.probe is not held
         assert np.abs(before.astype(int) - after.astype(int)).max() > 20
 
     def test_a_probe_that_cannot_be_built_is_logged_once_and_the_analytic_sky_stands_in(self, monkeypatch, caplog):

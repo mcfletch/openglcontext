@@ -392,7 +392,7 @@ class TestAdaptingToTheFrameRate:
     def test_a_capture_is_not_adapted(self, hardware_auto, monkeypatch):
         context, rates = hardware_auto
         monkeypatch.setattr(type(context), 'renderingForCapture', property(lambda self: True))
-        context._webgpuPass._ibl_controller = None
+        context._webgpuPass._adapted_ibl.controller = None
         rates['fps'] = 5.0
         assert [self.mode_of(context) for _ in range(40)] == [2] * 40
 

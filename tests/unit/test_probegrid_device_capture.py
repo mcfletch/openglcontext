@@ -51,7 +51,7 @@ def test_a_scene_grid_asks_for_frames_until_its_light_has_settled(api):
         drawn_image(context)
         assert context.framesToConverge() > 0
         settled_image(context)
-        grid = renderpass.webgpu_pass(context)._probe_grid
+        grid = renderpass.webgpu_pass(context).environment.grid
         assert context.framesToConverge() == 0 and grid.captures.waiting == 0
         asked = []
         grid.captures.request = lambda *given: asked.append(given)
@@ -69,7 +69,7 @@ def test_the_grid_is_off_while_the_bounce_light_is_traced():
         held = renderpass.webgpu_pass(context)
         if not held.traced_gi(context, held.frame_state.device):
             pytest.skip('this device traces no rays')
-        assert held._probe_grid.captures.waiting == 0 and not held._probe_paths
+        assert held.environment.grid.captures.waiting == 0 and not held.environment.grid_paths
 
 
 def coloured_room():

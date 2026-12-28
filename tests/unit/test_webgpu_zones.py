@@ -414,12 +414,12 @@ class TestOnTheDevice:
             for _ in range(6):
                 drawn_image(context)
             pass_ = webgpu_pass(context)
-            layers = pass_._zone_layers
-            assert layers is not None and layers.schedule.layers == 2 and pass_._probe.layers == 2
+            layers = pass_.environment.layers
+            assert layers is not None and layers.schedule.layers == 2 and pass_.environment.probe.layers == 2
             (layer, (kind, held)) = next(iter(layers.sources.items()))
             assert layer == 1 and kind == 'capture'
             assert held.color.format == TextureFormat.RGBA16_FLOAT and held.color.mip_levels == 8
-            assert layers.schedule.captured(next(iter(pass_._zone_cubes))) == 2, 'two captures when it is first lit'
+            assert layers.schedule.captured(next(iter(pass_.environment.zone_cubes))) == 2, 'two captures when it is first lit'
 
     def test_a_captures_shadows_do_not_follow_the_camera(self):
         """A zone's cube holds the same light where the camera looks at the whole courtyard and where it looks down at the sphere outside the zone."""
@@ -433,7 +433,7 @@ class TestOnTheDevice:
             with scene_context(scene, size=SIZE, api='webgpu', ibl='full') as context:
                 for _ in range(8):
                     drawn_image(context)
-                cube = next(iter(webgpu_pass(context)._zone_cubes.values()))
+                cube = next(iter(webgpu_pass(context).environment.zone_cubes.values()))
                 return np.stack([context.windowsystem.device.read_texture(cube.color, layer=face) for face in range(6)])[..., :3].astype(float)
 
         wide = captured()
@@ -447,7 +447,7 @@ class TestOnTheDevice:
         with scene_context(scene, size=SIZE, api='webgpu', ibl='full') as context:
             for _ in range(6):
                 drawn_image(context)
-            cube = next(iter(webgpu_pass(context)._zone_cubes.values()))
+            cube = next(iter(webgpu_pass(context).environment.zone_cubes.values()))
             # The room has no roof: the middle of the +y face is the background.
             above = context.windowsystem.device.read_texture(cube.color, layer=2)
         red, green, blue = (float(v) for v in above[above.shape[0] // 2, above.shape[1] // 2, :3])
@@ -460,9 +460,9 @@ class TestOnTheDevice:
             for _ in range(5):
                 drawn_image(context)
             pass_ = webgpu_pass(context)
-            layers = pass_._zone_layers
+            layers = pass_.environment.layers
             assert layers is not None and [kind for kind, _light in layers.sources.values()] == ['light']
-            assert pass_._probe.layers == 2
+            assert pass_.environment.probe.layers == 2
 
     def test_a_probe_made_again_is_filled_again_from_what_its_layers_were_made_from(self):
         from OpenGLContext.passes.renderpass import webgpu_pass
@@ -471,8 +471,8 @@ class TestOnTheDevice:
             for _ in range(5):
                 before = drawn_image(context).astype(int)
             pass_ = webgpu_pass(context)
-            pass_.grow_probe(5)
-            assert pass_._probe.layers == 8
+            pass_.environment.grow_probe(5)
+            assert pass_.environment.probe.layers == 8
             for _ in range(2):
                 after = drawn_image(context).astype(int)
         assert np.abs(before - after).max() <= 1, 'the layer was filled again from the light'

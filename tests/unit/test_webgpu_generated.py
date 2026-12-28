@@ -144,14 +144,14 @@ class TestAsTheEnvironment:
         with scene_context(scene, size=SIZE, api='webgpu', ibl='full') as context:
             drawn_image(context)
             pass_ = webgpu_pass(context)
-            assert pass_._source is None or pass_._source.kind == 'studio', 'before the cube is first drawn the studio lights the scene'
+            assert pass_.environment._source is None or pass_.environment._source.kind == 'studio', 'before the cube is first drawn the studio lights the scene'
             for _ in range(3):
                 drawn_image(context)
-            first = pass_._probe
+            first = pass_.environment.probe
             assert first is not None and first.source.kind == 'generated'
             for _ in range(2):
                 drawn_image(context)
-            assert pass_._probe is not first and pass_._probe.source.kind == 'generated', 'a cube drawn again is convolved again'
+            assert pass_.environment.probe is not first and pass_.environment.probe.source.kind == 'generated', 'a cube drawn again is convolved again'
 
     def test_a_light_turned_and_scaled_lights_differently_from_one_that_is_not(self):
         plain, turned = (frames_of(scene) for scene in (scenes.generated_environment(), scenes.generated_environment_turned_and_scaled()))
