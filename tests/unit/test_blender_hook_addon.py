@@ -30,6 +30,7 @@ from OpenGLContext.scenegraph.water import gltf as watergltf
 from OpenGLContext.scenegraph.water.medium import MEDIA
 from OpenGLContext.scenegraph.reflector import PlanarReflector
 from OpenGLContext.scenegraph.appearance import Appearance
+from tests.helpers.scenegraphs import nodes_in
 
 ADDON = Path(__file__).resolve().parents[2] / 'tools' / 'blender' / 'oglc_hook'
 
@@ -204,7 +205,7 @@ def test_a_mirror_tagged_in_the_panel_loads_reflecting():
         normals=np.array([(0, 0, 1)] * 4, 'f'),
         indices=np.array([0, 1, 2, 0, 2, 3], np.uint32), appearance=Appearance(material=material))
     scene = gltf.load_gltf(write_glb(SceneNode(mesh=mesh)))
-    shape = next(node for node in _walk(scene.group) if isinstance(node, Shape))
+    shape = next(node for node in nodes_in(scene.group) if isinstance(node, Shape))
     assert shape.appearance.material.reflector.interval == 2
 
 
@@ -278,7 +279,7 @@ def test_a_tagged_material_loads_as_moving_water():
         appearance=Appearance(material=material),
     )
     scene = gltf.load_gltf(write_glb(SceneNode(mesh=mesh)))
-    shapes = [node for node in _walk(scene.group) if isinstance(node, Shape)]
+    shapes = [node for node in nodes_in(scene.group) if isinstance(node, Shape)]
     style = shapes[0].geometry.waveStyle
     # The model's own copy of the style it names, not the preset itself.
     assert style is not water.CHOPPY and style.name == water.CHOPPY.name
@@ -293,14 +294,6 @@ def test_a_tagged_object_loads_burning():
     scene = gltf.load_gltf(write_glb(SceneNode(name='torch', hook=block)))
     emitter, = scene.hook_data['fire']
     assert emitter.size == pytest.approx(2.0 * particles.PRESETS['fire']['size'])
-
-
-def _walk(node, out=None):
-    out = [] if out is None else out
-    out.append(node)
-    for child in getattr(node, 'children', None) or []:
-        _walk(child, out)
-    return out
 
 
 # --- the Blender half ---------------------------------------------------------

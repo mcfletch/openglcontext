@@ -20,6 +20,7 @@ from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.shape import Shape
 from OpenGLContext.loaders.gltf.scene import _light_node
 from OpenGLContext.scenegraph.appearance import Appearance
+from tests.helpers.scenegraphs import shapes_in
 
 FLAG = 'OGLC_castsShadow'
 
@@ -33,18 +34,9 @@ def _slab(colour=(0.8, 0.8, 0.8), size=1.0):
     )
 
 
-def _shapes(node, out=None):
-    out = [] if out is None else out
-    if isinstance(node, Shape):
-        out.append(node)
-    for child in getattr(node, 'children', None) or []:
-        _shapes(child, out)
-    return out
-
-
 def _loaded(*nodes):
     scene = gltf.load_gltf(write_glb(list(nodes)))
-    return scene, _shapes(scene.group)
+    return scene, shapes_in(scene.group)
 
 
 def test_a_shape_casts_unless_the_file_says_otherwise():
@@ -140,7 +132,7 @@ def test_a_flagged_node_still_draws_and_still_frames_the_camera():
     """Not casting is not being absent: the wall is lit, drawn and in the box."""
     scene = gltf.load_gltf(write_glb(SceneNode(mesh=_slab(size=3.0),
                                                extras={FLAG: False})))
-    shape = _shapes(scene.group)[0]
+    shape = shapes_in(scene.group)[0]
     assert shape.geometry is not None
     assert float(scene.radius) > 0.0
 
@@ -237,7 +229,7 @@ def _finest(node):
     """The shapes of the first level under the one level-of-detail node below ``node``."""
     levels = getattr(node, 'level', None)
     if levels:
-        return _shapes(levels[0])
+        return shapes_in(levels[0])
     for child in getattr(node, 'children', None) or []:
         found = _finest(child)
         if found:

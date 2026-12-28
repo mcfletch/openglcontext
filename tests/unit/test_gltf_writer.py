@@ -24,12 +24,12 @@ from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.scenegraph.imagedata import ImageDataTexture
 from OpenGLContext.scenegraph.sampler import texture_properties
 from OpenGLContext.scenegraph.pbrmesh import PBRMesh
-from OpenGLContext.scenegraph.shape import Shape
 from OpenGLContext.scenegraph.transform import Transform
 from OpenGLContext import __version__
 from OpenGLContext.scenegraph.instancedshape import InstancedShape
 from vrml.x3d import nodes as x3d
 from OpenGLContext.scenegraph.appearance import Appearance
+from tests.helpers.scenegraphs import shapes_in
 
 
 # --- fixtures -----------------------------------------------------------------
@@ -52,22 +52,13 @@ def _quad(with_all_attributes=True):
     )
 
 
-def _find_shapes(node, out=None):
-    out = [] if out is None else out
-    if isinstance(node, Shape):
-        out.append(node)
-    for child in getattr(node, 'children', None) or []:
-        _find_shapes(child, out)
-    return out
-
-
 def _round_trip(nodes):
     """Write, load, and return the loaded scene."""
     return gltf.load_gltf(write_glb(nodes))
 
 
 def _only_shape(nodes):
-    shapes = _find_shapes(_round_trip(nodes).group)
+    shapes = shapes_in(_round_trip(nodes).group)
     assert len(shapes) == 1, "expected exactly one shape, got %d" % len(shapes)
     return shapes[0]
 
@@ -374,7 +365,7 @@ class TestTheNodeGraph:
     def test_a_node_transform_places_its_mesh(self):
         node = SceneNode(mesh=_quad(), translation=(5, 0, -3), scale=(2, 2, 2))
         scene = _round_trip(node)
-        shapes = _find_shapes(scene.group)
+        shapes = shapes_in(scene.group)
         assert len(shapes) == 1
         # The loader bakes node transforms into Transform nodes above the shape.
         transforms = _transforms_above(scene.group, shapes[0])
@@ -514,7 +505,7 @@ class TestSharedTextures:
         material.baseTexture = x3d.ImageTexture(url=['surface.png'])
         write_glb(_quad_with(material), path=str(tmp_path / 'tile.glb'))
         loaded = gltf.load_gltf(str(tmp_path / 'tile.glb'))
-        shape = _find_shapes(loaded.group)[0]
+        shape = shapes_in(loaded.group)[0]
         assert shape.appearance.material.textures['baseColor'].image.getpixel(
             (0, 0)) == (12, 34, 56, 255)
 
@@ -544,7 +535,7 @@ class TestSharedTextures:
         material.baseTexture = x3d.ImageTexture(
             url=['s.png'], textureProperties=texture_properties('CLAMP_TO_EDGE', 'CLAMP_TO_EDGE'))
         write_glb(_quad_with(material), path=str(tmp_path / 'tile.glb'))
-        holder = _find_shapes(gltf.load_gltf(str(tmp_path / 'tile.glb')).group)[0] \
+        holder = shapes_in(gltf.load_gltf(str(tmp_path / 'tile.glb')).group)[0] \
             .appearance.material.textures['baseColor']
         assert holder.sampler()['wrap_s'] == 'CLAMP_TO_EDGE'
 
@@ -559,7 +550,7 @@ class TestABytesDocumentCanSayWhereItCameFrom:
         material.baseTexture = x3d.ImageTexture(url=['shared.png'])
         data = write_glb(_quad_with(material))
         scene = gltf.load_gltf(data, base_dir=str(tmp_path))
-        holder = _find_shapes(scene.group)[0].appearance.material.textures['baseColor']
+        holder = shapes_in(scene.group)[0].appearance.material.textures['baseColor']
         assert holder.image.getpixel((0, 0)) == (200, 30, 40, 255)
 
     def test_without_one_the_reference_is_simply_not_found(self):
@@ -568,7 +559,7 @@ class TestABytesDocumentCanSayWhereItCameFrom:
         material = PhysicalMaterial()
         material.baseTexture = x3d.ImageTexture(url=['shared.png'])
         scene = gltf.load_gltf(write_glb(_quad_with(material)))
-        assert 'baseColor' not in _find_shapes(scene.group)[0].appearance.material.textures
+        assert 'baseColor' not in shapes_in(scene.group)[0].appearance.material.textures
 
 
 # --- cameras --------------------------------------------------------------------

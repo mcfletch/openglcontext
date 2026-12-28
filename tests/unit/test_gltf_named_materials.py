@@ -17,9 +17,9 @@ from OpenGLContext.loaders.gltf.scene import GLTFScene
 from OpenGLContext.loaders.gltf.writer import GLTFWriter, SceneNode, write_glb
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.scenegraph.pbrmesh import PBRMesh
-from OpenGLContext.scenegraph.shape import Shape
 from OpenGLContext.scenegraph.transform import Transform
 from OpenGLContext.scenegraph.appearance import Appearance
+from tests.helpers.scenegraphs import shapes_in
 
 
 def _quad(material=None):
@@ -32,15 +32,6 @@ def _quad(material=None):
     )
 
 
-def _shapes(node, out=None):
-    out = [] if out is None else out
-    if isinstance(node, Shape):
-        out.append(node)
-    for child in getattr(node, 'children', None) or []:
-        _shapes(child, out)
-    return out
-
-
 # --- material names -----------------------------------------------------------
 
 def test_material_name_round_trips():
@@ -48,7 +39,7 @@ def test_material_name_round_trips():
     paint = PhysicalMaterial(baseColor=(0.62, 0.09, 0.07), metallic=0.55)
     paint.DEF = 'paint'
     scene = gltf.load_gltf(write_glb(_quad(paint)))
-    loaded = _shapes(scene.group)[0].appearance.material
+    loaded = shapes_in(scene.group)[0].appearance.material
     assert loaded.DEF == 'paint'
 
 
@@ -61,7 +52,7 @@ def test_named_material_indexes_the_object_the_shape_uses():
     paint = PhysicalMaterial(baseColor=(0.2, 0.4, 0.6))
     paint.DEF = 'paint'
     scene = gltf.load_gltf(write_glb(_quad(paint)))
-    shape = _shapes(scene.group)[0]
+    shape = shapes_in(scene.group)[0]
     assert scene.materials['paint'] is shape.appearance.material
     assert scene.materials['paint'] is shape.geometry.appearance.material
 
@@ -70,7 +61,7 @@ def test_unnamed_materials_are_not_indexed():
     """A material with no name is drawn, and is not in the index."""
     scene = gltf.load_gltf(write_glb(_quad(PhysicalMaterial(baseColor=(1.0, 1.0, 1.0)))))
     assert scene.materials == {}
-    assert _shapes(scene.group)[0].appearance.material is not None
+    assert shapes_in(scene.group)[0].appearance.material is not None
 
 
 def test_repeated_names_index_the_first_and_load_both():
@@ -79,7 +70,7 @@ def test_repeated_names_index_the_first_and_load_both():
     first.DEF = second.DEF = 'paint'
     scene = gltf.load_gltf(write_glb([SceneNode(mesh=_quad(first)),
                                       SceneNode(mesh=_quad(second))]))
-    materials = [shape.appearance.material for shape in _shapes(scene.group)]
+    materials = [shape.appearance.material for shape in shapes_in(scene.group)]
     assert len(materials) == 2
     assert materials[0] is not materials[1]
     assert list(scene.materials) == ['paint']
@@ -109,7 +100,7 @@ def test_a_node_and_a_material_may_share_a_name():
     glass.DEF = 'glass'
     scene = gltf.load_gltf(write_glb([SceneNode(mesh=_quad(glass), name='glass')]))
     assert isinstance(scene.getDEF('glass'), Transform)
-    assert scene.materials['glass'] is _shapes(scene.group)[0].appearance.material
+    assert scene.materials['glass'] is shapes_in(scene.group)[0].appearance.material
 
 
 # --- finding one clip by name -------------------------------------------------

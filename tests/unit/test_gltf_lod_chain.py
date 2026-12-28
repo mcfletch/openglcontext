@@ -21,6 +21,7 @@ from OpenGLContext.loaders.gltf.writer import GLTFWriter, SceneNode
 from OpenGLContext.scenegraph.lod import ScreenCoverageLOD
 from OpenGLContext.scenegraph.pbrmesh import PBRMesh
 from OpenGLContext.loaders.documentvalues import DocumentError
+from tests.helpers.scenegraphs import nodes_in
 
 SECRET = b'the private key nobody asked this model for'
 
@@ -112,17 +113,11 @@ class TestWritingAChain:
 
     def test_the_engine_loads_what_was_written(self, tmp_path):
         scene = gltf.load_gltf(_write(tmp_path))
-        found = [node for node in _walk(scene.group)
+        found = [node for node in nodes_in(scene.group)
                  if isinstance(node, ScreenCoverageLOD)]
         assert len(found) == 1
         assert list(found[0].screenCoverage) == pytest.approx([0.5, 0.25, 0.0])
         assert len(found[0].level) == 3
-
-
-def _walk(node):
-    yield node
-    for child in list(getattr(node, 'children', None) or []):
-        yield from _walk(child)
 
 
 class TestReadingOnlyWhatIsWanted:

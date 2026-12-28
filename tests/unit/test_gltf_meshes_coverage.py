@@ -17,16 +17,7 @@ from pygltflib import (
 from OpenGLContext.loaders import gltf
 from OpenGLContext.loaders.gltf import meshes as gm
 from OpenGLContext.loaders.gltf.meshes import PrimitiveMode
-
-
-def _find_shape(node):
-    for child in getattr(node, 'children', []) or []:
-        if getattr(child, 'geometry', None) is not None:
-            return child
-        found = _find_shape(child)
-        if found is not None:
-            return found
-    return None
+from tests.helpers.scenegraphs import first_with_geometry
 
 
 class TestTriangulateIndices:
@@ -68,7 +59,7 @@ class TestPrimitiveShapeGuards:
         g.set_binary_blob(blob)
         with caplog.at_level('WARNING'):
             scene = gltf.load_gltf(b"".join(g.save_to_bytes()))
-        assert _find_shape(scene.group) is None
+        assert first_with_geometry(scene.group) is None
         assert any('unknown mode' in r.getMessage() for r in caplog.records)
 
 
@@ -99,7 +90,7 @@ class TestMorphTargetMismatch:
         g.set_binary_blob(blob)
         with caplog.at_level('WARNING'):
             scene = gltf.load_gltf(b"".join(g.save_to_bytes()))
-        mesh = _find_shape(scene.group).geometry
+        mesh = first_with_geometry(scene.group).geometry
         # The mismatched target is ignored; the entry ends up empty (no deltas).
         assert mesh.morph_targets == [{}]
         assert any('morph target' in r.getMessage() for r in caplog.records)

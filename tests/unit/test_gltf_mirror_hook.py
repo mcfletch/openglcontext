@@ -21,6 +21,7 @@ from OpenGLContext.scenegraph.shape import Shape
 from OpenGLContext.loaders.documentvalues import DocumentValues
 from OpenGLContext.scenegraph.appearance import Appearance
 from OpenGLContext.scenegraph.mirrorhooks import mirror_hook, reflector_for
+from tests.helpers.scenegraphs import shapes_in
 
 
 def _quad(tag=None, colour=(0.8, 0.8, 0.8), metallic=1.0, roughness=0.0):
@@ -34,21 +35,12 @@ def _quad(tag=None, colour=(0.8, 0.8, 0.8), metallic=1.0, roughness=0.0):
         appearance=Appearance(material=material))
 
 
-def _shapes(node, out=None):
-    out = [] if out is None else out
-    if isinstance(node, Shape):
-        out.append(node)
-    for child in getattr(node, 'children', None) or []:
-        _shapes(child, out)
-    return out
-
-
 def _load(root):
     return gltf.load_gltf(write_glb(root))
 
 
 def _material_of(scene, index=0):
-    return _shapes(scene.group)[index].appearance.material
+    return shapes_in(scene.group)[index].appearance.material
 
 
 # --- the kind ships registered ------------------------------------------------
@@ -101,7 +93,7 @@ def test_an_object_tagged_mirror_shows_only_its_reflection():
     scene = _load(SceneNode(name='glass', mesh=[_quad(colour=(1, 0, 0)),
                                                 _quad(colour=(0, 0, 1))],
                             extras={'OGLC_hook': 'mirror'}))
-    materials = [shape.appearance.material for shape in _shapes(scene.getDEF('glass'))]
+    materials = [shape.appearance.material for shape in shapes_in(scene.getDEF('glass'))]
     assert len(materials) == 2
     assert all(material.reflector.replace for material in materials)
     assert materials[0].reflector is materials[1].reflector
@@ -111,13 +103,13 @@ def test_an_object_tag_leaves_the_rest_of_the_scene_alone():
     scene = _load(SceneNode(children=[
         SceneNode(name='glass', mesh=_quad(), extras={'OGLC_hook': 'mirror'}),
         SceneNode(name='wall', mesh=_quad())]))
-    assert not _shapes(scene.getDEF('wall'))[0].appearance.material.reflector
+    assert not shapes_in(scene.getDEF('wall'))[0].appearance.material.reflector
 
 
 def test_an_object_mirror_takes_the_parameters_too():
     scene = _load(SceneNode(name='glass', mesh=_quad(),
                             extras={'OGLC_hook': {'kind': 'mirror', 'interval': 1}}))
-    material = _shapes(scene.getDEF('glass'))[0].appearance.material
+    material = shapes_in(scene.getDEF('glass'))[0].appearance.material
     assert material.reflector.interval == 1 and material.reflector.replace
 
 
@@ -128,9 +120,9 @@ def test_an_object_tag_leaves_other_objects_on_the_same_mesh_alone():
         SceneNode(name='before', mesh=mesh),
         SceneNode(name='glass', mesh=mesh, extras={'OGLC_hook': 'mirror'}),
         SceneNode(name='after', mesh=mesh)]))
-    before, = _shapes(scene.getDEF('before'))
-    glass, = _shapes(scene.getDEF('glass'))
-    after, = _shapes(scene.getDEF('after'))
+    before, = shapes_in(scene.getDEF('before'))
+    glass, = shapes_in(scene.getDEF('glass'))
+    after, = shapes_in(scene.getDEF('after'))
     assert glass.appearance.material.reflector.replace
     for plain in (before, after):
         assert not plain.appearance.material.reflector

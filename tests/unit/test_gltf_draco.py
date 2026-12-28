@@ -21,6 +21,7 @@ from OpenGLContext.loaders.gltf import draco as draco_mod
 from OpenGLContext.scenegraph.pbrmesh import PBRMesh
 from tests.unit.viewcapture import view_frame
 from OpenGLContext.testing.network import unreachable
+from tests.helpers.scenegraphs import first_with_geometry
 
 
 # Draco AttributeType enum -> glTF semantic
@@ -88,21 +89,11 @@ def _draco_glb(with_normals=True, with_texcoords=True):
     return b"".join(g.save_to_bytes()), m
 
 
-def _find_shape(node):
-    for child in getattr(node, 'children', []) or []:
-        if getattr(child, 'geometry', None) is not None:
-            return child
-        found = _find_shape(child)
-        if found is not None:
-            return found
-    return None
-
-
 class TestSyntheticDracoGLB:
     def test_decodes_geometry(self):
         glb, m = _draco_glb()
         scene = gltf.load_gltf(glb)
-        shape = _find_shape(scene.group)
+        shape = first_with_geometry(scene.group)
         assert shape is not None
         mesh = shape.geometry
         assert isinstance(mesh, PBRMesh)
@@ -114,7 +105,7 @@ class TestSyntheticDracoGLB:
     def test_positions_match_within_quantization(self):
         glb, m = _draco_glb()
         scene = gltf.load_gltf(glb)
-        mesh = _find_shape(scene.group).geometry
+        mesh = first_with_geometry(scene.group).geometry
         decoded = np.asarray(m.points, dtype=np.float32)
         # Same vertices in the same order as the Draco stream, quantization aside.
         assert mesh.positions.shape == decoded.shape
@@ -123,14 +114,14 @@ class TestSyntheticDracoGLB:
     def test_normals_and_texcoords_decoded(self):
         glb, m = _draco_glb(with_normals=True, with_texcoords=True)
         scene = gltf.load_gltf(glb)
-        mesh = _find_shape(scene.group).geometry
+        mesh = first_with_geometry(scene.group).geometry
         assert mesh.normals is not None and mesh.normals.shape[0] == mesh.positions.shape[0]
         assert mesh.texcoords is not None and mesh.texcoords.shape == (mesh.positions.shape[0], 2)
 
     def test_loads_without_supplied_normals(self):
         glb, m = _draco_glb(with_normals=False, with_texcoords=False)
         scene = gltf.load_gltf(glb)
-        mesh = _find_shape(scene.group).geometry
+        mesh = first_with_geometry(scene.group).geometry
         # No NORMAL in the stream -> loader estimates face normals, as for plain glTF.
         assert mesh.normals is not None
         assert mesh.normals.shape[0] == mesh.positions.shape[0]
@@ -145,7 +136,7 @@ class TestMissingDracoLibrary:
         # The whole load must survive: the scene builds, the Draco primitive is
         # simply absent rather than crashing the loader.
         assert scene is not None
-        assert _find_shape(scene.group) is None
+        assert first_with_geometry(scene.group) is None
         assert any('draco' in r.getMessage().lower() for r in caplog.records)
 
     def test_detects_draco_extension(self):
@@ -260,7 +251,7 @@ class TestMalformedDraco:
         with caplog.at_level('WARNING'):
             scene = gltf.load_gltf(glb)
         assert scene is not None
-        shape = _find_shape(scene.group)
+        shape = first_with_geometry(scene.group)
         assert shape is not None
         assert shape.geometry.positions.shape[0] == len(np.asarray(m.points))
         assert any('draco' in r.getMessage().lower() for r in caplog.records)
@@ -367,8 +358,8 @@ class TestKhronosDuckDraco:
             pytest.skip(reason)
         draco = self._load('glTF-Draco', cache)
         plain = self._load('glTF', cache)
-        dshape = _find_shape(draco.group)
-        pshape = _find_shape(plain.group)
+        dshape = first_with_geometry(draco.group)
+        pshape = first_with_geometry(plain.group)
         assert dshape is not None and pshape is not None
         dpos = dshape.geometry.positions
         ppos = pshape.geometry.positions

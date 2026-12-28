@@ -27,6 +27,7 @@ from OpenGLContext.scenegraph.pbrmesh import PBRMesh
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext import userpaths
 from OpenGLContext.loaders.gltf import look_orientation
+from tests.helpers.scenegraphs import first_with_geometry
 
 
 def _triangle_glb(indices=True):
@@ -59,20 +60,10 @@ def _triangle_glb(indices=True):
     return b"".join(g.save_to_bytes())
 
 
-def _find_shape(node):
-    for child in getattr(node, 'children', []) or []:
-        if getattr(child, 'geometry', None) is not None:
-            return child
-        found = _find_shape(child)
-        if found is not None:
-            return found
-    return None
-
-
 class TestSyntheticGLB:
     def test_loads_mesh_geometry(self):
         scene = gltf.load_gltf(_triangle_glb())
-        shape = _find_shape(scene.group)
+        shape = first_with_geometry(scene.group)
         assert shape is not None
         mesh = shape.geometry
         assert isinstance(mesh, PBRMesh)
@@ -81,24 +72,24 @@ class TestSyntheticGLB:
 
     def test_maps_material_fields(self):
         scene = gltf.load_gltf(_triangle_glb())
-        mat = _find_shape(scene.group).appearance.material
+        mat = first_with_geometry(scene.group).appearance.material
         assert isinstance(mat, PhysicalMaterial)
         assert tuple(round(float(x), 2) for x in mat.baseColor) == (0.2, 0.8, 0.3)
         assert mat.metallic == 0.25 and mat.roughness == 0.6
         assert round(float(mat.transparency), 2) == 0.5     # 1 - baseColor alpha
-        shape = _find_shape(scene.group)
+        shape = first_with_geometry(scene.group)
         assert shape.appearance.alphaMode == 'BLEND'
         assert shape.geometry.solid is False                # doubleSided
         assert tuple(round(float(x), 2) for x in mat.emissiveColor) == (0.1, 0.0, 0.0)
 
     def test_estimates_normals_when_absent(self):
-        mesh = _find_shape(gltf.load_gltf(_triangle_glb()).group).geometry
+        mesh = first_with_geometry(gltf.load_gltf(_triangle_glb()).group).geometry
         assert mesh.normals is not None and mesh.normals.shape == (3, 3)
         # triangle in the z=0 plane -> normal along +/- Z
         assert abs(abs(mesh.normals[0][2]) - 1.0) < 1e-4
 
     def test_non_indexed_primitive(self):
-        mesh = _find_shape(gltf.load_gltf(_triangle_glb(indices=False)).group).geometry
+        mesh = first_with_geometry(gltf.load_gltf(_triangle_glb(indices=False)).group).geometry
         assert mesh.indices is None
         assert mesh.positions.shape == (3, 3)
 
@@ -124,7 +115,7 @@ class TestSyntheticGLB:
         ]
         g.buffers = [Buffer(byteLength=len(blob))]
         g.set_binary_blob(blob)
-        mesh = _find_shape(gltf.load_gltf(b"".join(g.save_to_bytes())).group).geometry
+        mesh = first_with_geometry(gltf.load_gltf(b"".join(g.save_to_bytes())).group).geometry
         assert mesh.colors is not None and mesh.colors.shape == (3, 4)
         assert np.allclose(mesh.colors[0], [1, 0, 0, 1])
 
@@ -213,12 +204,12 @@ class TestTangentEstimation:
         assert np.allclose(t[:, :3], 0.0)
 
     def test_generated_for_normal_mapped_primitive(self):
-        mesh = _find_shape(gltf.load_gltf(_normal_mapped_triangle_glb()).group).geometry
+        mesh = first_with_geometry(gltf.load_gltf(_normal_mapped_triangle_glb()).group).geometry
         assert mesh.tangents is not None and mesh.tangents.shape == (3, 4)
 
     def test_not_generated_without_normal_map(self):
         # _triangle_glb has UVs-free geometry and no normal map -> gate stays shut.
-        mesh = _find_shape(gltf.load_gltf(_triangle_glb()).group).geometry
+        mesh = first_with_geometry(gltf.load_gltf(_triangle_glb()).group).geometry
         assert mesh.tangents is None
 
 
@@ -472,30 +463,30 @@ def _quad_strip_glb(mode, indexed=True):
 
 class TestPrimitiveMode:
     def test_triangle_strip_converted_to_list(self):
-        mesh = _find_shape(gltf.load_gltf(_quad_strip_glb(5)).group).geometry  # TRIANGLE_STRIP
+        mesh = first_with_geometry(gltf.load_gltf(_quad_strip_glb(5)).group).geometry  # TRIANGLE_STRIP
         assert mesh.indices is not None
         # strip [0,1,2,3] -> triangles (0,1,2),(2,1,3) with alternating winding
         assert mesh.indices.tolist() == [0, 1, 2, 2, 1, 3]
 
     def test_triangle_fan_converted_to_list(self):
-        mesh = _find_shape(gltf.load_gltf(_quad_strip_glb(6)).group).geometry  # TRIANGLE_FAN
+        mesh = first_with_geometry(gltf.load_gltf(_quad_strip_glb(6)).group).geometry  # TRIANGLE_FAN
         assert mesh.indices.tolist() == [0, 1, 2, 0, 2, 3]
 
     def test_explicit_triangles_mode_unchanged(self):
-        mesh = _find_shape(gltf.load_gltf(_quad_strip_glb(4, indexed=True)).group).geometry
+        mesh = first_with_geometry(gltf.load_gltf(_quad_strip_glb(4, indexed=True)).group).geometry
         assert mesh.indices.tolist() == [0, 1, 2, 3]
 
     def test_points_primitive_rendered_as_points(self):
         # mode 0 = POINTS: now drawn as GL_POINTS (glTF mode == GL enum), not skipped
-        mesh = _find_shape(gltf.load_gltf(_quad_strip_glb(0)).group).geometry
+        mesh = first_with_geometry(gltf.load_gltf(_quad_strip_glb(0)).group).geometry
         assert mesh is not None and mesh.draw_mode == GL_POINTS
 
     def test_line_primitive_rendered_as_lines(self):
-        mesh = _find_shape(gltf.load_gltf(_quad_strip_glb(1)).group).geometry  # LINES
+        mesh = first_with_geometry(gltf.load_gltf(_quad_strip_glb(1)).group).geometry  # LINES
         assert mesh is not None and mesh.draw_mode == GL_LINES
 
     def test_non_indexed_strip_converted(self):
-        mesh = _find_shape(gltf.load_gltf(_quad_strip_glb(5, indexed=False)).group).geometry
+        mesh = first_with_geometry(gltf.load_gltf(_quad_strip_glb(5, indexed=False)).group).geometry
         assert mesh.indices is not None and mesh.indices.tolist() == [0, 1, 2, 2, 1, 3]
 
     def test_normal_estimation_guards_non_multiple_of_three(self):
@@ -505,7 +496,7 @@ class TestPrimitiveMode:
         accessors = [Accessor(bufferView=0, componentType=5126, count=4, type='VEC3',
                               max=pos.max(0).tolist(), min=pos.min(0).tolist())]
         views = [BufferView(buffer=0, byteOffset=0, byteLength=pos.nbytes)]
-        mesh = _find_shape(gltf.load_gltf(_glb_from(accessors, views, blob)).group).geometry
+        mesh = first_with_geometry(gltf.load_gltf(_glb_from(accessors, views, blob)).group).geometry
         assert mesh.normals is not None and mesh.normals.shape == (4, 3)
 
 
@@ -521,15 +512,15 @@ class TestAlphaMode:
         return _glb_from(accessors, views, blob, materials=mats)
 
     def test_opaque_ignores_base_alpha(self):
-        mat = _find_shape(gltf.load_gltf(self._material_glb('OPAQUE', 0.3)).group).appearance.material
+        mat = first_with_geometry(gltf.load_gltf(self._material_glb('OPAQUE', 0.3)).group).appearance.material
         assert float(mat.transparency) == 0.0
 
     def test_mask_compares_base_alpha_with_the_cutoff(self):
-        mat = _find_shape(gltf.load_gltf(self._material_glb('MASK', 0.3)).group).appearance.material
+        mat = first_with_geometry(gltf.load_gltf(self._material_glb('MASK', 0.3)).group).appearance.material
         assert float(mat.transparency) == pytest.approx(0.7)
 
     def test_blend_derives_transparency(self):
-        mat = _find_shape(gltf.load_gltf(self._material_glb('BLEND', 0.3)).group).appearance.material
+        mat = first_with_geometry(gltf.load_gltf(self._material_glb('BLEND', 0.3)).group).appearance.material
         assert round(float(mat.transparency), 2) == 0.7
 
 
@@ -555,7 +546,7 @@ class TestSparseAccessor:
         accessors = [Accessor(bufferView=0, componentType=5126, count=4, type='VEC3',
                               sparse=sparse,
                               max=[8, 9, 10], min=[0, 0, 0])]
-        mesh = _find_shape(gltf.load_gltf(_glb_from(accessors, views, blob)).group).geometry
+        mesh = first_with_geometry(gltf.load_gltf(_glb_from(accessors, views, blob)).group).geometry
         assert mesh.positions[1].tolist() == [5, 6, 7]
         assert mesh.positions[3].tolist() == [8, 9, 10]
         assert mesh.positions[0].tolist() == [0, 0, 0]
@@ -582,7 +573,7 @@ class TestInterleavedAccessor:
         accessors = [Accessor(bufferView=0, componentType=5126, count=3, type='VEC3',
                               byteOffset=0, max=pos.max(0).tolist(), min=pos.min(0).tolist())]
         views = [BufferView(buffer=0, byteOffset=0, byteLength=len(raw), byteStride=stride)]
-        mesh = _find_shape(gltf.load_gltf(_glb_from(accessors, views, raw)).group).geometry
+        mesh = first_with_geometry(gltf.load_gltf(_glb_from(accessors, views, raw)).group).geometry
         assert np.allclose(mesh.positions, pos)
 
 
@@ -1027,7 +1018,7 @@ class TestAnisotropyDispersion:
 
     def _material(self, mat):
         scene = gltf.load_gltf(_glb_with_material(mat))
-        return _find_shape(scene.group).appearance.material
+        return first_with_geometry(scene.group).appearance.material
 
     def test_anisotropy_strength_and_rotation_read(self):
         m = Material(extensions={'KHR_materials_anisotropy': {
@@ -1105,7 +1096,7 @@ class TestAnimationPointerLive:
         return gltf.load_gltf(b"".join(g.save_to_bytes()))
 
     def _material(self, scene):
-        return _find_shape(scene.group).appearance.material
+        return first_with_geometry(scene.group).appearance.material
 
     def test_pointer_channel_parsed(self):
         scene = self._build()
@@ -1155,7 +1146,7 @@ class TestNodeVisibilityChildPropagation:
         scene = self._build()
         assert not scene.node_transforms[0].visible
         assert scene.node_transforms[1].visible
-        assert _find_shape(scene.node_transforms[0]) is not None
+        assert first_with_geometry(scene.node_transforms[0]) is not None
 
     def test_hidden_geometry_is_not_framed(self):
         scene = self._build()

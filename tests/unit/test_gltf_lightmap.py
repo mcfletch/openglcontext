@@ -10,8 +10,8 @@ from OpenGLContext.loaders.gltf.writer import SceneNode, write_glb
 from OpenGLContext.scenegraph.appearance import Appearance
 from OpenGLContext.scenegraph.lightmap import Lightmap, LightmapAtlas
 from OpenGLContext.scenegraph.pbrmesh import PBRMesh
-from OpenGLContext.scenegraph.shape import Shape
 from tests.unit.lightmap_scenes import brick_wall, directional_lightmap, irradiance_lightmap
+from tests.helpers.scenegraphs import shapes_in
 
 
 def _glb(lightmap):
@@ -26,14 +26,7 @@ def _json(blob):
 
 def _material(blob):
     scene = gltf.load_gltf(blob)
-    found = []
-
-    def walk(node):
-        if isinstance(node, Shape):
-            found.append(node)
-        for child in getattr(node, 'children', None) or []:
-            walk(child)
-    walk(scene.group)
+    found = shapes_in(scene.group)
     return found[0].appearance.material
 
 

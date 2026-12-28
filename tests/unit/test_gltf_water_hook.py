@@ -19,8 +19,8 @@ from OpenGLContext.loaders.gltf.writer import SceneNode, write_glb
 from OpenGLContext.scenegraph import water
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.scenegraph.pbrmesh import PBRMesh
-from OpenGLContext.scenegraph.shape import Shape
 from OpenGLContext.scenegraph.appearance import Appearance
+from tests.helpers.scenegraphs import shapes_in
 
 
 def _sheet(tag, level=0.0, side=10.0):
@@ -36,18 +36,9 @@ def _sheet(tag, level=0.0, side=10.0):
     )
 
 
-def _shapes(node, out=None):
-    out = [] if out is None else out
-    if isinstance(node, Shape):
-        out.append(node)
-    for child in getattr(node, 'children', None) or []:
-        _shapes(child, out)
-    return out
-
-
 def _loaded(tag, **named):
     scene = gltf.load_gltf(write_glb(SceneNode(mesh=_sheet(tag, **named))))
-    return scene, _shapes(scene.group)[0]
+    return scene, shapes_in(scene.group)[0]
 
 
 def _copy_of(style, preset):
@@ -213,7 +204,7 @@ def test_each_body_keeps_its_own_surface():
     scene = gltf.load_gltf(write_glb([
         SceneNode(mesh=mesh, name='near'),
         SceneNode(mesh=mesh, name='far', translation=(0.0, 0.0, 50.0))]))
-    first, second = _shapes(scene.group)
+    first, second = shapes_in(scene.group)
     assert first.geometry is not second.geometry
     assert len(scene.hook_data['water']) == 2
     boxes = sorted(body.volume.minimum[2] for body in scene.hook_data['water'])
@@ -232,20 +223,10 @@ def test_a_lake_with_coarser_levels_records_each_level_once():
     document.extensionsUsed = [*(document.extensionsUsed or []), 'MSFT_lod']
     scene = gltf.load_gltf(b''.join(document.save_to_bytes()))
     # The coarser level is water too, and is recorded as the level it is.
-    drawn = [shape.geometry for shape in _all_shapes(scene.group)]
+    drawn = [shape.geometry for shape in shapes_in(scene.group)]
     bodies = scene.hook_data['water']
     assert len(bodies) == len(drawn) == 2
     assert all(any(body.mesh is mesh for mesh in drawn) for body in bodies)
-
-
-def _all_shapes(node, out=None):
-    """Every Shape, down through the levels of a switching node too."""
-    out = [] if out is None else out
-    if isinstance(node, Shape):
-        out.append(node)
-    for child in getattr(node, 'children', None) or []:
-        _all_shapes(child, out)
-    return out
 
 
 # --- values a file should not have given ----------------------------------------
@@ -313,7 +294,7 @@ def test_a_tag_can_turn_the_reflection_off():
 def test_water_that_is_shared_between_tags_does_not_share_its_reflector():
     scene = gltf.load_gltf(write_glb([SceneNode(mesh=_sheet({'kind': 'water', 'material': 'engine', 'reflectionInterval': 5})),
                                       SceneNode(mesh=_sheet('water'))]))
-    shapes = _shapes(scene.group)
+    shapes = shapes_in(scene.group)
     assert sorted(s.appearance.material.reflector.interval for s in shapes if s.appearance.material.reflector) == [1, 5]
 
 
@@ -344,7 +325,7 @@ def _with_probe(tmp_path, tag, faces=None):
     (tmp_path / 'probe.hdr').write_bytes(mirrorprobe.encode(faces))
     path = tmp_path / 'water.glb'
     path.write_bytes(write_glb(SceneNode(mesh=_sheet(tag))))
-    return _shapes(gltf.load_gltf(str(path)).group)[0]
+    return shapes_in(gltf.load_gltf(str(path)).group)[0]
 
 
 def test_water_with_a_probe_reflects_it_where_the_file_stands(tmp_path):
@@ -370,7 +351,7 @@ def test_a_probe_that_is_not_there_leaves_the_water_reflecting_the_scene(tmp_pat
     path = tmp_path / 'water.glb'
     path.write_bytes(write_glb(SceneNode(mesh=_sheet({
         'kind': 'water', 'material': 'engine', 'reflectionProbe': 'missing.hdr'}))))
-    reflector = _shapes(gltf.load_gltf(str(path)).group)[0].appearance.material.reflector
+    reflector = shapes_in(gltf.load_gltf(str(path)).group)[0].appearance.material.reflector
     assert reflector.probe == ''
 
 
@@ -380,7 +361,7 @@ def test_a_file_that_is_not_a_probe_leaves_the_water_reflecting_the_scene(tmp_pa
     path = tmp_path / 'water.glb'
     path.write_bytes(write_glb(SceneNode(mesh=_sheet({
         'kind': 'water', 'material': 'engine', 'reflectionProbe': 'probe.hdr'}))))
-    reflector = _shapes(gltf.load_gltf(str(path)).group)[0].appearance.material.reflector
+    reflector = shapes_in(gltf.load_gltf(str(path)).group)[0].appearance.material.reflector
     assert reflector.probe == ''
 
 

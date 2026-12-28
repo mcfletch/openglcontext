@@ -16,7 +16,7 @@ from OpenGLContext.scenegraph.appearance import Appearance
 from OpenGLContext.scenegraph.imagedata import ImageDataTexture
 from OpenGLContext.scenegraph.pbrmesh import PBRMesh
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
-from OpenGLContext.scenegraph.shape import Shape
+from tests.helpers.scenegraphs import shapes_in
 
 
 def _image(colour=(200, 30, 30, 255)):
@@ -36,14 +36,7 @@ def _glb(colour=(200, 30, 30, 255), roughness=0.8, hook=None, plain=False):
 
 
 def _shape(scene):
-    found = []
-
-    def walk(node):
-        if isinstance(node, Shape):
-            found.append(node)
-        for child in getattr(node, 'children', None) or []:
-            walk(child)
-    walk(scene.group)
+    found = shapes_in(scene.group)
     return found[0]
 
 
