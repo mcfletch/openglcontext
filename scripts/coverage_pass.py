@@ -87,7 +87,9 @@ def configure(directory: Path, package: str = PACKAGE, by_test: bool = False) ->
 
 def measure(directory: Path, command: Sequence[str], package: str = PACKAGE, by_test: bool = False) -> int:
     """Run ``command`` measured, with its output in ``pytest.log`` as well as here; its exit status."""
-    environment = {**os.environ, **configure(directory, package, by_test)}
+    # A pass started from a test of another pass names its own tests, not that one's.
+    inherited = {name: value for name, value in os.environ.items() if name != 'COVERAGE_TEST'}
+    environment = {**inherited, **configure(directory, package, by_test)}
     with open(directory / 'pytest.log', 'wb') as log:  # noqa: OGC121 a log is read as it grows
         with subprocess.Popen(list(command), env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as child:
             assert child.stdout is not None

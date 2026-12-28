@@ -445,7 +445,7 @@ def cell(row: Mapping[str, Any], key: str) -> str:
 
 
 def profile_lines(profiler: Any, limit: int, frames: int) -> list[str]:
-    """The ``limit`` functions that held the main thread longest in ``profiler``'s frames, as ``milliseconds a frame, calls a frame, name``.
+    """The ``limit`` functions with the most time of their own in ``profiler``'s frames, as ``milliseconds a frame, calls a frame, name``.
 
     The time is the function's own, and the profiler's cost is in every figure, so the rows say where the time went and not what it came to.
     """

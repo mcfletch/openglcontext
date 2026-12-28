@@ -662,24 +662,16 @@ class TestTheStagesStamped:
 
 class TestProfileLines:
     def test_the_functions_with_the_most_own_time_are_listed_a_frame(self, bench):
-        import cProfile
-        import time
-
-        def spin():
-            time.sleep(0.01)
-
-        def caller():
-            for _ in range(3):
-                spin()
-        profiler = cProfile.Profile()
-        profiler.enable()
-        caller()
-        profiler.disable()
-        lines = bench.profile_lines(profiler, 2, 3)
-        assert len(lines) == 2
-        assert 'sleep' in lines[0]
-        assert lines[0].split()[0] == '10.000' or float(lines[0].split()[0]) >= 9.0
-        assert float(lines[0].split()[2]) == 1.0
+        """A profiler's table is ``{(file, line, name): (primitive calls, calls, own seconds, seconds with callees, callers)}``."""
+        class Profiler:
+            def create_stats(self):
+                self.stats = {('/a/caller.py', 7, 'caller'): (1, 1, 0.001, 0.031, {}),
+                              ('~', 0, '<built-in method time.sleep>'): (3, 3, 0.030, 0.030, {}),
+                              ('/a/caller.py', 3, 'spin'): (3, 3, 0.0005, 0.030, {})}
+        lines = bench.profile_lines(Profiler(), 2, 3)
+        assert [line.split() for line in lines] == [
+            ['10.000', 'ms', '1.0', 'calls', '~:0', '<built-in', 'method', 'time.sleep>'],
+            ['0.333', 'ms', '0.3', 'calls', 'caller.py:7', 'caller']]
 
     def test_a_report_with_a_profile_lists_it_with_the_stages(self, bench):
         lines = bench.stage_lines({'stages': {'a': (1.0, 1.0)}, 'cpu_profile': ['row one', 'row two']})
