@@ -2239,16 +2239,22 @@ The pipeline cache
 A driver compiles a pipeline's shaders when the pipeline is made. Every pipeline
 of a device is made through a ``VkPipelineCache``, which the device loads at
 creation from the blob the last run on the same driver stored, and writes it back
-where the driver has added to it (``VulkanDevice.save_pipeline_cache()``): in a
-submitted frame once ``pipeline_quiet`` seconds (2) pass with no pipeline made, when the
+where the driver has added to it (``VulkanDevice.save_pipeline_cache()``): once
+``pipeline_quiet`` seconds (2) pass with no pipeline made, when the
 process ends through ``OpenGLContext.processexit.flush_and_exit`` (a bounded run, which
-skips ``close()``), and at ``close()``. A second run of a program compiles the
+skips ``close()``), and at ``close()``.
+
+A store during a run is made on a thread of its own, and the frames go on beside it. Each
+store writes the whole cache, which on NVIDIA's driver grows to hundreds of
+megabytes, so the next one waits ``store_rest`` (30) times as long as the last took.
+``close()`` and the end of the process wait for a store that is running. A second run of a program compiles the
 pipelines the first one made in the time the driver takes to read them.
 
 The blob is an entry of the ``vulkan-pipelines`` namespace of
 :doc:`diskcache` (``<cache directory>/OpenGLContext/generated/vulkan-pipelines/``), named by the vendor, device id, driver version and pipeline
-cache UUID the device reports, so another GPU or a driver update reads another
-entry. A blob whose header is not this device's is not given to the driver.
+cache UUID the device reports and by the digest of the engine's shaders, so another GPU, a driver update or
+another build of the shaders reads another entry. The namespace holds at most 512 MB, and the entries used
+longest ago are removed first. A blob whose header is not this device's is not given to the driver.
 ``diskcache.disable()`` turns storing and reading off. A software rasteriser such
 as lavapipe puts nothing in the driver's cache, and stores nothing.
 

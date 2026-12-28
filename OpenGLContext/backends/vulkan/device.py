@@ -31,6 +31,7 @@ import contextlib
 import dataclasses
 import itertools
 import logging
+import threading
 import time
 import weakref
 from collections.abc import Iterator, Sequence
@@ -127,8 +128,11 @@ class VulkanDevice(VulkanPipelines, VulkanResources):
     shader_language = 'spirv'
     #: How many submitted frames may be running or waiting to when :meth:`submit` returns.
     frames_in_flight = 2
-    #: Seconds without a new pipeline after which a submitted frame stores the pipeline cache (:meth:`save_pipeline_cache`).
+    #: Seconds without a new pipeline after which a submitted frame has the pipeline cache stored (:meth:`store_pipelines_beside`).
     pipeline_quiet = 2.0
+    #: How many times the seconds a store of the pipeline cache took pass before a frame starts the next.  Each writes the
+    #: whole cache, which may be hundreds of megabytes.
+    store_rest = 30.0
 
     def __init__(self, instance: Any, messenger: Any, physical: Any, properties: Any,
                  surface_platforms: frozenset[str] = frozenset(),
@@ -209,6 +213,11 @@ class VulkanDevice(VulkanPipelines, VulkanResources):
         self._pipelines_made = 0
         self._pipelines_stored = 0
         self._last_pipeline = time.monotonic()
+        #: Held while the pipeline cache is read and written, by whichever thread does it.
+        self._storing = threading.Lock()
+        self._store_thread: Optional[threading.Thread] = None
+        #: The earliest a frame starts another store.
+        self._next_store = 0.0
         self.scratch_alignment = scratch_alignment(self) if ray_queries else 1
         families = vk.vkGetPhysicalDeviceQueueFamilyProperties(physical)
         #: Whether the queue writes the timestamps a GPU timer reads.
@@ -502,7 +511,7 @@ class VulkanDevice(VulkanPipelines, VulkanResources):
         data = pipelinecache.load(self.properties)
         info = vk.VkPipelineCacheCreateInfo(initialDataSize=len(data), pInitialData=data) if data else vk.VkPipelineCacheCreateInfo()
         cache = vk.vkCreatePipelineCache(self.handle, info)
-        return cache, len(bytes(vk.vkGetPipelineCacheData(self.handle, cache)))
+        return cache, pipelinecache.compiled_size(self.handle, cache)
 
     def pipeline_made(self) -> None:
         """Note that a pipeline was made through the cache, which is then stored once no more follow (:attr:`pipeline_quiet`)."""
@@ -512,19 +521,59 @@ class VulkanDevice(VulkanPipelines, VulkanResources):
     def save_pipeline_cache(self) -> bool:
         """Store what the driver has compiled for the next run; False where the cache has not grown since it was made or last stored, or the write failed.
 
-        It runs when :attr:`pipeline_quiet` seconds pass with no pipeline made, which a submitted frame checks, when
-        the process ends through :func:`OpenGLContext.processexit.flush_and_exit`, and at :meth:`close`.
+        It runs on the calling thread, after a store that is running: when the process ends through
+        :func:`OpenGLContext.processexit.flush_and_exit`, and at :meth:`close`.  While frames are drawn,
+        :meth:`store_pipelines_beside` runs it on a thread of its own.
         """
         if self._closed or self._lost is not None:
             return False
-        self._pipelines_stored = self._pipelines_made
-        data = bytes(vk.vkGetPipelineCacheData(self.handle, self.pipeline_cache))
-        if len(data) <= self._cache_baseline:
-            return False
-        saved = pipelinecache.save(self.properties, data)
-        if saved:
-            self._cache_baseline = len(data)
-        return saved
+        with self._storing:
+            self._pipelines_stored = self._pipelines_made
+            data = pipelinecache.compiled(self.handle, self.pipeline_cache)
+            if len(data) <= self._cache_baseline:
+                return False
+            saved = pipelinecache.save(self.properties, data)
+            if saved:
+                self._cache_baseline = len(data)
+            return saved
+
+    def store_pipelines_beside(self) -> None:
+        """Start :meth:`save_pipeline_cache` on a thread of its own, where a store is due.
+
+        One is due when a pipeline was made since the last, none for :attr:`pipeline_quiet` seconds, no store is
+        running, and :attr:`store_rest` times what the last one took has passed.  :meth:`submit` asks after each frame.
+        """
+        now = time.monotonic()
+        if (
+            self._pipelines_made == self._pipelines_stored
+            or now - self._last_pipeline < self.pipeline_quiet
+            or now < self._next_store
+            or (self._store_thread is not None and self._store_thread.is_alive())
+        ):
+            return
+        # Not a daemon: a program that ends waits for it, where killing it would leave its unfinished file behind.
+        self._store_thread = threading.Thread(target=self._store_beside, name='pipeline-cache')
+        self._store_thread.start()
+
+    def _store_beside(self) -> None:
+        """The body of the thread :meth:`store_pipelines_beside` starts; the pipelines of one that fails wait for the next pipeline made."""
+        began = time.monotonic()
+        self._store_or_log()
+        ended = time.monotonic()
+        self._next_store = ended + (ended - began) * self.store_rest
+
+    def _store_or_log(self) -> None:
+        """:meth:`save_pipeline_cache`, whose errors are logged: a program goes on without a stored cache."""
+        try:
+            self.save_pipeline_cache()
+        except Exception:
+            log.exception('the pipeline cache was not stored')
+
+    def wait_for_store(self) -> None:
+        """Wait for the store a frame started, where one is running."""
+        if self._store_thread is not None:
+            self._store_thread.join()
+            self._store_thread = None
 
     def close(self) -> None:
         """Wait for the device, destroy everything made on it, and the instance; calling it again does nothing.
@@ -539,8 +588,10 @@ class VulkanDevice(VulkanPipelines, VulkanResources):
         if self._lost is None:
             with contextlib.suppress(vk.VkErrorDeviceLost), noting_loss(self):
                 vk.vkDeviceWaitIdle(self.handle)
-            self.save_pipeline_cache()
+            self._store_or_log()
         processexit.forget(self.save_pipeline_cache)
+        # What it reads is destroyed below.
+        self.wait_for_store()
         if self._lost is not None and not self.timeline.settle():
             self._closed = self._leaked = True
             log.error('%s is left undestroyed: a submission is still running after the device was lost (%s)',
@@ -772,8 +823,7 @@ class VulkanDevice(VulkanPipelines, VulkanResources):
         self._numbered(frame, number)
         if counted:
             self.timeline.wait_for_frames(self.frames_in_flight)
-        if self._pipelines_made != self._pipelines_stored and time.monotonic() - self._last_pipeline >= self.pipeline_quiet:
-            self.save_pipeline_cache()
+        self.store_pipelines_beside()
 
     def submit_with_next(self, frame: Frame) -> None:
         commands, kept = self._taken(frame)
