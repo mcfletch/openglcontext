@@ -1134,7 +1134,7 @@ class DevicePass:
         window = context.windowsystem.drawableSize()
         parts = frameparts.frame_parts(context, walked, self._part_state, window)
         self.environment.update_probe_grid(context, scene, walked, device,
-                               off=self.screen.traced_gi(context, device)
+                               traced=self.screen.traced_gi(context, device)
                                and self.screen.screen_space_options(context)[2])
         self._water_traced = parts is None and self.traced_water(context, device)
         self._mirrors_traced = (parts is None and self.screen.traced_reflections(context, device)

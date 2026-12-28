@@ -449,6 +449,9 @@ before, as the screen-space bounce light does, and the frame's ray scene as trac
   the sky does not change; a surface that something covers has less of the environment and more of what stands around it.
 - It replaces the image-based diffuse light of the lit colour. The diffuse light left for ambient occlusion to scale is none
   where a ray was traced, so the occlusion of the diffuse light is part of the bounce light and is not applied twice.
+- Light stored in the scene takes precedence. A surface with a lightmap or a light grid keeps that light as it is, and so does what a
+  ``LightProbeGrid`` of the scene's own covers, by the share the grid lights it; the bounce light lights the surfaces that have none. A ray that
+  meets a surface out of view does not read the light stored on it.
 - ``gi.intensity`` multiplies the light gathered (default 1).
 - A scene lit by glowing surfaces wants ``lights.emissive`` on: a small bright emitter is met by few rays, and the surfaces about it
   show that as grain unless it is a lamp.

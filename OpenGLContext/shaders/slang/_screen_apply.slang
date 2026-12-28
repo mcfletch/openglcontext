@@ -110,9 +110,12 @@ float4 screen_applied(Screen input) {
 #ifdef OGLC_BOUNCED
     light = light / light_total;
     float3 diffuse_colour = g_colour.Load(int3(texel, 0)).rgb;
-    float keep = bounce_keep(light, environment.a, apply.params.w > 0.5);
-    lit = bounce_lit(lit, light, diffuse_light, diffuse_colour, specular, keep);
-    diffuse = (1.0 - bounce_coverage(light)) * diffuse;
+    bool traced = apply.params.w > 0.5;
+    float stored = stored_share(diffuse_light, traced);
+    float replaced = replaced_share(diffuse_light, diffuse_colour, environment.a, stored);
+    float keep = bounce_keep(light, environment.a, stored, traced);
+    lit = bounce_lit(lit, light, diffuse_light, diffuse_colour, specular, keep, stored, replaced);
+    diffuse = (1.0 - replaced * bounce_coverage(light)) * diffuse;
     specular = keep * specular;
 #endif
     if (!occluded) return float4(lit, colour.a);

@@ -64,9 +64,12 @@ Applied apply_fragment(Screen input) {
     }
     found = found / total;
     float3 diffuse_colour = g_colour.Load(int3(texel, 0)).rgb;
-    float keep = bounce_keep(found, environment.a, ssgi.projection.z > 0.5);
-    applied.colour = float4(bounce_lit(colour.rgb, found, diffuse_light, diffuse_colour, left, keep), colour.a);
-    applied.diffuse = float4((1.0 - bounce_coverage(found)) * ambient, 1.0);
+    bool traced = ssgi.projection.z > 0.5;
+    float stored = stored_share(diffuse_light, traced);
+    float replaced = replaced_share(diffuse_light, diffuse_colour, environment.a, stored);
+    float keep = bounce_keep(found, environment.a, stored, traced);
+    applied.colour = float4(bounce_lit(colour.rgb, found, diffuse_light, diffuse_colour, left, keep, stored, replaced), colour.a);
+    applied.diffuse = float4((1.0 - replaced * bounce_coverage(found)) * ambient, 1.0);
     applied.specular = float4(keep * left, environment.a);
     return applied;
 }

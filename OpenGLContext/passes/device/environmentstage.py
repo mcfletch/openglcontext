@@ -285,16 +285,16 @@ class DeviceEnvironment:
             self.grid = probegridbuffers.DeviceProbeGrid(device)
         return self.grid
 
-    def update_probe_grid(self, context: Any, scene: Any, walked: Any, device: Device, off: bool) -> None:
-        """Keep the grids captured from the scene fresh, and choose the one this frame is lit from: none where the
-        bounce light is traced, which the traced irradiance stands for.
+    def update_probe_grid(self, context: Any, scene: Any, walked: Any, device: Device, traced: bool) -> None:
+        """Keep the grids captured from the scene fresh, and choose the one this frame is lit from: a grid of the
+        scene's own only where the bounce light is ``traced``, which stands for the one the engine lays.
 
         Nothing is captured while the pass is loading a scene's shapes: a capture of part of a scene lets light into
         what its walls close, and the captures after it are lit by what that one recorded."""
         grid = self.probe_grid(device)
         held = grid.buffers.generation
         structure = self._scene_walk.generation
-        self.grid_paths = grid.paths(context, scene, walked.probe_grids, structure, off=off)
+        self.grid_paths = grid.paths(context, scene, walked.probe_grids, structure, traced=traced)
         loading = self.state.loading and bool(walked.shapes)
         if not loading and (grid.state.recaptured(self.grid_paths) or grid.captures.waiting):
             if grid.update(context, scene, self.grid_paths, generation=structure, shape_states=shapestate.generation(),

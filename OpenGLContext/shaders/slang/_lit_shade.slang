@@ -21,7 +21,8 @@
 // What `shade` leaves of the surface for the G-buffer pass (passes/gbuffer.py lists the attachments): zero where the fragment returned before
 // the lit surface's own shading, which reads as surface class 0.  `g_colour` is the factor that multiplies the irradiance in front of the
 // surface in its ambient light, and `g_diffuse` the ambient light the bounce light replaces, with the light a translucent surface takes from
-// behind.  `g_diffuse_share` is that light over the part of it the irradiance in front gives, which the bounce light in front is multiplied by.
+// behind.  `g_diffuse_share` is that light over the part of it the irradiance in front gives, which the bounce light in front is multiplied by,
+// or, below nothing, the share of the ambient light that was stored in the scene, which traced bounce light leaves (_bounce_terms.slang).
 static float3 g_colour = float3(0.0);
 static float2 g_normal = float2(0.0);
 static float4 g_surface = float4(0.0);
@@ -668,6 +669,8 @@ float4 shade(VertexOutput input, bool front_face, Object surface, bool scatter_p
             reflection = lerp(reflection, back * (f0 * ab_table.x + f90 * ab_table.y) * occlusion, retro);
         }
     }
+    // The share of the ambient light that the scene's author stored: all of it on a surface with a lightmap or a light grid.
+    float stored = ((maps & 32u) != 0u || state.flags.w > 0.5) ? 1.0 : 0.0;
     if ((maps & 32u) != 0u) {
         float2 baked_ab = env_brdf_approx(n_dot_v, roughness);
         if ((maps & 64u) != 0u) {
@@ -695,6 +698,7 @@ float4 shade(VertexOutput input, bool front_face, Object surface, bool scatter_p
     float3 grid_world = mul(frame.eye_to_world, float4(input.eye, 1.0)).xyz;
     if (grid_lights) {
         float share = probe_grid_coverage(grid_world) * probe_grid_share();
+        stored = share;
         float3 grid_diffuse = probe_grid_coverage(grid_world) > 0.0 ? probe_grid_diffuse(grid_world, n_world) : float3(0.0);
         if (any(reflection > float3(0.0))) {
             reflection = reflection * probe_grid_reflection_scale(grid_world, r_world, local_light);
@@ -768,7 +772,7 @@ float4 shade(VertexOutput input, bool front_face, Object surface, bool scatter_p
     float behind_share = front_level > 1e-8 ? min(behind_level / front_level, MOST_BEHIND) : 0.0;
     float3 behind_light = behind_level > 0.0 ? (ambient - front_light) * (behind_share * front_level / behind_level) : float3(0.0);
     g_diffuse = (front_light + behind_light) * exposure;
-    g_diffuse_share = 1.0 + behind_share;
+    g_diffuse_share = stored > 0.0 ? -stored : 1.0 + behind_share;
     g_specular = reflection * exposure;
     g_irradiance = dot(env_irradiance(n_world), float3(0.2126, 0.7152, 0.0722)) * exposure;
     g_weight = ibl_weight;

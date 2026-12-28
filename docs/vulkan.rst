@@ -1347,7 +1347,8 @@ Traced global illumination
 
 With ``gi.method='rays'`` on (``Context(api='vulkan', gi={'method': 'rays'})``, or ``OPENGLCONTEXT_GI=rays``), on a device with ray
 queries and a table of 1,024 textures, the raster pass gathers the diffuse light a surface receives from the surfaces around
-it, in place of the environment's diffuse light. A surface the sun does not reach is lit by the surfaces it does reach, and
+it, in place of the environment's diffuse light. Lightmaps, light grids and the scene's own ``LightProbeGrid`` nodes keep lighting what they
+light, in place of the bounce light. A surface the sun does not reach is lit by the surfaces it does reach, and
 takes their colour: a white wall beside a lit red wall turns pink, and a wall beside a neon strip takes the strip's colour.
 Elsewhere ``gi.method='screen'`` decides, and the log says why once. Turn ``shadowing.method='rays'`` on with it: the lights that
 reach what a ray hits are tested with the rays of the frame's shadow casters, so without it a hit is lit as if nothing

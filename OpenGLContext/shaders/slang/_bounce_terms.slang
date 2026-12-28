@@ -17,19 +17,34 @@ float bounce_coverage(float4 found) {
     return clamp(found.a, 0.0, 1.0);
 }
 
-// The share of the image-based specular light the surface keeps: the light found over `irradiance`, the environment's on the surface, by
-// luminance, eased in by the coverage; all of it where the light is not `traced`.
-float bounce_keep(float4 found, float irradiance, bool traced) {
-    if (!traced || irradiance <= 1e-4) return 1.0;
-    float arriving = dot(found.rgb, float3(0.2126, 0.7152, 0.0722));
-    return lerp(1.0, clamp(arriving / irradiance, 0.0, 1.0), bounce_coverage(found));
+// The share of the surface's ambient light that its author stored (a lightmap, a light grid, a probe grid), which traced bounce light leaves as
+// it is: the G-buffer's diffuse light says it as an alpha below nothing.
+float stored_share(float4 ambient, bool traced) {
+    return traced ? clamp(-ambient.a, 0.0, 1.0) : 0.0;
 }
 
-// The colour with the light found. `ambient` is the G-buffer's image-based diffuse light, its alpha the share of the surface's diffuse light
-// that comes from in front, and `specular` the image-based specular light left in the colour.
-float3 bounce_lit(float3 colour, float4 found, float4 ambient, float3 diffuse_colour, float3 specular, float keep) {
-    float3 gathered = diffuse_colour * ambient.a * found.rgb;
-    return max(colour - bounce_coverage(found) * ambient.rgb + gathered - (1.0 - keep) * specular, float3(0.0));
+// How much of `ambient` the light gathered replaces: all of it, or, where a `stored` share of the light is kept, the part of it that is the
+// environment's, whose luminance on the surface is `irradiance`.
+float replaced_share(float4 ambient, float3 diffuse_colour, float irradiance, float stored) {
+    if (stored <= 0.0) return 1.0;
+    float3 luminance = float3(0.2126, 0.7152, 0.0722);
+    return clamp((1.0 - stored) * irradiance * dot(diffuse_colour, luminance) / max(dot(ambient.rgb, luminance), 1e-6), 0.0, 1.0);
+}
+
+// The share of the image-based specular light the surface keeps: the light found over `irradiance`, the environment's on the surface, by
+// luminance, eased in by the coverage and by the `stored` share of the light; all of it where the light is not `traced`.
+float bounce_keep(float4 found, float irradiance, float stored, bool traced) {
+    if (!traced || irradiance <= 1e-4) return 1.0;
+    float arriving = dot(found.rgb, float3(0.2126, 0.7152, 0.0722));
+    return lerp(1.0, clamp(arriving / irradiance, 0.0, 1.0), (1.0 - stored) * bounce_coverage(found));
+}
+
+// The colour with the light found, but for the `stored` share; `replaced` is replaced_share's. `ambient` is the G-buffer's image-based diffuse light, its alpha that light over
+// the part of it from in front (that part is all of it where the alpha is a stored share), and `specular` the image-based specular light left in the colour.
+float3 bounce_lit(float3 colour, float4 found, float4 ambient, float3 diffuse_colour, float3 specular, float keep,
+                  float stored, float replaced) {
+    float3 gathered = diffuse_colour * (ambient.a < 0.0 ? 1.0 : ambient.a) * found.rgb;
+    return max(colour + (1.0 - stored) * gathered - replaced * bounce_coverage(found) * ambient.rgb - (1.0 - keep) * specular, float3(0.0));
 }
 
 #endif

@@ -205,7 +205,8 @@ as above. A capture draws the scene as the frame does, so a surface that glows l
 probes, the walls of a room stand between its surfaces and the environment, and each sweep of the grid adds one more
 bounce of light. It is the raster counterpart of the traced irradiance cache of ``gi.method='rays'``
 (:ref:`vulkan-ray-gi`), at the probes' resolution and with no shadow of the glowing surfaces' own. While
-``gi.method='rays'`` is in effect, no grid lights the frame and none is captured.
+``gi.method='rays'`` is in effect, no such grid is laid. A ``LightProbeGrid`` of the scene's own is light its author placed: it goes on
+lighting what it covers, and the traced bounce light lights the rest.
 
 With ``lights.emissive`` on, a shape glowing at ``lights.emissiveThreshold`` or more has lights of its own that light its surroundings
 directly (:ref:`gl-emissive-lights`), and the captures of a grid kept fresh draw it without its glow, so its surroundings are lit by it
