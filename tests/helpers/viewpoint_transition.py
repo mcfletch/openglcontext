@@ -1,4 +1,4 @@
-"""What more than one test module takes from ``tests/unit/test_viewpoint_transition.py``."""
+"""What more than one test module takes from ``tests/unit/context/test_viewpoint_transition.py``."""
 
 import numpy as np
 

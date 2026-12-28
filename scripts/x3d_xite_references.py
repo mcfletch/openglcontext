@@ -44,7 +44,7 @@ a browser.
 The script reads only the standard library and Playwright, so the corpus's
 layout and the slug a document's files are named by are written out here as
 well as in ``OpenGLContext.bin.x3d_regression``;
-``tests/unit/test_x3d_xite_tool.py`` holds the two to the same answers.
+``tests/unit/x3d/test_x3d_xite_tool.py`` holds the two to the same answers.
 """
 from __future__ import annotations
 

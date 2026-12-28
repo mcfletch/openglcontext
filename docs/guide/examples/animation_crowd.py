@@ -7,7 +7,7 @@ that the motion pass draws the figures, which the ``motion`` target shows.  The 
 the targets of the last frame (``debugtargets.names``) and the motion pass's coverage.
 
 ``software=False`` draws on the graphics card; ``--figures`` and ``--size`` set the crowd and the window.  The rig comes from
-``tests/unit/_character_assets.py``, so the script runs from a checkout of the repository.
+``tests/helpers/_character_assets.py``, so the script runs from a checkout of the repository.
 
 Run it with ``python docs/guide/examples/animation_crowd.py``.
 """
@@ -57,7 +57,7 @@ def rig_bytes() -> bytes:
     root = pathlib.Path(__file__).resolve().parents[3]
     if str(root) not in sys.path:
         sys.path.insert(0, str(root))
-    assets = importlib.import_module('tests.unit._character_assets')
+    assets = importlib.import_module('tests.helpers._character_assets')
     return bytes(assets.skinned_bar_glb())
 
 

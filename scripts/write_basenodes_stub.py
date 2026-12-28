@@ -6,7 +6,7 @@ checker can see the new name where callers reach it::
 
     python scripts/write_basenodes_stub.py
 
-``tests/unit/test_basenodes_stub.py`` fails while the file on disk disagrees
+``tests/unit/tooling/test_basenodes_stub.py`` fails while the file on disk disagrees
 with the registrations, which is what makes running this a step rather than a
 habit.  ``--check`` reports without writing, for a shell that wants the exit
 status.

@@ -10,7 +10,7 @@ squared distance to the nearest surface in every direction, folded onto an 8 x 8
 takes a probe on the far side of a wall out of the blend.
 
 This module has no GL. ``shaders/_probegrid_inc.glsl`` is the same arithmetic for the shaders, and
-``tests/unit/test_probegrid_glsl.py`` holds the two together.
+``tests/unit/passes/test_probegrid_glsl.py`` holds the two together.
 
 * :func:`project_cube` turns a captured cube of radiance into coefficients, weighting each texel by
   the solid angle it covers exactly; :func:`irradiance_coefficients` convolves them with the cosine

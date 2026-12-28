@@ -253,7 +253,7 @@ meters at about 4. ``oglc-bake-lightmaps`` writes it into the glTF scene (``OGLC
 applies it.
 
 A baked room's picture differs from the room lit by its lamp by 3 to 5 per cent of its mean
-(``tests/unit/test_lightmap_bake_room.py`` holds it under 6): the lightmap leaves out the lit pass's
+(``tests/unit/passes/test_lightmap_bake_room.py`` holds it under 6): the lightmap leaves out the lit pass's
 Fresnel share of the diffuse light and its specular highlights, and the shadow's edge lies at the
 nearest texel.
 

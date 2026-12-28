@@ -84,7 +84,7 @@ class BarrierProfile:
     over the railing, so the default of 0.5 m is half again a wheel and
     reaches the bodywork. It still leaves a driver in the near lane 12.7
     degrees of downward view past a deck's edge
-    (``tests/unit/test_roadworks.py`` holds that at twelve or more). A deck
+    (``tests/unit/world/test_roadworks.py`` holds that at twelve or more). A deck
     that needs a stronger parapet wants a different shape rather than a taller
     kerb.
 

@@ -1,4 +1,4 @@
-"""What more than one test module takes from ``tests/unit/test_scene_probe_grid.py``."""
+"""What more than one test module takes from ``tests/unit/passes/test_scene_probe_grid.py``."""
 
 from OpenGLContext.scenegraph.basenodes import Appearance, Box, NavigationInfo, Shape, Transform, Viewpoint
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial

@@ -23,7 +23,7 @@ What landed:
   (`using_physics.py`) run on the service, and `AudioYard._collide` is gone. twig-bb moved
   (`3a75d76d`); the terrain walker is a character in the context's world.
 - Tutorials. The stairs series is `tests/tutorials/physics/physics_stairs*.py`, each run by
-  `tests/unit/test_physics_tutorials.py` on the fixed clock; the pages in `docs/` are rewritten
+  `tests/unit/physics/test_physics_tutorials.py` on the fixed clock; the pages in `docs/` are rewritten
   around them.
 
 Found while moving the tutorials, in `omi_physics`: a crouched character could not stand on a

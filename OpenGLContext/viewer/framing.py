@@ -97,7 +97,7 @@ def look_from(eye: Sequence[float], target: Sequence[float], radius: float,
     way, and it is applied before the yaw rather than after. Composed the
     intuitive way round, an aim below the horizon renders as the same angle
     above it -- which is why
-    :meth:`tests.unit.test_viewer_framing.TestLookFromAimsWhereItSays` checks
+    :meth:`tests.unit.viewer.test_viewer_framing.TestLookFromAimsWhereItSays` checks
     the direction the platform's matrix really faces rather than the angles
     that went in.
 

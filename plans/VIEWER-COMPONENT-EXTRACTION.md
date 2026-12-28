@@ -344,7 +344,7 @@ declared `overlayFontSize = 16`; `ScreenMixin` — which every context has —
 defines `overlayFontSize()` as a *method*. Composing them replaced the method
 with an integer and the first live frame died in `renderShaderOverlay` with a
 traceback naming neither mix-in. Renamed to `captionFontSize`, and
-`tests/unit/test_viewer_component.py` now asserts that no viewer mix-in shadows
+`tests/unit/viewer/test_viewer_component.py` now asserts that no viewer mix-in shadows
 anything in the context's MRO except a listed set of deliberate overrides — so
 the next one is a test failure rather than a puzzling crash.
 
@@ -378,14 +378,14 @@ the next one is a test failure rather than a puzzling crash.
 | `OpenGLContext/viewer/` | new package — 9 modules |
 | `OpenGLContext/bin/gltf_view.py` | 1,288 → 270, CLI only |
 | `OpenGLContext/bin/gltf_demo.py` | subclasses `GLTFViewerContext`; renamed physics attributes |
-| `tests/unit/test_physicswalk.py` | new |
-| `tests/unit/test_viewer_options.py` | new — defaults parity, library construction |
-| `tests/unit/test_viewer_framing.py` | new — pure framing maths |
+| `tests/unit/physics/test_physicswalk.py` | new |
+| `tests/unit/viewer/test_viewer_options.py` | new — defaults parity, library construction |
+| `tests/unit/viewer/test_viewer_framing.py` | new — pure framing maths |
 | `tests/unit/test_viewer_asyncscene.py` | new — the handover, on a non-glTF host |
 | `tests/unit/test_viewer_overlay.py` | new — caption + screenshot arrangement |
-| `tests/unit/test_viewer_capture.py` | new — settle, grab, report, quit |
-| `tests/unit/test_viewer_environment.py` | new — backdrop selection, light counting |
-| `tests/unit/test_viewer_component.py` | new — embedding with no argparse; mix-in composition |
+| `tests/unit/viewer/test_viewer_capture.py` | new — settle, grab, report, quit |
+| `tests/unit/viewer/test_viewer_environment.py` | new — backdrop selection, light counting |
+| `tests/unit/viewer/test_viewer_component.py` | new — embedding with no argparse; mix-in composition |
 | `omi_physics/tests/test_character.py` | a bind reports the pose it made (defect 1) |
 | `tests/unit/test_gltf_view_*.py` | updated imports for moved module-level helpers |
 | `docs/gltf.html`, `docs/physics.html`, `docs/navigation.html`, `docs/structure.html` | updated |

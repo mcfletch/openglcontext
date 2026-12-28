@@ -1,4 +1,4 @@
-"""What more than one test module takes from ``tests/unit/test_webgpu_parity.py``."""
+"""What more than one test module takes from ``tests/unit/backends/webgpu/test_webgpu_parity.py``."""
 
 import functools
 import logging
@@ -7,7 +7,7 @@ import pytest
 
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.helpers import scenes
-from tests.unit import webgpu_lod_scenes as lod_scenes, webgpu_mirror_scenes as mirror_scenes, webgpu_water_scenes as water_scenes, webgpu_zone_scenes as zone_scenes
+from tests.helpers import webgpu_lod_scenes as lod_scenes, webgpu_mirror_scenes as mirror_scenes, webgpu_water_scenes as water_scenes, webgpu_zone_scenes as zone_scenes
 
 
 MAX_DIFFERENCE = 2

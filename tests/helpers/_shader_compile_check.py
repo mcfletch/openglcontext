@@ -1,6 +1,6 @@
 """Compile/link every reviewed PBR/IBL/shadow shader in a real GL context.
 
-Run as a subprocess by tests/unit/test_shader_includes.py so a driver-level
+Run as a subprocess by tests/unit/passes/test_shader_includes.py so a driver-level
 compile failure (a broken #include splice, a bad uniform, an over-budget sampler
 set) is caught the same way the shipping passes would hit it.  The context is
 whichever of the engine's offscreen backends this machine has --

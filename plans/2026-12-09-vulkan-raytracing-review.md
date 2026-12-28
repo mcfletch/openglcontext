@@ -64,7 +64,7 @@ V-01. Vulkan device, lifetimes. Correctness bug, confirmed by a run. Cheap and e
 - Evidence: `backends/vulkan/device.py:1099-1103`. `VulkanBuffer.read` does not check `self.device.alive()`. After `device.close()` it reads the unmapped view. Run on lavapipe: create, write, close, `buffer.read(4)` gives "Fatal Python error: Segmentation fault ... device.py, line 1103 in read", exit 139. `_VulkanReadback.result` (`:1667-1675`) reaches it too, and `_VulkanTimer` and `_VulkanOcclusion` `poll`, `wait`, `_collect` (`:1711-1784`) call `vkGetQueryPoolResults` on a destroyed pool.
 - Why: a readback or timer held across a context teardown takes the process down. The workspace rule treats a core dump as stop-and-fix.
 - Fix: `self.device.alive()` at the top of `read`, `Readback.result` and the query `poll`, `wait`, `_collect`; it raises `DeviceClosed`.
-- Test: `tests/unit/test_vulkan_device.py`, close the device then call each; each raises `DeviceClosed`.
+- Test: `tests/unit/backends/vulkan/test_vulkan_device.py`, close the device then call each; each raises `DeviceClosed`.
 - Effort: 1 hour.
 
 V-02. Descriptor pools. Correctness bug, confirmed by the validation layer. Cheap and exact.
@@ -714,7 +714,7 @@ V-92. Options re-read from the environment per call. Workspace rule. Cheap and e
 
 V-93. Ray option sprawl and test seams. Maintainability.
 - Resolution: open
-- Evidence: `OPENGLCONTEXT_RAY_ALPHA` and `OPENGLCONTEXT_MIRROR_RAYS` are environment-only and process-wide (`renderoptions.py:420`, `webgpupass.py:1719, 2109`), unlike every other ray option. The field defaults read the variables with `env_flag` while the pass uses `env_flag_once` (`contextdefinition.py:277-278` against `webgpupass.py:1689`). GI defaults are written twice (`webgpuraygi.py:48, 61, 63` and `renderoptions.py:562-567`). `FrameRays` tests need a real Vulkan device (`tests/unit/test_webgpu_rays.py:126-137`) although the bookkeeping is pure Python; a 60-line fake ran all of it.
+- Evidence: `OPENGLCONTEXT_RAY_ALPHA` and `OPENGLCONTEXT_MIRROR_RAYS` are environment-only and process-wide (`renderoptions.py:420`, `webgpupass.py:1719, 2109`), unlike every other ray option. The field defaults read the variables with `env_flag` while the pass uses `env_flag_once` (`contextdefinition.py:277-278` against `webgpupass.py:1689`). GI defaults are written twice (`webgpuraygi.py:48, 61, 63` and `renderoptions.py:562-567`). `FrameRays` tests need a real Vulkan device (`tests/unit/backends/webgpu/test_webgpu_rays.py:126-137`) although the bookkeeping is pure Python; a 60-line fake ran all of it.
 - Fix: definition fields for both; one reader per variable; GI defaults in one table; the ray feed (`upload_rays`, `_reflected`, `_stored_*`, `webgpupass.py:1686-1801, 936-1016`) moved into a `RaySceneFeed` in `webgpurays` taking plan columns; the fake `RayScene` and device shipped in `OpenGLContext.testing`.
 - Effort: 1 day.
 
@@ -799,12 +799,12 @@ Dependencies: V-74 needs V-11 and V-19. V-85 needs V-19, V-20, V-27. V-87 needs 
 ## Done well, to keep
 
 - Deferred destruction by `weakref.finalize` with serials and destroyers that hold no reference to the resource (`device.py:326-353`, `submission.py:161-163, 201-214`); writes to in-flight buffers staged behind the frame (`device.py:1059-1077`, `submission.py:79-93`); copy-on-in-flight for texture tables (`device.py:876-886`).
-- The `vk-fault` fix (`bfcf2752`): `Timeline.keep` and `Structure.rebuild` keep inputs until the build runs, with an audit test (`tests/unit/test_vulkan_audit.py`). No other host write of that shape was found in the ray passes.
+- The `vk-fault` fix (`bfcf2752`): `Timeline.keep` and `Structure.rebuild` keep inputs until the build runs, with an audit test (`tests/unit/backends/vulkan/test_vulkan_audit.py`). No other host write of that shape was found in the ray passes.
 - The lifetime audit (`audit.py`): fault address to allocation, submission journal, serial mode.
 - The top level rebuilt in place within capacity so bind groups survive, with 1.5x growth and the bottom levels held until the next build (`acceleration.py:151-177, 257-265`); scratch aligned to `minAccelerationStructureScratchOffsetAlignment` (`:66-69`); the build budget always builds one structure, so streaming progresses (`:207`); the 3x4 instance transform vectorised and correct (`:128`).
 - Weak-keyed caches on objects in the ray feed (`acceleration.py:187`, `webgpurays.py:548-563`); the steady ray frame at 0.01 ms for 10k placements (`webgpurays.py:660-665`); hit buffers that grow in place, evict and return ranges (`:248-384`).
 - Distance-scaled ray lift for depth-reconstructed origins (`rt_shadow_mask.slang:192`, `rtao.slang:156`, `rt_gi.slang:435`); geometric normal from the nearer depth (`_geometric_normal.slang`); below-horizon GI rays reflected; probe link visibility against leaks; `limited_sample` handling NaN, half range and fireflies; every bindless index through `NonUniformResourceIndex`; GGX visible-normal reflection sampling.
-- A reference path trace inside the GI pass with tests measured against it (`tests/unit/test_vulkan_ray_gi.py`).
+- A reference path trace inside the GI pass with tests measured against it (`tests/unit/backends/vulkan/test_vulkan_ray_gi.py`).
 - The temporal plan shared by GL and device passes, history reset on resize, field of view, layout and scene change; a jitter phase count that follows the upscale ratio (`temporalaa.py:66`).
 - Shadow memory committed only after `submit` (`webgpupass.py:2070-2084`); shadow maps skipped when inputs are identical (`MapInputs`, `ShadowMemory`).
 - Native code: every `unsafe` block is FFI over handles Python owns; Python indices are bounds-checked in Rust (panic, not memory corruption); differential tests native against NumPy for `view_runs`, `tile_lists` and the shadow fits, and a test that the loop runs without the GIL; `SkinPalette` returns ranges through a render-thread queue.

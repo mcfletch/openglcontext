@@ -75,8 +75,8 @@ the whole picture. Where the flag is on and the ``bloom`` option is off, the com
 The two paths give the same pixels. ``finish`` in ``shaders/slang/_lit_colour.slang`` returns the colour untouched in an HDR frame, and applies
 the curve and the encoding in any other. Colours that the scene gives as displayed (an unlit material, a background gradient, a line) are written as the
 colour the composite turns back into that display value (``untoned``, using ``untone_curve`` in ``_display.slang``), so they look the same
-with the composite as without it. Tests: ``tests/unit/test_hdr_frame_layers.py`` checks that inversion for every curve and colour space, and
-``tests/unit/test_webgpu_pass.py`` (``test_a_sky_is_the_same_colour_with_bloom_on_as_off``) holds a bloomed sky to within 2 of 255 of the plain one.
+with the composite as without it. Tests: ``tests/unit/passes/test_hdr_frame_layers.py`` checks that inversion for every curve and colour space, and
+``tests/unit/backends/webgpu/test_webgpu_pass.py`` (``test_a_sky_is_the_same_colour_with_bloom_on_as_off``) holds a bloomed sky to within 2 of 255 of the plain one.
 
 .. figure:: ../images/frame/scene.jpg
    :alt: The HDR colour the hero frame was drawn into, before the screen-space passes.
@@ -192,7 +192,7 @@ the standard deviation is 1.689 texels for one application and 3.778 for five. A
 11 linearly filtered rows by 9.7e-9. Within 20 texels of the edge they differ by 0.09 on a pulse of 3, because each application clamps its reads to the edge texel and one wide pass clamps once.
 
 ``bloomkernel.blur_plan`` therefore chooses by size. A glow target of 160 texels or more each way takes two passes of five applications each. A smaller target takes ten passes of one application. At 160
-texels the edge zone is 20 texels on each side, an eighth of the width. ``tests/unit/test_bloom_kernel.py`` holds the match of the one pass to the chain of five to 1e-4.
+texels the edge zone is 20 texels on each side, an eighth of the width. ``tests/unit/passes/test_bloom_kernel.py`` holds the match of the one pass to the chain of five to 1e-4.
 
 The composite
 ~~~~~~~~~~~~~
@@ -259,7 +259,7 @@ Try the engine's bloom
 Run it with ``python docs/guide/examples/post_bloom.py --size 64`` (add ``--gpu`` for a graphics card). At 64 by 64 on the CPU rasteriser the box covers 12 by 12 pixels, the glow target is 32 by 32 with a peak of 9.6 in red, and
 the red channel of ``output`` on the row through the box's centre is 242 at 8 columns from the box's edge, 100 at 18 columns and 3 at the border of the view (CPU rasteriser, 2026-12-08).
 With ``bloom`` off no pixel outside the box is above 8 of 255. With it on, 66 per cent are. The target is under 160 texels, so the blur takes ten passes of one application, and a kernel that reaches 20 texels on a target of 32 reaches across the view.
-``frame_passes`` lists the passes of the frame: the colour pass, ``bloom:bright_fragment``, ten ``bloom:blur_fragment`` and ``bloom:composite_fragment``. ``tests/unit/test_guide_post.py`` holds these numbers.
+``frame_passes`` lists the passes of the frame: the colour pass, ``bloom:bright_fragment``, ten ``bloom:blur_fragment`` and ``bloom:composite_fragment``. ``tests/unit/tooling/test_guide_post.py`` holds these numbers.
 
 Cost
 ~~~~
@@ -397,8 +397,8 @@ Checking the tone mapping
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 
 ``output`` is the composite's result with the overlay on it. To see what the curve did, draw with ``toneMapping='none'`` and compare. ``OPENGLCONTEXT_TONE_MAPPING``, ``OPENGLCONTEXT_EXPOSURE`` and ``OPENGLCONTEXT_COLOR_SPACE``
-set the defaults. The tests are ``tests/unit/test_tonemapping.py`` (the arithmetic and the inverses), ``tests/unit/test_tone_mapping_render.py`` (a grey drawn through each curve, with bloom on and off) and
-``tests/unit/test_hdr_frame_layers.py``.
+set the defaults. The tests are ``tests/unit/passes/test_tonemapping.py`` (the arithmetic and the inverses), ``tests/unit/passes/test_tone_mapping_render.py`` (a grey drawn through each curve, with bloom on and off) and
+``tests/unit/passes/test_hdr_frame_layers.py``.
 
 .. _guide-post-overlay:
 
@@ -437,9 +437,9 @@ text; the overlay is drawn at the window's size after the resolve. The cost of t
 8-bit UI toolkit and the GL pass's.
 
 ``encode_overlay`` asks the context for the overlay (``renderShaderOverlay``) with the frame and the colour target set on the pass, and lets the renderer take them through ``attach``. A renderer that fails
-to build leaves the frame without an overlay and the failure is logged. Parity with desktop GL (``tests/unit/webgpu_layer_scenes.py``, 256 by 192): a HUD, a panel over a modal scrim and the same over an empty world are within
+to build leaves the frame without an overlay and the failure is logged. Parity with desktop GL (``tests/helpers/webgpu_layer_scenes.py``, 256 by 192): a HUD, a panel over a modal scrim and the same over an empty world are within
 2 of 255 (``docs/renderapi.rst``, :ref:`webgpu-overlay`). That page gives 3.15 ms on GL and 3.09 ms on WebGPU for a HUD and a panel of 42 widgets at 1280 by 720 on the Radeon 8060S, without a date.
-Tests: ``tests/unit/test_webgpu_overlay.py``.
+Tests: ``tests/unit/backends/webgpu/test_webgpu_overlay.py``.
 
 .. _guide-post-pick:
 
@@ -472,7 +472,7 @@ Reading a texel must not stall the frame. ``Targets.copy_out`` records a copy of
 Window ``y`` counts from the bottom and a texture's rows from the top, so ``row_of`` converts. ``queue_picks`` keeps the batch and the camera of the frame that drew it, and ``deliver_ready_picks`` delivers the
 batches the GPU has finished, oldest first, on later frames. Up to ``MAX_PICKS_IN_FLIGHT`` (4) batches are waiting before the oldest is waited for. While one is waiting, the context is asked for another frame, so an
 application that draws only on change does not hold a click. ``context.flushPendingPicks()`` waits for all of them; ``docs/offscreen.rst`` describes the contract and the 30 s limit on a readback.
-Tests: ``tests/unit/test_webgpu_pick.py`` compares the object and depth under each point with desktop GL.
+Tests: ``tests/unit/backends/webgpu/test_webgpu_pick.py`` compares the object and depth under each point with desktop GL.
 
 .. _guide-post-present:
 
@@ -496,7 +496,7 @@ refresh and ``immediate`` first for one that does not. ``fifo`` is the one mode 
 The first fragment entry writes the frame's values as they are. The second takes them to linear light, the inverse of ``srgb_encode``, for an sRGB surface. ``Presenter.present`` acquires the surface's texture, draws the triangle,
 submits and presents. It returns False for a surface of no size, a lost device, a window with nothing to show and a lost surface, which it configures again for the next frame; ten lost frames in a row raise.
 ``VulkanGLFWWindowSystem`` (``windowsystem/vulkanwindow.py``) is the GLFW window over a ``VulkanSurface``, and ``WebGPUGLFWWindowSystem.swap`` calls ``presenter.present(color)``; the draw frame ends with ``context.presentFrame()``.
-Tests: ``tests/unit/test_webgpu_present.py`` (format and mode choice, the copy, resizing and losses) and ``tests/unit/test_vulkan_window.py``.
+Tests: ``tests/unit/backends/webgpu/test_webgpu_present.py`` (format and mode choice, the copy, resizing and losses) and ``tests/unit/backends/vulkan/test_vulkan_window.py``.
 
 .. _guide-post-background:
 
@@ -517,7 +517,7 @@ mesh of sky and ground colours, a quad for each side that has an image, or an HD
 The direction :math:`d` becomes :math:`u = \operatorname{atan2}(d_z, d_x)/2\pi + 0.5` and :math:`v = \arccos(d_y)/\pi`. ``object.params.x`` is the panorama's exposure times the frame's, so a sky of radiance 5000 reaches the composite
 as 5000 times the exposure. In an HDR frame the shader writes that radiance, and the composite applies the curve to it with every other pixel. In any other frame (``frame.extras.w`` at most 0.5) the shader applies the curve
 and the encoding itself. A view that has its own clear colour (``fill``) has no sky draws. A Background with ``transparency`` clears the target to transparent black.
-Test: ``tests/unit/test_webgpu_pass.py`` (a sky is the same colour with bloom on as off).
+Test: ``tests/unit/backends/webgpu/test_webgpu_pass.py`` (a sky is the same colour with bloom on as off).
 
 .. _guide-post-readback:
 

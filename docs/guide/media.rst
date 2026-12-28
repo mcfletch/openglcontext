@@ -108,8 +108,8 @@ to 160 m with the local lights in it, which is the engine's default grid. The se
 
 Source files: ``passes/device/fogpasses.py`` (the passes and their bindings), ``passes/fogvolume.py`` (the grid, the lights and the blocks, with no device),
 ``shaders/slang/fog_columns.slang``, ``fog_inject.slang``, ``fog_integrate.slang``, ``fog_apply.slang`` and ``_fog_grid.slang``. The scene's ``Fog`` node
-(``scenegraph/fog.py``) is the medium. Tests: ``tests/unit/test_fog_volume.py`` (the arithmetic), ``tests/unit/test_vulkan_volumetric_fog.py`` (drawn
-pictures against closed forms) and ``tests/unit/test_vulkan_aerial.py``.
+(``scenegraph/fog.py``) is the medium. Tests: ``tests/unit/passes/test_fog_volume.py`` (the arithmetic), ``tests/unit/backends/vulkan/test_vulkan_volumetric_fog.py`` (drawn
+pictures against closed forms) and ``tests/unit/backends/vulkan/test_vulkan_aerial.py``.
 
 The grid
 ~~~~~~~~
@@ -361,7 +361,7 @@ toward the eye from the part of the ray between :math:`a` and :math:`b`.
 The radiance :math:`S` is the haze's colour. With ``hazeSource`` ``sky`` the shader reads it from the frame's prefiltered environment in the direction of the ray, at a blur of about a quarter of the sky (level 2.5 of 5),
 raised to 1.7 degrees above the horizon so that a ray at the ground reads the horizon band. The sun's glow, the Henyey-Greenstein lobe of the brightest directional light with its own anisotropy (default 0.8), is added beyond the range.
 Over the last half of the grid's range the haze takes over from the grid's even ambient light by a smooth step, so that no seam shows at the range.
-``atmosphere.composite`` is the arithmetic in NumPy and the reference the shader is tested against (``tests/unit/test_atmosphere.py``, and a drawn floor that runs to the horizon in ``tests/unit/test_vulkan_aerial.py``).
+``atmosphere.composite`` is the arithmetic in NumPy and the reference the shader is tested against (``tests/unit/passes/test_atmosphere.py``, and a drawn floor that runs to the horizon in ``tests/unit/backends/vulkan/test_vulkan_aerial.py``).
 
 The plan's row for the fog names a half-resolution march beyond the grid. The engine takes the closed form, which costs one more read of the integrated grid and the integral for each pixel past half the range, 0.03 ms
 at 3840 by 2160 from 1080p on a Radeon 8060S (``docs/vulkan.rst``, "Cost"). The closed form needs a medium whose density is an exponential in height, and a medium of another profile does not fit it.
@@ -377,7 +377,7 @@ part of the ray that lies in a spot light's cone (ray against cone, solved exact
 result is as sharp as the pixels and has no noise. ``fogvolume.halo_split`` chooses them: a light whose visibility is read stays in the grid, and so does every directional light, whose shafts through a gap are the grid's, shadowed.
 
 The shafts of the sun through a window come from the grid and need a visibility, so they cost shadow rays. The halo lights cost no rays and are unshadowed: a headlamp's cone shows behind a pillar that stands in it.
-``atmosphere.light_scatter`` is the NumPy reference and ``tests/unit/test_atmosphere.py`` checks the integral against a quadrature.
+``atmosphere.light_scatter`` is the NumPy reference and ``tests/unit/passes/test_atmosphere.py`` checks the integral against a quadrature.
 
 Cost, measurements and limits
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -468,7 +468,7 @@ Tatarchuk and Isidoro (2006) present a rain system for city environments that an
 reflections and falling rain lit by the scene as a goal after the `author's reconstruction of the GTA VI renderer <https://ben3d.ca/blog/gta-6-graphics-rendering-what-we-know-so-far>`_.
 
 Source files: ``scenegraph/weather.py`` (the ``Weather`` node), ``passes/device/weatherblock.py`` (what the lit shader reads, with no device), ``shaders/slang/_weather.slang`` (the wet surface),
-``passes/device/raindrawer.py`` and ``shaders/slang/rain.slang`` (the streaks). Tests: ``tests/unit/test_vulkan_weather.py``, with ``test_weather_node.py`` and ``test_weather_rain.py`` for the node and the arithmetic. :doc:`../weather` is the
+``passes/device/raindrawer.py`` and ``shaders/slang/rain.slang`` (the streaks). Tests: ``tests/unit/backends/vulkan/test_vulkan_weather.py``, with ``test_weather_node.py`` and ``test_weather_rain.py`` for the node and the arithmetic. :doc:`../weather` is the
 user guide, with the node's fields.
 
 A wet surface
@@ -612,7 +612,7 @@ Light that has crossed the water is attenuated by the Beer-Lambert law of :ref:`
 The sun's light bent by the waves gathers on the bed in bright patterns, the caustics.
 
 Source files: ``passes/device/tracedwater.py`` (the pass and its data), ``shaders/slang/water.slang`` (the shading), ``water_depth.slang`` (a copy of the frame's depth), ``_lit_waves.slang`` (the wave field, which the vertex stage and
-the caustics read). Tests: ``tests/unit/test_vulkan_ray_water.py`` (pictures, caustics, foam, the body and the films), ``tests/unit/test_webgpu_water.py``. :ref:`water-traced` in the water guide has the pass's options and the style fields.
+the caustics read). Tests: ``tests/unit/backends/vulkan/test_vulkan_ray_water.py`` (pictures, caustics, foam, the body and the films), ``tests/unit/backends/webgpu/test_webgpu_water.py``. :ref:`water-traced` in the water guide has the pass's options and the style fields.
 ``plans/RT-REALTIME-PARITY.md`` lists traced reflection and refraction of the sheet as a goal after the `author's reconstruction of the GTA VI renderer <https://ben3d.ca/blog/gta-6-graphics-rendering-what-we-know-so-far>`_.
 
 Data flow
@@ -792,7 +792,7 @@ one pass over the transparent surfaces with two render targets computes every te
 It is exact for one layer and for layers whose weights follow the order of their depth. Where the weights do not follow it, the result is the average of the layers, which the example below measures.
 
 Source files: ``passes/device/oittargets.py`` (the targets, the blend states, the runs of draws), ``shaders/slang/pbr_lit.slang`` (``fragment_weighted``) and ``shaders/slang/oit.slang`` (the composite). The GL pass has the same in ``passes/oit.py`` and ``shaders/_oit_inc.glsl``. The option is ``orderIndependentTransparency``
-(env ``OPENGLCONTEXT_ORDER_INDEPENDENT_TRANSPARENCY``, on by default). Tests: ``tests/unit/test_webgpu_oit.py`` (the composite, the runs, the order independence of a drawn frame).
+(env ``OPENGLCONTEXT_ORDER_INDEPENDENT_TRANSPARENCY``, on by default). Tests: ``tests/unit/backends/webgpu/test_webgpu_oit.py`` (the composite, the runs, the order independence of a drawn frame).
 
 The two targets
 ~~~~~~~~~~~~~~~
@@ -938,14 +938,14 @@ The material states its colour change by a distance as ``attenuationColor`` and 
 :math:`e^{-\sigma\,t}`, the same law as the fog's and the water's. A ``dispersion`` above 0 reads the three channels at three indices of refraction. The backdrop is read at the screen position of the point that the refracted ray reaches, so the refraction is a screen-space one: what is off the screen, or in front of the glass, is not there.
 
 Limits of the backdrop: it is 8 bits a channel, as the GL buffer is, so a linear HDR frame is clamped to 0 to 1 before it is read (a lamp seen through glass is not brighter than white). The glass lives in the draw's ``Mapping`` block, so a glass draw is never part of an instanced group. Glass does not see
-other glass: both draw over the same backdrop, farthest first, and the nearer glass does not appear in the farther's refraction. :ref:`webgpu-transmission` has the full list. Tests: ``tests/unit/test_webgpu_glass.py``.
+other glass: both draw over the same backdrop, farthest first, and the nearer glass does not appear in the farther's refraction. :ref:`webgpu-transmission` has the full list. Tests: ``tests/unit/backends/webgpu/test_webgpu_glass.py``.
 
 Volume scatter
 ~~~~~~~~~~~~~~
 
 ``KHR_materials_volume_scatter`` describes a material (skin, wax, marble) that scatters light inside its volume. The engine draws the shapes with that extension into a 32-bit float target before the colour passes (``scattertargets.ScatterTargets``, ``fragment_scatter``): the light their diffuse transmission takes in, in rgb, and the distance in front of the eye
 in alpha. The lit pass reads the buffer texel by texel at 55 golden-angle offsets around each fragment of a scattering material, weighted by the Burley diffusion profile over the distance between the two points (``subsurface_light``, ``_lit_scatter.slang``). This is a screen-space approximation of light that has scattered many times: the profile gives the
-spread, and the buffer gives the light that entered nearby. The buffer is drawn before the colour passes and read by them, so the pass order is scatter, then the colour pass, and a blended surface reads an empty buffer and gets no subsurface light. :ref:`webgpu-volume-scatter` has the details. Tests: ``tests/unit/test_webgpu_scatter.py``, ``tests/unit/test_vulkan_volume_scatter.py``.
+spread, and the buffer gives the light that entered nearby. The buffer is drawn before the colour passes and read by them, so the pass order is scatter, then the colour pass, and a blended surface reads an empty buffer and gets no subsurface light. :ref:`webgpu-volume-scatter` has the details. Tests: ``tests/unit/backends/webgpu/test_webgpu_scatter.py``, ``tests/unit/backends/vulkan/test_vulkan_volume_scatter.py``.
 
 .. figure:: ../images/frame/compare-fog.jpg
    :alt: The showcase hero without and with volumetric fog.

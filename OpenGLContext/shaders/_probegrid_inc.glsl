@@ -1,5 +1,5 @@
 // A light-probe grid: baked or captured irradiance in a regular box of probes, read for the surface
-// being shaded. passes/probegrid.py is the same arithmetic in NumPy, and tests/unit/test_probegrid_glsl.py
+// being shaded. passes/probegrid.py is the same arithmetic in NumPy, and tests/unit/passes/test_probegrid_glsl.py
 // holds the two together.
 //
 // Each probe holds nine spherical-harmonic coefficients of RGB, already convolved with the cosine lobe,

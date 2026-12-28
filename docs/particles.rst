@@ -508,7 +508,7 @@ reaching it is normal.
 .. rst-class:: technical
 
 ``OpenGLContext/scenegraph/particles.py``, ``ParticlePool._bury``. The class
-uses no GL, and ``tests/unit/test_particles.py`` tests it without one.
+uses no GL, and ``tests/unit/scenegraph/test_particles.py`` tests it without one.
 
 .. _split:
 
@@ -663,7 +663,7 @@ The suite covers birth, motion under gravity and drag, ageing, death,
 compaction that keeps the survivors' state intact, the budget, fractional
 emission, the long-frame clamp, repeatability from a seed, and that a full
 pool stepped thirty times allocates almost nothing
-(``tests/unit/test_particles.py``); each source, model and ramp
+(``tests/unit/scenegraph/test_particles.py``); each source, model and ramp
 (``test_particle_simulation.py``); X3D's nodes (``test_x3d_particles.py``);
 and each shape drawn by both renderers and the compatibility profile, with a
 frame that makes and compiles nothing (``test_x3d_particles_gl.py``).

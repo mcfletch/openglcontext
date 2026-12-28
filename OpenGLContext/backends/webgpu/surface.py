@@ -6,7 +6,7 @@ texture of the next frame, and presents it.
 
 The calls are those of wgpu-py's ``GPUCanvasContext`` (``set_physical_size``, ``configure``, ``get_current_texture``, ``present``,
 ``unconfigure``, and ``_get_capabilities`` for the formats and present modes, which wgpu-py gives no public call for).  A ``context`` that
-answers them stands in for the native window's, which ``tests/unit/test_webgpu_surface.py`` does with ``rendercanvas``'s offscreen canvas.
+answers them stands in for the native window's, which ``tests/unit/backends/webgpu/test_webgpu_surface.py`` does with ``rendercanvas``'s offscreen canvas.
 """
 from __future__ import annotations
 

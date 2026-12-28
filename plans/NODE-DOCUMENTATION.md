@@ -131,7 +131,7 @@ render and the source.
 
 ### Test
 
-`tests/unit/test_nodesamples.py`:
+`tests/unit/tooling/test_nodesamples.py`:
 
 - every node of VRML97 has a sample (the rest of X3D, when its samples are
   written, joins the list or is named with the reason it has none);

@@ -386,7 +386,7 @@ release's own reference picture, a Cycles render (PBRT's SPPM for the caustic bo
   option, every ray option): the texel was decoded from sRGB a second time, which turned the
   crown's ruby black. The backdrop is now read back as light before the exposure in both
   kinds of frame (`untoned()` undoes a display frame's curve and encoding), and an HDR
-  frame's backdrop is half floats (`tests/unit/test_transmission_hdr.py`).
+  frame's backdrop is half floats (`tests/unit/passes/test_transmission_hdr.py`).
 - Measured against the references at 32 by 32, the renders are a median 1.5 times as
   bright, with a luminance correlation of 0.40 for raster and 0.59 for the ray view.
   Framing differs where the reference's aspect does; the dragon (5.9 times) and the Cornell

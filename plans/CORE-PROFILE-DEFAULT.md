@@ -253,7 +253,7 @@ plan has to correct.
   accumulation-buffer framebuffer config gives freeglut nothing to match, so it
   aborts the process before any window exists — under **either** profile. The
   whole GLUT backend was unusable on this driver. `OpenGLContext/glutcontext.py`;
-  `tests/unit/test_glut_display_mode.py`.
+  `tests/unit/context/test_glut_display_mode.py`.
 
 - **P2. `Context.resolveDefinition`.** One place resolves what definition a
   context is built from — passed argument, then the class's declared
@@ -263,7 +263,7 @@ plan has to correct.
   carries only the fields the declaration set, so every other field still
   resolves its default when read. `OpenGLContext/context.py`,
   `glfwcontext.py`, `glutcontext.py`, `pygamecontext.py`, `wxcontext.py`;
-  `tests/unit/test_context_definition_resolution.py`.
+  `tests/unit/context/test_context_definition_resolution.py`.
 
 - **P3. `version` follows the profile it was asked for.** A field default cannot
   see the node it belongs to, so `version` left unset read the profile the
@@ -314,7 +314,7 @@ plan has to correct.
   for the wrong pipeline. It is settled before the walk now.
   `OpenGLContext/texture.py`, `atlas.py`, `texturecache.py`,
   `scenegraph/imagetexture.py`, `passes/_flat.py`;
-  `tests/unit/test_texture_core_profile.py`.
+  `tests/unit/scenegraph/test_texture_core_profile.py`.
 
 - **E2. The declarative shader nodes bind a vertex array object.**
   `ShaderGeometry.Render` set its attribute pointers with no VAO bound, and core
@@ -324,7 +324,7 @@ plan has to correct.
   `shadergeometry.get_or_build_vao` — the same helper `IndexedPolygons` and
   `nurbs` already use — which also stops the pointers being re-specified every
   frame. `OpenGLContext/scenegraph/shaders.py`;
-  `tests/unit/test_shader_nodes_core.py`.
+  `tests/unit/passes/test_shader_nodes_core.py`.
 
 - **E3. Quads and quad strips are triangulated, not refused.**
   `IndexedPolygons` with `polygonSides` of 4 or `GL_QUAD_STRIP` logged a warning
@@ -333,7 +333,7 @@ plan has to correct.
   primitive per row, which is what the shape of such an array says and what keeps
   two strips from being joined by a sliver spanning the gap.
   `OpenGLContext/scenegraph/indexedpolygons.py`;
-  `tests/unit/test_indexedpolygons_triangulation.py`.
+  `tests/unit/scenegraph/test_indexedpolygons_triangulation.py`.
 
 - **E4. A swallowed render failure is counted and reported.**
   `RenderFailureLog` holds what failed to draw for the life of a pass, keyed by
@@ -343,19 +343,19 @@ plan has to correct.
   It holds no GL, so what counts as "the same failure" is tested directly. The
   legacy opaque path's `os._exit(1)` on a render exception went with it.
   `OpenGLContext/passes/renderfailures.py`, `_flat.py`, `renderpass.py`,
-  `context.py`; `tests/unit/test_render_failures.py`,
+  `context.py`; `tests/unit/backends/test_render_failures.py`,
   `test_render_failures_reported.py`.
 
 - **`FlatPass.renderGeometry` is back.** Removed as dead code, and called by
   *Depth-map Shadows* — both pages of it — to draw the scene from a light's point
   of view. `shadow_1` and `shadow_2` render again.
-  `tests/unit/test_render_geometry_pass.py`.
+  `tests/unit/backends/test_render_geometry_pass.py`.
 
 ### The flip — landed
 
 1. **`_get_default_profile()` returns `core`.** `OPENGLCONTEXT_PROFILE` keeps
    working and `compatibility` stays fully supported; what changed is which one a
-   caller gets for free. `tests/unit/test_default_profile.py` holds it, and
+   caller gets for free. `tests/unit/scenegraph/test_default_profile.py` holds it, and
    states the original failure as a test: a mesh built through `frommesh` draws
    with no environment variable set.
 2. **Forty-eight scripts gained `profile = 'compatibility'`** — the
@@ -455,7 +455,7 @@ plan has to correct.
 | `scripts/profile_sweep.py` reports no script that draws under one profile and nothing under the other, with core as the default and no `OPENGLCONTEXT_PROFILE` set | **met** — the *blank under core* and *crashes under core* buckets are both empty. The sweep's core arm now sets no variable at all, since core is the default and a declaration outranks the variable |
 | The full unit suite is green with the default flipped | **met** |
 | Every script needing the fixed-function pipeline says `profile = 'compatibility'` itself | **met** — 71 of them, 48 of which gained the line here |
-| A scene built from `frommesh` or the glTF loader draws with no environment variable set | **met** — `tests/unit/test_default_profile.py` |
+| A scene built from `frommesh` or the glTF loader draws with no environment variable set | **met** — `tests/unit/scenegraph/test_default_profile.py` |
 | `shadow_1` and `shadow_2` render again | **met** |
 | The published documentation and CLAUDE.md name `core` as the default | **met** |
 | The downstream `OPENGLCONTEXT_PROFILE=core` lines are gone, and each of those applications has been run | **deliberately not done** — see the flip, step 4: without a version floor on OpenGLContext, removing them would break each application against any published version where compatibility is still the default |

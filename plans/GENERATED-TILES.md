@@ -26,7 +26,7 @@ and a game should not rebuild the streaming runtime to get that.
 - `noise.py`: the value-noise hash wraps in 64 bits on purpose; `errstate` stops NumPy reporting it for
   scalar inputs far from the origin.
 
-Tests: `tests/unit/test_tiles3d_generated.py`, `test_generated_tiles_node.py`, `test_vegetation_replant.py`, `test_cover_any_ground.py`, `test_noise_wraparound.py`.
+Tests: `tests/unit/world/test_tiles3d_generated.py`, `test_generated_tiles_node.py`, `test_vegetation_replant.py`, `test_cover_any_ground.py`, `test_noise_wraparound.py`.
 Documented in `docs/tiles3d.rst#tiles3d-generated`.
 
 - `VegetationField.replant`: swaps a forest's table keeping its GL objects, for a world planted a stretch at a time. `GroundCover` takes any ground with `sample(x, z)` (the `Ground` protocol); `GroundCover.relocate` grows it on another ground keeping its nodes, and `dispose` frees its GL objects.

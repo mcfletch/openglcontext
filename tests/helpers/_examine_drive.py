@@ -1,7 +1,7 @@
 #! /usr/bin/env python
 """Right-drag a scene through a real GL context and report what the camera did.
 
-Run as a subprocess by ``tests/unit/test_examine_drag_gl.py``.  Everything a
+Run as a subprocess by ``tests/unit/context/test_examine_drag_gl.py``.  Everything a
 right-drag passes through is real here -- the selection pass that decides what
 was clicked, the pivot the context chooses from it, the orbit and the view
 platform -- because the point of the exercise is that the *whole* chain leaves

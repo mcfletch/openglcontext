@@ -1,4 +1,4 @@
-"""What more than one test module takes from ``tests/unit/test_screen_space_gi_frame.py``."""
+"""What more than one test module takes from ``tests/unit/passes/test_screen_space_gi_frame.py``."""
 
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial

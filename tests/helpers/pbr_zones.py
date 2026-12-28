@@ -1,4 +1,4 @@
-"""What more than one test module takes from ``tests/unit/test_pbr_zones.py``."""
+"""What more than one test module takes from ``tests/unit/passes/test_pbr_zones.py``."""
 
 import numpy as np
 from typing import ClassVar

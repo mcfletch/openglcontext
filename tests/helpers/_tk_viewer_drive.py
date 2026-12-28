@@ -1,7 +1,7 @@
 #! /usr/bin/env python3
 """Drive one thing the Tk viewer demo does, and report what happened.
 
-Run as a subprocess by ``tests/unit/test_demo_viewers.py``: each named step
+Run as a subprocess by ``tests/unit/tooling/test_demo_viewers.py``: each named step
 builds the demo's real window with a real GL context, does the one thing, prints
 what came of it and stops.  A subprocess per step because a Tk application is a
 process with one interpreter in it, and the steps that quit really do quit.

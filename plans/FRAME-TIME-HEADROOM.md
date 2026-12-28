@@ -387,7 +387,7 @@ No world passes the 60 fps gate at 4K yet; the p99 of both towns is dominated by
 
 Checks: the 157 conformance views drawn with `all` and `auto` on llvmpipe are pixel-identical; a mixed scene (plain, clearcoat,
 sheen, extension maps, texture layers, mirror) is pixel-identical drawn singly and instanced, with zones, a clip plane, fog and
-shadows on (`tests/unit/test_shader_variants.py`).
+shadows on (`tests/unit/passes/test_shader_variants.py`).
 
 Limits: `zone-probes` stays in every program the driver can have it in (the scene's probe is a cube-map array when a
 program reads zone probes). Picking, a frame with texture projectors, a frame drawn for several views, the depth pre-pass,
@@ -444,7 +444,7 @@ every lit program while the memos are per program.
 The shapes of a run that read a probe are left to `Shape.Render` as the shapes that read a reflection are, so the shape-draw
 records do not batch a probed mirror with shapes that read none.
 
-Per API: GL and ES read probes (`tests/unit/test_mirror_probe_gl.py` passes on llvmpipe GL, llvmpipe ES and the Radeon 8060S
+Per API: GL and ES read probes (`tests/unit/passes/test_mirror_probe_gl.py` passes on llvmpipe GL, llvmpipe ES and the Radeon 8060S
 through GLFW). WebGPU has no probe lookup: `mirrors.wgsl` and `pbr_lit.wgsl` read the atlas through a `MirrorState` table and a
 texture of group 3, one atlas for a plan, so a second picture per mirror needs a probe texture array and a `MirrorState` of
 two more vectors. A probed mirror is planned a view there and `WebGPUPass.note_mirror_probes` logs one warning. Open: the
@@ -614,7 +614,7 @@ same on every machine.
 - `Shape.Render` frames: `FlatPass.shapeStateIdle`, an unchanged int or float uniform answered from the cache,
   `PBRShaderProgram.holdsPlainMeshState`, `skin_claim` returning before `palette_for`, `drawnAppearance` and `drawsNothing` without
   `_standing`. A shape adds 53 calls to such a frame where it added 81 (still camera) and 56 where it added 86 (moved camera).
-- `tests/unit/test_python_calls_per_shape.py` holds a shape to 29 calls (still), 37 (moved) and 62 (`Shape.Render`), alone, with a
+- `tests/unit/scenegraph/test_python_calls_per_shape.py` holds a shape to 29 calls (still), 37 (moved) and 62 (`Shape.Render`), alone, with a
   grid and with an emitter. The branch's budget was 55 for the old `Shape.Render`.
 - In a run of the whole suite the `Shape.Render` count was 72 and the moved count with an emitter 38.2, where alone they are 53
   and 32. A test that imports PySide6 makes `shibokensupport` answer each `import` statement with 5 Python calls, and
@@ -746,9 +746,9 @@ What changed:
   path of the walk.
 - `changed_since` scans the record from its newest end, so a frame in which the generation moved by a few changes reads a few entries.
 
-Tests: `tests/unit/test_frame_cost_culled.py` (calls a frame at 8 drawn shapes among 40 and 160 culled ones, which must not grow; a
+Tests: `tests/unit/tooling/test_frame_cost_culled.py` (calls a frame at 8 drawn shapes among 40 and 160 culled ones, which must not grow; a
 change that names its shape, names none, or is past the record; each column held to every input it is made from) and
-`tests/unit/test_walk_looks.py` (the looks held to every input they are made from; a path asked once until its shape changes).
+`tests/unit/character/test_walk_looks.py` (the looks held to every input they are made from; a path asked once until its shape changes).
 
 Not ported to the walk: a shape whose geometry is drawn from an origin of its own (107 shapes of this level) has its entry made again
 every frame, 157 paths a frame including the moving ones, because its volume is asked of the geometry each frame.
@@ -838,9 +838,9 @@ the first frame after the shapes are added, the appearances and their textures a
 `prime` takes 41 ms of the loader thread's CPU for the 500 shapes. With the appearances not yet drawn (a world's first tile) `develop`
 spends 164 to 167 ms in the first frame and 100 to 125 ms in the second; the fix 137 to 145 ms and 29 to 33 ms without `prime`.
 
-The cases are in `tests/unit/test_shape_state.py` (connections and field scans for each shape added to a tile, each look made
-once, field-level dependence, replaced nodes, cycles, a chain of 3,000 nodes), `tests/unit/test_priming.py` (a walk of a primed tile
-makes no state, no volume and no matrix) and `tests/unit/test_tile_arrival_gl.py` (each state and look made once across the frames that
+The cases are in `tests/unit/passes/test_shape_state.py` (connections and field scans for each shape added to a tile, each look made
+once, field-level dependence, replaced nodes, cycles, a chain of 3,000 nodes), `tests/unit/passes/test_priming.py` (a walk of a primed tile
+makes no state, no volume and no matrix) and `tests/unit/world/test_tile_arrival_gl.py` (each state and look made once across the frames that
 upload a tile's textures).
 
 ### What is left
@@ -920,11 +920,11 @@ after. Settled captures at 1920 x 1080 after 240 frames (a fixed frame count, so
 are byte-identical between `vk-spike` and `vk-spike-perf` at the lane and the hearth, GL and Vulkan, and byte-identical with the
 step rule set to throttle every emitter: the flames contribute nothing to those four pictures.
 
-The tests that hold the changes are `tests/unit/test_per_frame_gather.py` (an emitter is not a shadow caster),
-`tests/unit/test_shape_draw.py` (a frame with a zone draws from records, and as it draws without them),
-`tests/unit/test_webgpu_particles.py` (the planes and lights are made once for many systems, a distant system is measured when it is
-stepped), `tests/unit/test_particles.py` (the throttle, the radius on screen, the emitter's box) and
-`tests/unit/test_x3d_particles_gl.py` (a distant emitter steps every third draw and a near one every draw).
+The tests that hold the changes are `tests/unit/passes/test_per_frame_gather.py` (an emitter is not a shadow caster),
+`tests/unit/scenegraph/test_shape_draw.py` (a frame with a zone draws from records, and as it draws without them),
+`tests/unit/backends/webgpu/test_webgpu_particles.py` (the planes and lights are made once for many systems, a distant system is measured when it is
+stepped), `tests/unit/scenegraph/test_particles.py` (the throttle, the radius on screen, the emitter's box) and
+`tests/unit/x3d/test_x3d_particles_gl.py` (a distant emitter steps every third draw and a near one every draw).
 
 ### What is left
 
@@ -1006,10 +1006,10 @@ stall for 100 to 976 ms each.
 
 ### Tests
 
-- `tests/unit/test_particle_swarm.py`, `TestEmittersOfOneLook` in `tests/unit/test_x3d_particles_gl.py` and in
-  `tests/unit/test_webgpu_particles.py`, and `TestEmissionFromManyPlaces` in `tests/unit/test_particles.py`: which emitters gather, what the swarm emits, adopts and
+- `tests/unit/scenegraph/test_particle_swarm.py`, `TestEmittersOfOneLook` in `tests/unit/x3d/test_x3d_particles_gl.py` and in
+  `tests/unit/backends/webgpu/test_webgpu_particles.py`, and `TestEmissionFromManyPlaces` in `tests/unit/scenegraph/test_particles.py`: which emitters gather, what the swarm emits, adopts and
   steps, that a member that moves, is edited or leaves is followed, that a swarm is drawn once for its members, and the throttle.
-- `TestALevelChangingWalksOnlyTheLevel` in `tests/unit/test_webgpu_scene_walk.py`: a building changing level in a tile of forty visits the
+- `TestALevelChangingWalksOnlyTheLevel` in `tests/unit/backends/webgpu/test_webgpu_scene_walk.py`: a building changing level in a tile of forty visits the
   new level's nodes and no other (counted by `ChildrenTypedField.byType`), the walk after any sequence of level changes is the walk
   made afresh, bunches of 2, 3 and 16.
 
@@ -1163,7 +1163,7 @@ Counts of per-shape calls in a hold frame at 40 and 160 shapes (`groups_of` 96 a
 336) show each consumer working over every shape the scene holds.
 
 `webgpushadow.CasterRows` keeps each caster's world points and box while its world matrix and volume are the same objects, so a hold frame
-works out the rows of the shapes that arrived and not of every caster.  `tests/unit/test_webgpu_caster_rows.py` counts `CasterRows.made` for a
+works out the rows of the shapes that arrived and not of every caster.  `tests/unit/backends/webgpu/test_webgpu_caster_rows.py` counts `CasterRows.made` for a
 scene of 16 and of 64 stored and loose shapes with four arrivals: the same number of rows in both.  On the town walk, paired and
 alternating, `plan_shadows` in slow frames fell from 12.1 and 13.2 ms to 10.5 and 10.7.  The totals of the walk did not separate from
 the noise of a machine at load 11 to 15 (median frame 23.2 and 22.0 ms on the base, 22.4 and 22.4 on the branch; p95 51.8 and 42.9 on the base,
@@ -1180,9 +1180,9 @@ over three slower frames and does not reduce it.
 
 A stall trace of the first 12 seconds (`OPENGLCONTEXT_STALL_MS=60`, `OPENGLCONTEXT_STALL_TRACE`) put most of the time in the staging
 buffers `picture_texture` takes from `Timeline.stage`: each new 4 MB buffer was zero-filled by `VulkanBuffer.__init__`.  Staging
-buffers are created with `clear=False`, since a copy writes what it reads (`tests/unit/test_vulkan_device.py`).  The rest is the 64 MB
+buffers are created with `clear=False`, since a copy writes what it reads (`tests/unit/backends/vulkan/test_vulkan_device.py`).  The rest is the 64 MB
 memory blocks, `create_texture`, and the creation of one bottom-level structure per mesh (five buffers, about 0.9 ms) in
-`acceleration._create`; the first static of a scene costs about 78 ms on a cold device.  `tests/unit/test_webgpu_shadow_reuse.py` counts
+`acceleration._create`; the first static of a scene costs about 78 ms on a cold device.  `tests/unit/backends/webgpu/test_webgpu_shadow_reuse.py` counts
 frames from the end of loading (`Frames.load`), since a first shape over the 50 ms loading slice leaves the next to the following frame.
 
 ### The floor
@@ -1289,7 +1289,7 @@ lane, 100 flickering lamps took OnDraw from 36.3 to 23.7 ms against 22.0 with no
 Settled llvmpipe captures of the lane and the hearth differ between two runs of the same build by 0.26 to 1.5 percent of the pixels (flames,
 streaming) and between this branch and `vk-spike` by 0.8 to 1.4 percent. Mean brightness is equal. The comparison cannot be exact because
 the capture is not repeatable; the tests that pin the light rows, the listing, the caster pool and the shadow reuse are in
-`tests/unit/test_light_table.py`, `test_light_listing.py`, `test_light_choice.py` and `test_shadow_caching.py`.
+`tests/unit/passes/test_light_table.py`, `test_light_listing.py`, `test_light_choice.py` and `test_shadow_caching.py`.
 
 ### What is left
 
@@ -1314,7 +1314,7 @@ cascade's fitted volume, and kept by what those casters were: their world matric
 cubes use). The spot's near and far planes are fitted to the casters inside the cone, so a cone that holds none is a cleared layer with no depth
 draw. A cascade's near plane is extended only by casters over its footprint, so a caster outside every footprint changes no view or projection.
 
-Depth draws for one frame in which one caster moves (`tests/unit/test_shadow_caching.py`):
+Depth draws for one frame in which one caster moves (`tests/unit/passes/test_shadow_caching.py`):
 
 | caster | spot, before | spot, after | cascades, before | cascades, after |
 | --- | --- | --- | --- | --- |
@@ -1399,7 +1399,7 @@ volume is not the volume it answered) and made a new `GatheredPaths` each frame,
 (`VOLUME_SLACK`), as the same object while the reach and the living particles stay inside it.  `_fit_volume` runs where the pool changes
 (`simulate`, `burst_at`, `restart`, `Swarm.advance`, the swarm's roster) and drops the volume where the pool has left it or fills under a
 quarter of it (`VOLUME_SHRINK`), so the walk, which no longer asks a kept entry, is asked again for exactly the frames that need it.
-`tests/unit/test_frame_cost_particles.py` holds that a walk of burning emitters is the walk it made and asks no entry again.
+`tests/unit/tooling/test_frame_cost_particles.py` holds that a walk of burning emitters is the walk it made and asks no entry again.
 
 Measured with `stage.py` (the GL stage timings of the slice at 3840x2160 offscreen on EGL, under `flock /tmp/gpu.lock`), `vk-spike`
 458e826f against the branch, alternating, two runs each, the mean of the two, in milliseconds.  Load was 2 to 5 and `gpu_busy_percent` 3
@@ -1430,11 +1430,11 @@ generic per-frame path as 218 loose `mesh_draw`s, each walked, keyed and recorde
 - `StaticStore` holds a shape at several paths as an entry for each path (`hold(shape, ..., at=path)`, `find(shape, at)`).  The entry holds its
   path weakly and is let go when the path is collected; a shape that comes to a second path, or is left at one, is held again by the walk.
   Loose draws at the lane fell from 218 to 9 and stored entries rose from 438 to 647; draws recorded fell from 98 to 72.
-  `tests/unit/test_webgpu_store_shared.py`.
+  `tests/unit/backends/webgpu/test_webgpu_store_shared.py`.
 - `LampTable.epoch` and `placed_version` count the times the lamp rows were made again and a lamp's place changed.  The casting mask, the
   scoped lights, the light bound to each slot, the casting lights with the size of their maps and the lamps' share of the shadow inputs are
   kept while those counts and `lights_generation()` are, where each was worked out over all 997 lamps every frame.
-  `tests/unit/test_webgpu_lamp_facts.py` counts the calls of `casting_mask` and `scoped_lights` over still and moving-camera frames and
+  `tests/unit/backends/webgpu/test_webgpu_lamp_facts.py` counts the calls of `casting_mask` and `scoped_lights` over still and moving-camera frames and
   holds that a light whose `shadows` or `global` is set, and one under a transform that moves, are asked again.
 
 ### Measured
@@ -1495,7 +1495,7 @@ modelview, the modelview of the frame before and the material index of every dra
 nine RGBA32F texels a draw; `pbr.vert` reads them by draw id and derives the normal matrix and the local eye as the instanced path does.
 `ShapeDrawMixin.draw_run` draws a run and `_flat._shaderRenderOpaque` takes the rows of a run in one step.  The option is `drawRuns`
 (`OPENGLCONTEXT_DRAW_RUNS`, on by default) and acts where `meshPool` is on; `materialPool` lets a run span materials.  The tests are
-`tests/unit/test_draw_runs.py` (forming runs and records, no GL) and `tests/unit/test_draw_runs_gl.py` (runs formed, the frame equal to the frame
+`tests/unit/passes/test_draw_runs.py` (forming runs and records, no GL) and `tests/unit/passes/test_draw_runs_gl.py` (runs formed, the frame equal to the frame
 drawn one draw at a time to within one level, a mirrored placement, a zone's edge).
 
 ### Numbers
@@ -1861,7 +1861,7 @@ NumPy reductions in the particle prewarm.  The build budget (`_BuildBudget`) alr
 - `test_ray_filter_history[occlusion]`.  `ao_resolve.slang` treats a traced texel of three zeros as a pixel the checkerboard left out, and the test's samples were exact zeros and ones.  The grain is 0.1 and 0.9.
 - `test_self_draw` (`a point or line set costs a bounded number of Python calls a frame`) read 55.5 calls a shape against a bound of 55, in the worker that had run `PySide6` earlier and 53.5 in a process of its own.  PySide6 installs an
   import hook (`shibokensupport`), and each import statement executed inside a function costs four more Python calls once it is there.  `render.state.cache()`, which every draw asks for, imported
-  `render.backend` in its body; it imports it at the top of the module (`render.backend` does not import `render.state`).  `tests/unit/test_render_state.py` holds that finding the cache executes no import statement.
+  `render.backend` in its body; it imports it at the top of the module (`render.backend` does not import `render.state`).  `tests/unit/backends/test_render_state.py` holds that finding the cache executes no import statement.
   The same function-level import stands in `render/programs.py` (`_backend`), `resources.py` and `targets.py` (`_current`) and `capabilities.py`, which the creation paths call and the draws do not, because `render.backend` imports those modules.
 
 ## 2026-12-19: pass three, follow-up: swarms and clip planes, and the merge of pass 5
@@ -1967,7 +1967,7 @@ reading with its function counts) show two readings of the same scene 273 calls 
 That happens when `shapestate.generation()` moves between two frames, and `_Holder` moves it whenever any holder is cleared or dropped, which is what the collector does
 with an earlier test's scenes at an arbitrary moment in the worker.  A frame after a change costs about 9 calls a shape more than a still one (3356 and 3535 calls
 for 20 shapes with a change made between the two frames), so a change that lands in the reading of one size moves the per-shape figure by up to 12.  The reading of 55.5 itself was not caught: the diagnostic run was stopped at 78 % once the mechanism
-reproduced.  `_steady_frame_calls` in `tests/unit/test_self_draw.py` takes a reading in a frame after one in which the generation did not move and retakes it
+reproduced.  `_steady_frame_calls` in `tests/unit/passes/test_self_draw.py` takes a reading in a frame after one in which the generation did not move and retakes it
 where the generation moved during the reading; `test_a_reading_of_a_frame_is_not_one_that_follows_a_change_to_the_shapes_state` makes the change itself and holds the
 two readings equal (it reads 3535 against 3356 with the plain reading).  The earlier attribution to `render.state.cache()` in the pass 5 section stands for the
 import statements it removed, and is not what produced 55.5.
@@ -2035,14 +2035,14 @@ base `vk-spike` d62cbf75 against `vk-spike-perf6`, two alternating rounds.  The 
   `emit_many(..., scale=None)` take a float or, for `emit_many`, one value for each row of `counts`; a particle's size at birth is `vary(size, variation) * scale`.  `step` pulls each particle by
   `gravity * scale[i]`, and a pool whose scales are all 1 keeps the earlier arithmetic bit for bit.  `pool_drift` takes the scale array or None; `render_core` reports `POOL_SCALES`, and a library
   without it steps in NumPy.  `particles.POOL_SCALES` is true, so the swarm code merges emitters that differ only in size: the hearth's flames go from 7 swarms and 20 output entries to
-  5 swarms and 10 (`swarmcount.py`).  Tests: `tests/unit/test_particle_scale.py`.
+  5 swarms and 10 (`swarmcount.py`).  Tests: `tests/unit/scenegraph/test_particle_scale.py`.
 - `_Roster.holds` compares a swarm's members in one pass over a flat list and asks the emitters nothing while the swarm's `webgpuwatch.Stamp` and `ParticleEmitter.touched` (bumped by `restart`,
   `fire` and `burst_at`, which set no field) are those of the last frame.  A mutation that disables the count fails `TestARosterHeldByAStamp`.
 - `_Choices` keeps the senders of the last 4096 switch and level announcements, and `_Structure.current()` asks only the nodes that announced since it last asked, with the nodes that cannot
   announce asked every time.  A walk that re-asked 1360 level nodes now asks the few that announced (`TestAChoiceAsksOnlyWhoAnnouncedIt`: 79 asks to 8 or fewer).
 - `plan_shadows(candidates=)`: `_LampFacts.casting_at` names the lamps that can cast, and the loop asks `_casts` of those only.  At the lane the loop went through 997 lamps a frame.
 - `WebGPUScreenApply` (`screen_apply.slang`): a frame with `screenSpaceReflections` and `ambientOcclusion` and no bounce light applies both in one draw.  `WebGPUReflections.trace`/`correct`
-  and `WebGPUAmbientOcclusion.search`/`correct` are `apply` in two parts; `webgpuscreenapply.FUSE` false draws the two passes.  `tests/unit/test_webgpu_screen_apply.py` holds the fused frame to
+  and `WebGPUAmbientOcclusion.search`/`correct` are `apply` in two parts; `webgpuscreenapply.FUSE` false draws the two passes.  `tests/unit/backends/webgpu/test_webgpu_screen_apply.py` holds the fused frame to
   the unfused one (at most 4 levels, mean within 0.5), and `test_slang_screen_passes.py` holds the WebGPU and Vulkan pictures of the fused frame to 2.
 - `test_slang_screen_passes.py` builds at once (`built_at_once`).  The pass makes statics in slices of wall-clock time, so the first context of a process drew a frame with fewer shapes than the
   later ones and the WebGPU and Vulkan pictures differed by 4 to 10 levels in whichever case ran first; that failure depended on which cases a worker ran first.
@@ -2266,13 +2266,13 @@ lookup's cost is its arithmetic and not its fetches, and a version that read eac
 
 `probeGridDiffuse` kept the eight probes' cells and weights in global arrays indexed by a running count.  Each probe now has a slot written and read by constant index (the eight corners
 and the eight reads are written out), so the compiler holds them in registers.  GPU median, grid on 4.3 to 3.5 ms and tetrahedral 3.5 to 3.1 ms; the answers are the same
-(`tests/unit/test_probegrid_glsl.py` against NumPy).  The p95 of the GPU time stays 17 to 19 ms: it is the capture of one probe, 11.5 to 12 ms, every 8th frame while the grid holds.
+(`tests/unit/passes/test_probegrid_glsl.py` against NumPy).  The p95 of the GPU time stays 17 to 19 ms: it is the capture of one probe, 11.5 to 12 ms, every 8th frame while the grid holds.
 
 ### Pass 9: the refresh of a held probe grid, drawn in slices
 
 A held grid captured one probe every 8 frames, six faces and the read-back in one frame (11.5 to 14 ms against a frame of 8).  `ProbeUpdater.faces_per_frame` gives the faces
 drawn in a frame: 6 while the grid fills, and once it holds, the share of six that `CAPTURE_BUDGET` (4 ms) holds at the cost of a capture, one at least.  `requestMirrorProbe(..., faces_per_serve=)`
-draws that many faces a serve and the request finishes on its sixth; the radiance and depth are the same as a whole capture (`tests/unit/test_mirror_probe_capture_gl.py`), the
+draws that many faces a serve and the request finishes on its sixth; the radiance and depth are the same as a whole capture (`tests/unit/passes/test_mirror_probe_capture_gl.py`), the
 cost the pass notes is the sum of the serves.  A first version sliced the fill too: the fill took 374 s against 145 s, since a frame of 7 ms of its own paid for one face.  Slicing only the held refresh leaves the fill at 130 to 142 s.
 
 Kitchen, GL, 1080p, flint, `frame_bench.py scene --grids on,tetra --fill 400`, GPU idle 3 to 4 per cent:
@@ -2292,7 +2292,7 @@ What the capture costs is Python per-face draw work (`shaderRenderOpaque` 5.7 ms
 With `maximumLights` at or under the lights a scene holds, `FlatPass.sceneLamps` ordered every light by a per-light NumPy distance and a Python `sorted`, in three calls a frame
 (`setupShaderLights` and two `shadowCandidates`), about 3000 small NumPy calls a frame in the hero town lane (994 lights).  `lightchoice.nearest_lamps` takes all the locations and
 matrices at once, and the choice is kept for the frame by view, light revision and ceiling.  Lights without a place come first, as before
-(`tests/unit/test_light_choice.py::TestNearestLamps`, `tests/unit/test_nearest_lights.py`).
+(`tests/unit/passes/test_light_choice.py::TestNearestLamps`, `tests/unit/passes/test_nearest_lights.py`).
 
 Flint, GL, lane, 1080p pinned, `frame_bench.py ablate --cameras lane`, CPU ms: `lights-1` 25.3 to 11.7, `lights-4` 25.0 to 11.7, `lights-10` 12.0 to 11.8, baseline (8 lights) 12.4 to 12.1.
 A cap under the lights a scene holds is now cheaper than no cap, which `maximumLights` documents.
@@ -2306,7 +2306,7 @@ screen effects at 0 to 23 per cent of the frame; `debug-albedo` (no lighting) is
 `frame_bench.py town --draws` puts a timestamp pair around each draw of the lit pass of the main view (`shapedraw` `draw_planned`, `draw_run`, `draw_own`, `Shape.Render`, instanced groups) and lists the
 largest with triangles, share of the screen, maps and map memory, and the sum of the draws against the lit pass and the frame; the sum below the frame is GPU idle time.  `--top` sets how many are listed.  Every GL
 report carries `gpu_memory` and `memory_start` (`GL_NVX_gpu_memory_info`: memory in use, evictions).  New ablations: `lod-bias+2`, `white-textures`, `hide-ground`, `hide-vegetation`,
-`hide-ground-vegetation`, `hide-sky` (`FRAME_BENCH_HIDE`, `FRAME_BENCH_HIDE_SKY`, `FRAME_BENCH_WHITE_TEXTURES` in the worker's environment).  Tests: `tests/unit/test_frame_bench.py`.
+`hide-ground-vegetation`, `hide-sky` (`FRAME_BENCH_HIDE`, `FRAME_BENCH_HIDE_SKY`, `FRAME_BENCH_WHITE_TEXTURES` in the worker's environment).  Tests: `tests/unit/tooling/test_frame_bench.py`.
 
 What the town's materials read: every ground and building material has four map entries over three images of 1024 by 1024 (base colour, occlusion-roughness-metal read as both occlusion and metal-roughness, normal), 15.9 MiB of RGB8 with mips (the `MiB` column counts the shared image twice, 21.3), sampled
 trilinear with no anisotropy (nothing sets `max_anisotropy`, so the engine never asks for it), with the base colour decoded from sRGB in the shader.  Foliage materials have one map of 0.3 to 1.3 MiB.
@@ -2353,7 +2353,7 @@ What changed:
 - Joint bases of a cut group are rows of an array made once for its master group; `group_has_sets` tells a group once.
 - The crowd harness takes `detail=1` to time the shadow methods.
 
-Equality: `tests/unit/test_layered_cube_shadows_gl.py` reads the cube back both ways and compares every texel (llvmpipe: identical; a face mapping reversed in the shader fails it).
+Equality: `tests/unit/passes/test_layered_cube_shadows_gl.py` reads the cube back both ways and compares every texel (llvmpipe: identical; a face mapping reversed in the shader fails it).
 
 Not done. The vertex stage runs every instance for all six faces, so a GPU bound on vertices (the GTX 1650 on GL) may lose what the CPU gains; the option is the switch for the A/B. At 400 figures the 28 ms of shadow work is per-record Python over about 2,000 casters: `_refreshCasterData` 5.1, `_depthGrouping` 4.7, `_visibleCasters` 2.8, the cascade placement and draws 14.9 (4 cascades by about 25 groups). The next lever is the caster table as columns (one array per frame for transform, volume, group and row) so that the grouping, culling and placement of every cascade and cube are array operations, or those loops in the Rust core.
 
@@ -2368,7 +2368,7 @@ What changed:
 - A shape needs it when its appearance is alpha-masked (`appearance_alpha` answers `MASK`) or has fill properties. `shaderFeatures=auto` draws every other shape with a variant without it; a fixed program (`all`, `none`, a list) always has it.
 - The needs of an appearance now follow `alphaMode` and `fillProperties` as well as the material and texture.
 
-Tests: `tests/unit/test_shader_feature_needs.py` (the needs and their memo), `tests/unit/test_shader_variants.py` `TestTheAlphaTestIsAPartOfTheVariant` (opaque scene compiles no variant with the part, a cutout does, `auto` and `all` draw the same holes, a fixed program has it). With the need removed from `compute_needs`, the cutout tests and the needs tests fail.
+Tests: `tests/unit/passes/test_shader_feature_needs.py` (the needs and their memo), `tests/unit/passes/test_shader_variants.py` `TestTheAlphaTestIsAPartOfTheVariant` (opaque scene compiles no variant with the part, a cutout does, `auto` and `all` draw the same holes, a fixed program has it). With the need removed from `compute_needs`, the cutout tests and the needs tests fail.
 
 Flint does not show a gain; the acceptance is `ablate --ablations baseline,no-discard` on the 1650 and the 3060 Ti: the opaque draws of the lane (plaster, stone) should move to the `no-discard` time. The foliage draws stay alpha-tested, so their cost is the next measurement (`--draws` fragment counts against flint, and the alpha-tested prepass that `depthPrepass` does not yet draw).
 
@@ -2412,7 +2412,7 @@ What changed:
 - Option `depthPrepassCutouts` (`OPENGLCONTEXT_DEPTH_PREPASS_CUTOUTS`, on), effective where `depthPrepass` is on (off by default on GL). Four or more masked shapes; automatic `shaderFeatures` only; members of instanced groups, waving and skinned shapes and those with a program of their own stay with the lit pass.
 - `frame_bench ablate` has `prepass-no-cutouts`.
 
-Equality: `tests/unit/test_depth_prepass.py` draws a scene of masked cards with and without the step and compares every pixel (llvmpipe: identical), and checks that a variant ending after the alpha test was compiled; with the step disabled the test fails.
+Equality: `tests/unit/passes/test_depth_prepass.py` draws a scene of masked cards with and without the step and compares every pixel (llvmpipe: identical), and checks that a variant ending after the alpha test was compiled; with the step disabled the test fails.
 
 Flint (Radeon 8060S, GL 1080p pinned, fields, GPU ms; the machine was shared with other jobs, so the lane's rows are not kept): baseline 3.5, `prepass-no-cutouts` 3.4, `prepass` 2.7. The step costs 0.08 ms of GPU in the lane (61 masked records, 214,000 triangles) against 0.99 ms for the opaque step.
 
@@ -2428,7 +2428,7 @@ What changed:
 - `OpaqueDepth` makes its texture at the first capture in that format and copies with `glBlitFramebuffer` into a target around the texture (`Target.blit(..., color=False, depth=True)`). A format no texture holds, or `opaqueDepthBlit` off (`OPENGLCONTEXT_OPAQUE_DEPTH_BLIT`, on), keeps the `glCopyTexSubImage2D` path into `DEPTH24`. A source of another format than the last capture's makes the texture again.
 - `frame_bench ablate` has `opaque-depth-copy`, which restores the copy.
 
-Tests (`tests/unit/test_opaque_depth_copy.py`): a ramp of depth values blitted from `DEPTH24` and `DEPTH32_FLOAT` targets equals the copy of it; a capture calls no `glReadPixels`, `glGetTexImage`, `glFinish`, `glGetBufferSubData` or `glCopyTexSubImage2D`; a second capture makes no texture or target; a frame with a volume behind an opaque box draws within one level of 255 of the frame the copy draws. With the blit disabled in `capture` five of them fail.
+Tests (`tests/unit/passes/test_opaque_depth_copy.py`): a ramp of depth values blitted from `DEPTH24` and `DEPTH32_FLOAT` targets equals the copy of it; a capture calls no `glReadPixels`, `glGetTexImage`, `glFinish`, `glGetBufferSubData` or `glCopyTexSubImage2D`; a second capture makes no texture or target; a frame with a volume behind an opaque box draws within one level of 255 of the frame the copy draws. With the blit disabled in `capture` five of them fail.
 
 Not measured: flint's `opaqueDepth` stamp is 0.011 ms (Radeon 8060S), so there is nothing to gain there, and the machine was loaded (load average 11) during the check. Acceptance is on the 1650 and the 3060 Ti: `frame_bench ablate --cameras lane --ablations baseline,opaque-depth-copy`, with `--passes` for the `opaqueDepth` stamp. If the blit does not pay on a card, the ablation shows it and `opaqueDepthBlit` is the switch.
 
@@ -2457,7 +2457,7 @@ GTX 1650 Max-Q at 1080p, GL, `frame_bench ablate`, GPU ms at the `fields` and `l
 - The opaque depth blit saves 6.4 ms of 57.9 (11 per cent) on the lane.
 - A light cap of 1 saves 19 ms at the lane; shadows 12 to 14 ms.
 
-`frame_bench ablate --passes` stamps each variant and prints the passes and stages after the table (it printed none before; `tests/unit/test_frame_bench.py`).
+`frame_bench ablate --passes` stamps each variant and prints the passes and stages after the table (it printed none before; `tests/unit/tooling/test_frame_bench.py`).
 
 Vulkan call cost. A profiled run on the 1650 had `ctypes_impl.py __call__` as the largest own time: about 20.4k calls for 90 frames, a call 38 us profiled and 1.3 to 3.2 us unprofiled, against 0.35 to 0.6 us through `OpenGL_accelerate.vkdispatch`. The 1650 ran the ctypes binding because its PyOpenGL-accelerate was built for another PyOpenGL version. On flint at ten figures the ctypes binding costs 1.5 ms of CPU and 1.9 ms of frame time over the C one. `OpenGL._vk.unavailable_reason()` says why the C binding was not chosen. The ctypes binding now makes each command's function object once per table and takes plain numbers and handles without conversion (PyOpenGL `vk-callplan`, 06742fb1): SetLineWidth 1.89 to 1.30 us, SetStencilReference 2.35 to 1.42, SetViewport 3.28 to 2.43, SetScissor 2.85 to 1.99, PushConstants 4.48 to 3.19.
 
@@ -2477,8 +2477,8 @@ on `frame-perf`) were not back when this was written; the numbers below are flin
   (a geometry's wave style) and `zone-loops` (the loops over a zone's layers, present when the frame has zones). A variant without a part has its factors as constants. Flint fields, GPU: baseline
   3.13 ms, `features-all` 4.22 ms, so the lean variants save about 26 per cent against a program with every part.
 - Shadow maps are read per light inside the light loop (`shadowOfLight`), for fragments the light reaches and faces. `eager-shadows` (every slot read before the loop) and baseline read 2.86 and 3.13 ms
-  on flint fields, equal within the noise of the runs. `no-shadow-reads` reads 2.28 ms, so the reads cost about 0.8 ms (26 per cent) of that frame. `tests/unit/test_lazy_shadows.py` holds the frames identical.
-- The clustered light walk tests a light's reach in grid units before the eye-space transform (`tests/unit/test_light_reach.py`). Flint lane GPU, `benchP` (before) against `benchH` (after):
+  on flint fields, equal within the noise of the runs. `no-shadow-reads` reads 2.28 ms, so the reads cost about 0.8 ms (26 per cent) of that frame. `tests/unit/passes/test_lazy_shadows.py` holds the frames identical.
+- The clustered light walk tests a light's reach in grid units before the eye-space transform (`tests/unit/passes/test_light_reach.py`). Flint lane GPU, `benchP` (before) against `benchH` (after):
   4.64 and 4.61 ms. The lane on flint is bound by the stages before the normal (3.2 of 4.5 ms) and the lights cost about 0.6 ms, so a change in the walk does not show there; the 1650's lane has
   19 ms in the lights (`lights-1`), where it can.
 - `depthPrepassAuto` (`OPENGLCONTEXT_DEPTH_PREPASS_AUTO`, off by default): a frame is drawn with no prepass, the opaque prepass and the cutout prepass in turn, each for blocks of frames, timed
@@ -2518,9 +2518,9 @@ on `frame-perf` and not back when this was written.
   Chosen by `PhysicalMaterial.lighting` (`auto`, `vertex`, `pixel`) and `ContextDefinition.vertexLighting` (`off`, `cutouts`, `all`; `OPENGLCONTEXT_VERTEX_LIGHTING`). A frame with zones or a probe grid
   leaves the context rule to the pixel. The shared parts moved into includes: `attenuationAt` and `spotAttenuation` (`_lights_inc.glsl`), `envColor` (`_envsky_inc.glsl`) and the shadow macros of `_shadow_inc.glsl`.
 - Settled software-GL frames, `cutouts` against `off`, 160x120 scene of four cards, a floor and one light: sun mean difference 0.3 of 255, point light 1.6 (1 per cent of pixels differ by more than 48; the pixels
-  are a card turned to catch the lamp at a grazing angle, which loses the specular glare). `tests/unit/test_vertex_lit.py` holds the bounds, the shadow of a wall on a card, diffuse transmission from behind and a scene with listed lights.
+  are a card turned to catch the lamp at a grazing angle, which loses the specular glare). `tests/unit/scenegraph/test_vertex_lit.py` holds the bounds, the shadow of a wall on a card, diffuse transmission from behind and a scene with listed lights.
 - Bench: `vertex-lit-cutouts` and `vertex-lit-all` ablations; `light_grid` in a report (cell side, buckets, lights per bucket).
-- `plan_run` keeps the plan of a run while the shapes, their facing, their levels, the program variants and the state of the shapes hold (`shapedraw._RunPlan`, `tests/unit/test_plan_run_memo.py`).
+- `plan_run` keeps the plan of a run while the shapes, their facing, their levels, the program variants and the state of the shapes hold (`shapedraw._RunPlan`, `tests/unit/passes/test_plan_run_memo.py`).
 
 ### Numbers (flint)
 
@@ -2617,17 +2617,17 @@ BASE has no Vulkan renderer, so the Vulkan rows have no BASE.
 
 - Spot-light shadows: `ShadowMapMixin._castersInCone` holds the casters of a cone, the view and projection of its map and the reach state, under the key of the light's position, direction, cone and reach,
   while the casters and the light hold (`_heldReaches`, the same validation as the point light's). A still frame of 4 spots over 24 casters makes no `_casterEntries`, `_castersWithin`, `_ReachState` or
-  `_spotViewProjection` call; moving one caster makes one `_castersWithin` for each light. `spot4` 2.18 to 1.20 ms (BASE 1.42). `tests/unit/test_frame_cost_spots.py`.
+  `_spotViewProjection` call; moving one caster makes one `_castersWithin` for each light. `spot4` 2.18 to 1.20 ms (BASE 1.42). `tests/unit/tooling/test_frame_cost_spots.py`.
 - The empty frame: `renderoptions._value` answers a name that is not a field of the definition before `getField`; `FrameState.answers` and `FlatPass.frameAnswer(key, work)` keep what a frame asks of an option once
   (`shadows`, `maximumLights`, `instancing`, `sceneProbeGrid`), the headlight and `x3dLighting`; `prepareLightClusters` counts the shading lights from the light set and asks for the headlight only when the count is at
-  the slots. A still frame of a cube and a light reads `renderoptions._value` 49 times where it read 63, and asks for the headlight once where it asked twice. `tests/unit/test_frame_cost_empty.py`. `tiny/cube` is 0.602 ms,
+  the slots. A still frame of a cube and a light reads `renderoptions._value` 49 times where it read 63, and asks for the headlight once where it asked twice. `tests/unit/tooling/test_frame_cost_empty.py`. `tiny/cube` is 0.602 ms,
   BASE's 0.597 within the 0.03 spread. The option reads also lower `unique/u1000` GL (5.01 to 4.18) and `tex1000` (3.39 to 3.10).
 - Listed lights: the camera and the grid are placed with `numpy.linalg.inv` and not `pinv` (a singular value decomposition twice a frame), the 8 slot lights and the count are written to the block in one commit
-  (`frameblocks.writing_lights`; 8 writes of the block a frame became 1), and the range window is two squarings and not `pow(x, 4.0)`. `tests/unit/test_frame_cost_lights.py`. The saving is below the 0.1 ms spread
+  (`frameblocks.writing_lights`; 8 writes of the block a frame became 1), and the range window is two squarings and not `pow(x, 4.0)`. `tests/unit/tooling/test_frame_cost_lights.py`. The saving is below the 0.1 ms spread
   of `point16` (1.455 against HEAD's 1.476 CPU).
 - Vulkan: a static, non-skinned mesh that is shared by content (`content_key` is not None, which is every `PBRMesh` that is not `unique`) takes a range of a page of the mesh pool, as a `unique` one did, so 1000 distinct
   static meshes are held by the static store and drawn as multi-draws. `unique/u1000-static` 8.35 to 0.77 ms, `tex1000-static` 3.87 to 0.70 ms; on GL the same scenes are 4.2 and 3.1.
-  `tests/unit/test_webgpu_mesh_pool.py`.
+  `tests/unit/backends/webgpu/test_webgpu_mesh_pool.py`.
 - `scene_sweep`: `--scenes AXIS/LABEL`, `lights/point64-near`, `lights/spot64-near`, `unique/u1000-static`, `materials/tex1000-static`, and the `light_radius` and `static` parameters.
 
 ### Findings

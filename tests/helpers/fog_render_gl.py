@@ -1,4 +1,4 @@
-"""What more than one test module takes from ``tests/unit/test_fog_render_gl.py``."""
+"""What more than one test module takes from ``tests/unit/passes/test_fog_render_gl.py``."""
 
 
 def middle(image, span=8):

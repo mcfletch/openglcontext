@@ -56,7 +56,8 @@ MAX_PARTS = 16
 LEAST_SHARE = 0.01
 #: How far a lamp is taken to sit inside its shape's surface, as a share of the shape's smallest extent: a point that
 #: faces a body is lit from nearer than its centre.  The share is the one at which the lamps of a block a metre from a
-#: wall light it as the traced bounce light of the block does (0.89 of it in ``tests/unit/test_vulkan_ray_gi.py``).
+#: wall light it as the traced bounce light of the block does (0.89 of it in
+#: ``tests/unit/backends/vulkan/test_vulkan_ray_gi.py``).
 NEAR = 0.75
 #: The side of the cells far lights are merged by, as a share of the distance they are merged beyond.
 MERGE_CELL = 0.2

@@ -1,7 +1,7 @@
 #! /usr/bin/env python3
 """Exercise one thing the Tk window system does, and report what happened.
 
-Run as a subprocess by ``tests/unit/test_tk_backend.py``: each named step opens
+Run as a subprocess by ``tests/unit/context/test_tk_backend.py``: each named step opens
 a real Tk window with a real GL context, does the one thing, prints what came of
 it and stops.  A subprocess per step because a Tk application is a process with
 one interpreter in it, and because the steps that quit really do quit.

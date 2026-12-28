@@ -140,11 +140,11 @@ A node whose ``visible`` is false (``KHR_node_visibility``) and everything under
 shadow caster and is not drawn in the frame. The exposure a glTF scene's light meter sets scales the lit surfaces as it does on desktop
 GL.
 
-``tests/unit/test_vulkan_parity.py`` draws each of the WebGPU parity scenes on
+``tests/unit/backends/vulkan/test_vulkan_parity.py`` draws each of the WebGPU parity scenes on
 desktop GL and on Vulkan and compares the pictures. Four scenes of refracting
 glass (``ACCEPTED_ON_VULKAN``) are compared with an accepted Vulkan picture in
 the reference images' ``vulkan_parity`` folder in place of desktop GL's, under
-the same limits; ``python -m tests.unit.test_vulkan_parity --accept`` draws
+the same limits; ``python -m tests.unit.backends.vulkan.test_vulkan_parity --accept`` draws
 them on lavapipe.
 
 A GPU timer is available (``Device.create_timer``), so ``quality.adapt='resolution'``
@@ -393,7 +393,7 @@ A view with 8 lights or fewer shades each pixel by all of them. A view with more
 lists the lights that reach it. A compute pass (``shaders/slang/light_bin.slang``, ``passes/device/lightbinning.py``) makes the lists once for each
 view on a device that has compute shaders, from each light's reach, which the host works out in NumPy (``lighttiles.py``, which also makes
 the lists itself on a device with none). The pass is a work group for each tile, whose 64 lanes test 64 lights at a time
-(``tests/unit/test_vulkan_light_bin.py``). A pixel shades by the lights of its tile. A light reaches as far as its colour, intensity and
+(``tests/unit/backends/vulkan/test_vulkan_light_bin.py``). A pixel shades by the lights of its tile. A light reaches as far as its colour, intensity and
 attenuation leave 1/512 of a unit of radiance, or as far as its ``radius`` or range if that is nearer, so a tiled view differs from the loop
 over all the lights by less than half a level of an 8-bit channel. A directional light and a light that attenuation does not end are in every
 tile. A tile's list is as long as the number of lights that reach it, in the order of the light buffer. A view that draws a depth prepass is
@@ -511,7 +511,7 @@ The lit surface shades the lights with a ray of their own, which a mask or its o
 normal, material and, for the sampled lights, the filtered sampled shadow (:ref:`vulkan-sampled-shadows`). A chosen light gives only the specular
 light the others give; the diffuse light of the others is their irradiance at the block's corner times the surface's diffuse colour, less what the filtered
 sampled shadow takes from the sampled ones as it does for the lights shaded one by one, and for a surface that lets light through the irradiance behind it
-times the transmission. A frame of a scene of 200 lights, each of which reaches a quarter of the floor (``tests/unit/test_webgpu_lightselect.py``), differs
+times the transmission. A frame of a scene of 200 lights, each of which reaches a quarter of the floor (``tests/unit/backends/webgpu/test_webgpu_lightselect.py``), differs
 from the frame that shades every light by 0.5 levels of 255 on average over the mean of 16 frames, with the same mean brightness; one frame differs from
 the mean of many by 2.4 levels, against 2.5 where every light is shaded and the shadows alone are noise. In the crane shot of ``oglc-showcase``
 (395 lights) the difference from the frame that shades every light is 1.2 levels of 255 on average, where two frames that shade every light differ by
@@ -521,7 +521,7 @@ temporal resolve averages it.
 A surface whose reflectance at normal incidence is above 0.15 in any colour channel, which is a metal (a dielectric's is 0.04 to 0.08), is shaded by
 every light that reaches it, selected from or not. All of a metal's light is specular, and a record weighs the lights without the material, so a few
 chosen lights stand for the others badly: a frame of a brushed metal column between two neon strips under 40 bulbs differs from the mean of many frames by 42.8
-levels of 255 with the choice, and by 0.4 with every light shaded (``TestMetal`` in ``tests/unit/test_webgpu_lightselect.py``). Such a pixel pays a full
+levels of 255 with the choice, and by 0.4 with every light shaded (``TestMetal`` in ``tests/unit/backends/webgpu/test_webgpu_lightselect.py``). Such a pixel pays a full
 evaluation of the material for each light of its tile. The limit is ``SELECT_SPECULAR`` of ``_light_select.slang``.
 
 ``lights.sampleShare`` 2 (``OPENGLCONTEXT_SAMPLE_LIGHTS_SHARE``, 1 by default) makes the records of half the blocks each frame, one half of a
@@ -579,7 +579,7 @@ colour channel. A share is a ratio, so the filter does not blur the surface's te
 share and is left out. On a surface narrower than a block (a rail, the ledge of a moulding, a crack), where all four blocks about a pixel may be
 of that kind, the pixel takes the shares of the blocks around those four, and is shadowed as they are. The expected value is the sum with a ray for each
 light; one frame of the filtered shares differs from the mean of many frames by 0.3 levels of 255, where one frame of the unfiltered ones differs
-by 13 (40 bulbs and a neon strip over a column and a rough floor, ``tests/unit/test_vulkan_light_noise.py``), and the mean of the frames
+by 13 (40 bulbs and a neon strip over a column and a rough floor, ``tests/unit/backends/vulkan/test_vulkan_light_noise.py``), and the mean of the frames
 is within 2 levels of a ray for each of 28 lights. The mean of the frames is within 3.5 levels of 255 of a ray for each of 12 lights over a 192 by 144 picture, which the filter
 softens at the edges of shadows where several lights, each a share of the light, are blocked in turn. The shadows of the first 8 lights,
 which have rays of their own, are not filtered.
@@ -692,7 +692,7 @@ emissive colour scaled to a brightest channel of 1, an ``intensity`` of that cha
 ``(d - near)^2``, the same floor as on Vulkan, and a ``radius`` of the light's reach.
 
 A floor under a glowing panel, and a wall beside it about 54 degrees off its axis, are lit on GL to within 25 per cent of what the
-Vulkan pass gives them (``tests/unit/test_glow_lights.py``).
+Vulkan pass gives them (``tests/unit/passes/test_glow_lights.py``).
 
 The shapes that glow are found again when a path is added or removed or a shape's state changes; between those, only their world
 matrices are read each frame, and the light nodes are made again where one moved. With ``gi.sceneProbeGrid`` on, the grid's captures leave
@@ -882,7 +882,7 @@ Rays shared among frames
 ``reflections.rayShare`` 2 (``OPENGLCONTEXT_RAY_REFLECTION_SHARE=2``) traces half the pixels of the half-size target a frame, in a
 checkerboard that swaps each frame: the traced pixels of a row are drawn side by side into a target half as wide, so that every lane of a wave
 traces, and then put in their places, and a pixel the frame does not trace is filled by the filter from the pixels about it and the frames before.
-A traced pixel takes the ray it takes with the default of 1 (``tests/unit/test_vulkan_reflection_share.py``). The picture has more grain on
+A traced pixel takes the ray it takes with the default of 1 (``tests/unit/backends/vulkan/test_vulkan_reflection_share.py``). The picture has more grain on
 rough surfaces, where the filter takes half the rays; ``plans/VULKAN-GPU-TIME.md`` measures the time and the picture.
 
 Limits of a hit that is shaded where the ray meets it:
@@ -914,7 +914,7 @@ Limits of a hit that is shaded where the ray meets it:
   the angle between the two triangles' normals, both found from the depth, so the tilt of a normal map does not make one surface of
   two. The filter of the occlusion holds the frame before to the mean plus or minus 1.5 standard deviations of the 3 x 3 rays about the
   pixel; the reflections' filter does where the next item says. A curved coated panel under a sky 3 times as bright as the sheet's differs from the picture with a
-  ray for each pixel by under 30 levels (99th percentile 21) over its interior (``tests/unit/test_vulkan_traced_edges.py``). The rays
+  ray for each pixel by under 30 levels (99th percentile 21) over its interior (``tests/unit/backends/vulkan/test_vulkan_traced_edges.py``). The rays
   carry no hit distance.
 * The reflections' filter weighs a new frame by what the view does. Where the camera or the ray scene has changed, the frame before
   counts only from texels that show the pixel's own surface, as for the bounce light, and is held to the mean and spread of the rays
@@ -941,7 +941,7 @@ Limits of a hit that is shaded where the ray meets it:
   frames are averaged down to 1/16, such a view drawing up to 15 more frames for it.
 * ``screenreflections.FILTER`` switches the filter off, for measuring: a rough ground rippled by a normal map under 20 small bright
   bulbs differs from the mean of 32 frames of the same view by 0.75 levels of 255 with the filter and 28 without
-  (``tests/unit/test_vulkan_reflection_noise.py``).
+  (``tests/unit/backends/vulkan/test_vulkan_reflection_noise.py``).
 * The lights of a hit with more than 8 lights are 8 chosen by systematic sampling of their weights, one number a pixel spread
   evenly among neighbouring pixels, so that where the lights that matter are 8 or fewer the sum is theirs.
 
@@ -1016,7 +1016,7 @@ decides, and the log says why once.
 checkerboard that swaps each frame; a thread traces one pixel of a pair side by side in a row. The filter fills a pixel the frame does not
 trace from the pixels about it and the frames before, and holds the frame before to the rays of the 5 by 5 pixels about a pixel rather than
 the 3 by 3. A pixel's rays follow the sequence they follow at 1, one for each frame the pixel traces, and a still view settles to the
-picture of 1 (``tests/unit/test_vulkan_ray_occlusion.py``). A narrow face seen at a slant, a few pixels of the half-size target across,
+picture of 1 (``tests/unit/backends/vulkan/test_vulkan_ray_occlusion.py``). A narrow face seen at a slant, a few pixels of the half-size target across,
 keeps more grain. The quality ladder's ``shared`` rung sets it (:ref:`vulkan-quality-ladder`).
 
 On a Radeon 8060S at 1920 by 1080, in a street of the ``opengl_towns`` fantasy
@@ -1193,8 +1193,8 @@ off separate into layers: the nearer darker and crisper, the farther lighter and
    A city skyline at dusk behind a petrol station, with ``aerialPerspective`` 0 (left) and 1 (right): the towers at 100 to 700 metres separate into layers.
 
 ``aerialPerspective`` 0 has the last slice of the grid continue to the surface, as a medium of one density does. The arithmetic is
-:mod:`~OpenGLContext.passes.atmosphere`, whose NumPy functions are the shader's reference (``tests/unit/test_atmosphere.py``) and whose
-``composite`` is checked against a drawn floor that runs to the horizon (``tests/unit/test_vulkan_aerial.py``).
+:mod:`~OpenGLContext.passes.atmosphere`, whose NumPy functions are the shader's reference (``tests/unit/passes/test_atmosphere.py``) and whose
+``composite`` is checked against a drawn floor that runs to the horizon (``tests/unit/backends/vulkan/test_vulkan_aerial.py``).
 
 .. _vulkan-fog-halos:
 
@@ -1389,7 +1389,7 @@ The rays, those of the irradiance cache and the shadow rays of what they hit mee
      - From 1 to 16, the bounce light is a path trace of that many surface hits for each ray, lit by the frame's lights and the surfaces'
        emission, with no cache and no frame before it, and every pixel is traced every frame. Each hit traces a shadow ray toward every
        light that casts, the lights with a sampled shadow among them, as the cache's hits do. It is what the bounce light as it is drawn is
-       measured against (``tests/unit/test_vulkan_ray_gi_sponza.py``); with 16 rays and a range of 1,000 it settles to the light of
+       measured against (``tests/unit/backends/vulkan/test_vulkan_ray_gi_sponza.py``); with 16 rays and a range of 1,000 it settles to the light of
        the scene within the noise that remains. 0 draws the bounce light.
 
 How it is drawn, each frame of one view:
@@ -1570,7 +1570,7 @@ Limits:
   is 10 levels of 255 and a level is a tenth of it, and about 2 in the corners.
 * Light that comes from a small bright patch, such as the sunlit square of that box's floor, is met by few rays. A view that moves sees it
   vary from frame to frame; a still view averages it as it settles.
-* ``tests/unit/test_vulkan_ray_gi.py`` solves the radiosity of boxes of diffuse patches (an open top under a flat sky, a hole the sun comes through, a glowing patch) and compares the
+* ``tests/unit/backends/vulkan/test_vulkan_ray_gi.py`` solves the radiosity of boxes of diffuse patches (an open top under a flat sky, a hole the sun comes through, a glowing patch) and compares the
   light of the context once it wants no more frames with it: the open top to within 12 per cent, and the boxes lit by a small patch, averaged
   over 64 frames, to within 20 per cent above and 12 below.
 
@@ -1743,7 +1743,7 @@ many frames, on a fast machine and on a slow one.
 taken in among them, and a bounded run asks for
 frames until it is 0 (``Context.wantsMoreFrames()``; a settled capture waits for it).  A program
 that draws a fixed number of frames and reads the last has the shapes made by then: sixteen or a few more after one frame.  ``OpenGLContext.testing.scenes.settled_image`` draws until the
-count is 0 and returns that frame; ``tests/unit/test_webgpu_many_meshes.py`` draws a hundred
+count is 0 and returns that frame; ``tests/unit/backends/webgpu/test_webgpu_many_meshes.py`` draws a hundred
 different meshes each way.
 
 Until the pass has drawn a frame with every shape its scene had, no frame shows what is already on screen, and each frame builds for a
@@ -2180,7 +2180,7 @@ On a device that runs SPIR-V (Vulkan) the temporal resolve is a compute pass tha
 
 The passes take 0.15 ms less than the resolve and the bright draw did, on the garden's walk at 3840 by 2160 from 1080p. The picture
 matches the draw path's to within one level of 255 in a few texels, from the order the half precision sums are made in
-(``tests/unit/test_vulkan_resolve_glow.py``).
+(``tests/unit/backends/vulkan/test_vulkan_resolve_glow.py``).
 
 The filters of the half-size passes (the traced reflections, occlusion and bounce light) weigh each neighbouring texel by how near its surface is to the
 pixel's plane and how alike its normal and roughness are.  One pass ahead of them writes what they need to know of each texel as two half-size textures, the
@@ -2324,7 +2324,7 @@ A depth-only pass (``Frame.render_pass(None, depth)``), with or without draws in
 #. the image barrier back to the resting layout, in the barrier call the next command of the frame begins with, or the one at the end of the frame.
 
 The validation layer, with its core and synchronization checks, reports nothing for this sequence followed by a colour pass that
-samples the depth (``tests/unit/test_vulkan_resolve_finite.py``), and the pass, the barriers and the ``VkRenderingInfo`` follow the
+samples the depth (``tests/unit/backends/vulkan/test_vulkan_resolve_finite.py``), and the pass, the barriers and the ``VkRenderingInfo`` follow the
 specification.  The sequence runs on lavapipe, a Radeon 8060S (RADV) and an NVIDIA GPU.
 
 Intel's Windows driver 31.0.101.2114 (Vulkan 1.3.215, ``driverID`` ``INTEL_PROPRIETARY_WINDOWS``) takes an access violation, reading
@@ -2372,7 +2372,7 @@ The images are one pair for the device, replaced by a larger pair when a pass ou
 what they always did.  ``VulkanDevice.quirks`` lists the rows that apply, and the device logs each at ``INFO`` when it is made.
 
 ``OPENGLCONTEXT_VULKAN_QUIRKS`` forces a row on (``colour-only-after-depth``) or off (``-colour-only-after-depth``), joined by ``,``, so that the
-recording is run and validated on any device (``tests/unit/test_vulkan_quirk_recording.py``).
+recording is run and validated on any device (``tests/unit/backends/vulkan/test_vulkan_quirk_recording.py``).
 
 Using the device and the tracer directly
 ----------------------------------------
@@ -2513,7 +2513,7 @@ desktop GL's baseline, which was checked against Khronos' own picture.
 
    oglc-gltf-regression --api vulkan --out-dir /tmp/vk-roster
    oglc-gltf-regression --api vulkan --out-dir /tmp/vk-roster --bless Duck   # after review
-   pytest tests/unit/test_gltf_conformance.py -k vulkan
+   pytest tests/unit/gltf/test_gltf_conformance.py -k vulkan
 
 The command prints a verdict per view against its Vulkan baseline and exits 1
 if one regressed; the suite fails the same views, and a view with no Vulkan

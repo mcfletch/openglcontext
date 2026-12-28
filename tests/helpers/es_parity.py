@@ -1,4 +1,4 @@
-"""What more than one test module takes from ``tests/unit/test_es_parity.py``."""
+"""What more than one test module takes from ``tests/unit/backends/test_es_parity.py``."""
 
 from OpenGLContext.scenegraph import basenodes
 

@@ -143,9 +143,9 @@ Verified by exploration of the reader code; re-check before coding against any o
 
 ### Test patterns to follow (do not invent infra)
 
-- glTF round-trip: `tests/unit/test_gltf_loader.py:59` (`_triangle_glb()`,
+- glTF round-trip: `tests/unit/gltf/test_gltf_loader.py:59` (`_triangle_glb()`,
   `_find_shape()`, asserts on `PBRMesh`/`PBRMaterial` attrs).
-- Instancing: `tests/unit/test_gltf_gpu_instancing.py:58`.
+- Instancing: `tests/unit/gltf/test_gltf_gpu_instancing.py:58`.
 - Tileset parse: `tests/tiles3d/test_tileset.py:16` (uses `build_runtime_tileset`).
 - Bake→parse: `tests/tiles3d/test_procedural.py:50` (bake, reparse, count tiles).
 - Headless GL: `OPENGLCONTEXT_HIDDEN=1`, `OPENGLCONTEXT_NO_VSYNC=1`, GLFW backend;

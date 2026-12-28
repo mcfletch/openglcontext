@@ -27,7 +27,7 @@ from OpenGLContext import atomicfiles  # noqa: E402 the import path is set above
 from OpenGLContext.passes import lightmapcapture  # noqa: E402 the import path is set above
 from OpenGLContext.scenegraph import basenodes  # noqa: E402 the import path is set above
 from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: E402 the import path is set above
-from tests.unit.lightmap_box import box_room  # noqa: E402 the import path is set above
+from tests.helpers.lightmap_box import box_room  # noqa: E402 the import path is set above
 
 SIZE = (640, 480)
 #: Frames drawn before a picture is kept: the screen-space passes read the frame before.

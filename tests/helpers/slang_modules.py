@@ -1,4 +1,4 @@
-"""What more than one test module takes from ``tests/unit/test_slang_modules.py``."""
+"""What more than one test module takes from ``tests/unit/backends/test_slang_modules.py``."""
 
 import pytest
 

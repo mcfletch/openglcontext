@@ -118,7 +118,7 @@ ordering, value formatting, the overlay's laid-out rows, and the order the
 trees come back in. 93 tests without GL.
 
 The pixels get seven more against a real driver
-(`tests/unit/test_ui_hud_gl.py`): a reticule lands in the middle with its gap
+(`tests/unit/ui/test_ui_hud_gl.py`): a reticule lands in the middle with its gap
 clear, a meter at a tenth of its maximum fills red, a message stops being drawn
 when it expires, the overlay's plate reaches the frame, a hidden layer draws
 nothing, and a panel opened over a HUD changes the pixels in the middle — which

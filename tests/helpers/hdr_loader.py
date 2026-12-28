@@ -1,4 +1,4 @@
-"""What more than one test module takes from ``tests/unit/test_hdr_loader.py``."""
+"""What more than one test module takes from ``tests/unit/loading/test_hdr_loader.py``."""
 
 import numpy as np
 

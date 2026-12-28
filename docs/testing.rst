@@ -383,7 +383,7 @@ Counting work instead of time
 
 A timing assertion depends on the machine as well as the engine. Where a
 test can check the *work* a frame does instead, it should.
-``tests/unit/test_per_object_frame_cost.py`` renders a field of
+``tests/unit/tooling/test_per_object_frame_cost.py`` renders a field of
 shadow-casting level-of-detail chains at two sizes and reads three counts:
 
 - how many times a node path's world position was queried;
@@ -402,7 +402,7 @@ time one more object adds. That check is marked ``performance`` as well as
 <https://github.com/mcfletch/openglcontext/blob/main/plans/PER-OBJECT-FRAME-COST.md>`__
 for the measurements.
 
-``tests/unit/test_python_calls_per_shape.py`` counts the Python function calls one more shape adds to a frame (still
+``tests/unit/scenegraph/test_python_calls_per_shape.py`` counts the Python function calls one more shape adds to a frame (still
 camera, moved camera, drawn through ``Shape.Render``) and holds each to a budget. Four rules keep the count the same
 on every machine and in every order of tests:
 
@@ -510,8 +510,8 @@ on a GPU, and the ``gpu`` and ``performance`` tests, are skipped there and run
 on a developer's machine.
 
 The workflow (``.github/workflows/test.yml``) divides the suite among jobs that
-run beside each other: the Vulkan tests (``tests/unit/test_vulkan_*.py``), the
-WebGPU tests (``tests/unit/test_webgpu_*.py``), the OpenGL ES files, and the
+run beside each other: the Vulkan tests (``tests/unit/backends/vulkan``), the
+WebGPU tests (``tests/unit/backends/webgpu``), the OpenGL ES files, and the
 rest. A new test file is run by the job its name puts it in. A ``gates`` job
 runs ``ruff check``, ``oglc-check`` and ``mypy OpenGLContext``, and a
 ``native`` job builds ``native/render_core`` and compares it with the NumPy
@@ -557,7 +557,7 @@ order. For example, ``PYOPENGL_PLATFORM=egl`` set by one module reaches every
 script the suite starts; on Windows, which has no EGL, every GL entry point
 is then undefined. OGC161 of the :doc:`static checks <checks>` enforces this
 rule on every module's source, and
-``tests/unit/test_no_configuration_at_import.py`` on what a program imported
+``tests/unit/context/test_no_configuration_at_import.py`` on what a program imported
 during collection settles.
 
 Instead, from the least to the most specific:
@@ -651,7 +651,7 @@ when ``code`` fails, when any desktop import was tried, or when
    assert done.returncode == 0, done.stderr
 
 This is the complete check, because a module imported before the guard keeps
-the names it bound. ``tests/unit/test_gles_without_desktop_gl.py`` uses it to
+the names it bound. ``tests/unit/backends/test_gles_without_desktop_gl.py`` uses it to
 draw 34 scenes (lit and textured primitives, shadows, bloom,
 image-based light, transmission, order-independent transparency, instancing,
 text, the overlay, terrain, vegetation, particles, a glTF file), pick, check
@@ -744,7 +744,7 @@ later, possibly while another device on the OpenGL backend is current, and wgpu'
 aborts the process when a release finds the adapter's EGL context in use.
 
 A window system that presents to a real window is tested against GLFW's native
-surface in ``tests/unit/test_webgpu_glfw_real_window.py``, skipped unless
+surface in ``tests/unit/backends/webgpu/test_webgpu_glfw_real_window.py``, skipped unless
 ``OPENGLCONTEXT_REAL_WINDOW=1`` on a machine with a display server and a Vulkan driver
 that presents to it.
 
@@ -1094,7 +1094,7 @@ their declarations and source:
 
 A module beside a script that the script imports counts as part of it.
 
-``tests/unit/test_script_api_needs.py`` fails for a demo script or
+``tests/unit/tooling/test_script_api_needs.py`` fails for a demo script or
 ``OpenGLContext.bin`` command that needs one of those APIs and declares none.
 It reads source, so a script that depends on desktop OpenGL through an engine
 node or pass is declared by hand, after the suite shows it.
@@ -1176,7 +1176,7 @@ viewpoint 0.01 units along the view axis culls them as well.
 The driver compiles the culled variant of a shader after its first draw of
 more than 128 vertices, and frames drawn before that variant is ready are
 correct. The tests that look at a solid shape from inside
-(``tests/unit/test_primitive_solid.py``) draw a frame or two each, so beside
+(``tests/unit/scenegraph/test_primitive_solid.py``) draw a frame or two each, so beside
 the rest of the suite they meet the fault in a few of every 1,000 runs.
 ``OpenGLContext.testing.drivercull`` draws a solid Cone from inside in a
 second window, with the first open, in a child process before the session
@@ -1185,7 +1185,7 @@ every run. Where it does, the plugin adds ``nonggc`` to ``AMD_DEBUG`` for
 the session. The driver reads the variable as it starts, and the xdist
 workers and script tests the run starts inherit it. Where the draw is black,
 or the driver is not radeonsi, the driver is left as an application runs it.
-The probe takes about 1.3 seconds. ``tests/unit/test_driver_culling.py``
+The probe takes about 1.3 seconds. ``tests/unit/passes/test_driver_culling.py``
 draws the second window in the test process and fails if its back faces are
 drawn.
 
@@ -1381,7 +1381,7 @@ cannot reach is a submission of its own.
 A picture whose pixels come from a hash (an X3D noise generator, the start of a volume's ray in its
 step) is the same on a GPU and on a CPU rasteriser, because the hash is made of integer arithmetic; a
 sine of a large number is rounded by each device, and its fractional part is a different pattern on each.
-``tests/unit/test_webgpu_device_agreement.py`` draws such scenes on both classes of device and compares them.
+``tests/unit/backends/webgpu/test_webgpu_device_agreement.py`` draws such scenes on both classes of device and compares them.
 
 A memo follows every input
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -1408,7 +1408,7 @@ memo answers differently from ``fresh``, and every edit that changes nothing:
 Make the nodes an edit sets before the edits start: making a node sets its
 fields, and a field set moves the generation counts memos compare, which
 would hide a missed input. ``same`` compares two answers where ``==`` does
-not. ``tests/unit/test_memo_inputs.py`` holds the batching, mirror,
+not. ``tests/unit/scenegraph/test_memo_inputs.py`` holds the batching, mirror,
 level-of-detail and zone placement memos to it.
 
 A still frame asks nothing new of GL
@@ -1434,7 +1434,7 @@ that made it:
 point wherever a loaded module or PyOpenGL's buffer implementation holds it,
 counts the calls from any thread, and puts every one back. A function that
 bound an entry point to a local name before the count began is not counted.
-``tests/unit/test_still_frames.py`` holds six scenes to a floor of nothing.
+``tests/unit/passes/test_still_frames.py`` holds six scenes to a floor of nothing.
 
 Cost that grows with the scene
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -1465,7 +1465,7 @@ as wide as before, so the objects near any one of them are as many at both
 sizes. A scene that grows in every direction changes the work per object as
 well as the number of objects, and the ratio then measures both.
 
-``tests/unit/test_scaling.py`` holds zone classification, the mirror planner
+``tests/unit/passes/test_scaling.py`` holds zone classification, the mirror planner
 and ground cover to it.
 
 An optional layer that fails
@@ -1492,7 +1492,7 @@ once, or it asked for a frame (``context.triggerRedraw``) after it failed:
                                context=context)
 
 ``attempts``, ``reports`` and ``most_asked`` change the bounds for a layer
-that is tried once per item. ``tests/unit/test_failing_layers.py`` holds
+that is tried once per item. ``tests/unit/passes/test_failing_layers.py`` holds
 reflections, bloom and zone captures to it.
 
 Geometry under a mirror
@@ -1506,7 +1506,7 @@ geometry in front of a camera at the origin, and again inside
 from the first turned left to right over more than ``most_differing`` of the
 frame (default 2%), or where the geometry covers less than ``least_drawn`` of
 it. ``appearance``, ``distance``, ``size`` and ``environment`` (a renderer,
-say) are passed through. ``tests/unit/test_mirrored_geometry.py`` holds every
+say) are passed through. ``tests/unit/scenegraph/test_mirrored_geometry.py`` holds every
 geometry the engine registers to it and fails when a new one has neither a
 case nor a stated reason.
 
@@ -1615,7 +1615,7 @@ sound. ``audio.clear()`` forgets the calls.
 It opens no device, needs no frame and records from any thread at the moment
 of the call, so a test of code that plays from a physics callback needs no
 extra step. The thread rule and the queue behind it are tested against the real
-engine on a silent device in ``tests/unit/test_audio_manager.py``.
+engine on a silent device in ``tests/unit/audio/test_audio_manager.py``.
 
 .. _testing-physics:
 
@@ -1675,7 +1675,7 @@ Scenery becomes bodies as the render pass finds it, which a test with no
 window does not have: add what the test collides with by name
 (``add_static(node, proxy='box')``) or call ``physics.scenery_changed(root,
 generation)`` and ``physics.wait_cooked()``. A body that needs a window is
-tested through ``gl_context``; ``tests/unit/test_physics_tutorials.py`` runs a
+tested through ``gl_context``; ``tests/unit/physics/test_physics_tutorials.py`` runs a
 tutorial's ``TestContext`` that way, on a ``FixedStepClock`` and with
 ``OPENGLCONTEXT_PHYSICS_MODE=inline``, so a run takes the time its frames take
 to draw and gives the same bodies on every machine.
@@ -1692,18 +1692,18 @@ different time on each machine. A test waits for the world to reach what it
 reads (``physics.time`` past the seconds it compares, a handler heard, a pose
 past a point) and gives up after a time limit generous enough that only a run
 that cannot get there reaches it. ``Run.wait_for`` in
-``tests/unit/test_physics_tutorials.py`` draws a frame every ``1/fps`` seconds
+``tests/unit/physics/test_physics_tutorials.py`` draws a frame every ``1/fps`` seconds
 until a condition holds. Hooks a test installs on a world that starts with
 the first frame (a recorder around ``physics.render.set``) go in before it.
 A world that has not yet started waits for its scenery to cook; a test that
 means to run through a slow cook holds the finished cooks back for a time
-(``slow_cooking`` in ``tests/unit/test_physics_tutorials_stalled.py``).
+(``slow_cooking`` in ``tests/unit/physics/test_physics_tutorials_stalled.py``).
 
 Where a test measures what the frames draw (poses between ticks, a late tick),
 the rule is in ``OpenGLContext.events.framestep.TickBlend``, which takes the
 newest snapshot and the frame's time as arguments and is tested with
-snapshots the test makes (``tests/unit/test_tickblend.py``). The one test that
-runs the real thread (``tests/unit/test_physics_interpolation.py``) draws
+snapshots the test makes (``tests/unit/context/test_tickblend.py``). The one test that
+runs the real thread (``tests/unit/physics/test_physics_interpolation.py``) draws
 until it has seen frames between two ticks.
 
 .. _what-to-test:

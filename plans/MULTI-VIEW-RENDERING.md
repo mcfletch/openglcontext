@@ -433,7 +433,7 @@ visual regression included, passes on it unchanged.
   multiplies its instance count and sets every per-instance divisor to match.
 - `ViewBlock` (binding 2): `mat4 refToClip; vec4 eye; ivec4 flags` per view,
   96 bytes, packed by `multiview.pack_view_table` and held to the driver's
-  offsets in `tests/unit/test_multiview_shader.py`.
+  offsets in `tests/unit/editing/test_multiview_shader.py`.
 - `VRML97ShaderProgram.select_program_set(views, strategy)` keeps a second
   compiled set of the lit and vertex-colour programs per (strategy, views),
   each initialised once; every uniform setter already targets the set in
@@ -470,7 +470,7 @@ wrapper code.
   that frame draws the views in turn and the next uses the next strategy,
   so `vertex` falls to `geometry` and that to `sequential`. A layout of more
   views than `GL_MAX_VIEWPORTS` is drawn in turn (`FlatPass.sharesViews`).
-  Held by `tests/unit/test_multiview_geometry.py` with forced compile failures
+  Held by `tests/unit/editing/test_multiview_geometry.py` with forced compile failures
   and a forced viewport limit. A GL 3.3 driver without the extensions
   (`MESA_GL_VERSION_OVERRIDE=3.3` with the extensions overridden off) draws the
   quad tutorial identically, pixel for pixel, to the 4.6 driver.

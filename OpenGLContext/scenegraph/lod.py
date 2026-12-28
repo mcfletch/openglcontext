@@ -189,7 +189,7 @@ def screen_fractions(radii: Any, distances: Any, tangent: float) -> np.ndarray:
 # asked once per object per frame by :meth:`LOD.selectAt`, which is the hottest
 # place either of them appears. What keeps the pairs from drifting is that each
 # is tested against the other, in
-# ``tests/unit/test_screen_coverage_lod.py::TestTheWholeSceneAtOnce``.
+# ``tests/unit/scenegraph/test_screen_coverage_lod.py::TestTheWholeSceneAtOnce``.
 
 
 def distance_to_viewer(node: Any, modelview: Any) -> float:

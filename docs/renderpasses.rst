@@ -970,7 +970,7 @@ Work per Shape
 --------------
 
 A frame of several hundred shapes spends most of its main-thread time in Python, so what each shape costs is
-counted in Python function calls and held to a budget (``tests/unit/test_python_calls_per_shape.py``). One more
+counted in Python function calls and held to a budget (``tests/unit/scenegraph/test_python_calls_per_shape.py``). One more
 opaque shape adds, with shadows off, instancing off and a scene of unchanging appearances:
 
 - 25 calls to a frame whose camera has not moved: the record of the shape is drawn from, compared with what the program
@@ -990,7 +990,7 @@ asked for each record, and so is a scene whose renderables are not all shapes or
 
 Where an answer is asked of every shape of a frame, it is asked once for each appearance (``rendermodes.mode_memo``
 answers whether an appearance names a blend or depth mode) or once for each record (the draw order asks each record its
-program once). ``tests/unit/test_frame_cost_order.py`` counts both.
+program once). ``tests/unit/tooling/test_frame_cost_order.py`` counts both.
 
 No ``import`` statement runs for each shape. A program that imports PySide6 has every ``import`` statement answered by
 Python code of PySide6's, 5 calls for each, so a statement in a function a shape runs adds that to every shape of a
@@ -1013,7 +1013,7 @@ The set holds what each light shades with (``values``), where it is (``places``)
 counts the set's ``revision`` up; ``changes_since(revision)`` names the rows. The light listing (:ref:`many-lights`)
 rewrites those rows, uploads the records it rewrote, and makes its grid again only where a light moved or its reach
 changed. A flicker costs 13 microseconds a light, 1.3 ms for 100 lamps whatever the number of lights, and draws no shadow map
-again. ``tests/unit/test_light_table.py``, ``tests/unit/test_light_listing.py`` and ``tests/unit/test_many_lights_gl.py`` hold
+again. ``tests/unit/passes/test_light_table.py``, ``tests/unit/passes/test_light_listing.py`` and ``tests/unit/passes/test_many_lights_gl.py`` hold
 the rows read, the rows written and the picture a flicker leaves.
 
 The same holds for the shadow casters (a pool made from the walk's ``casts`` column, kept while the candidates are the same
@@ -1056,7 +1056,7 @@ samples it will lose and is not hidden; the option leaves out fewer shapes than 
 of the gallery at 3 m/s, 6 to 12 percent of the frames differ from the frame without the option, by 6 pixels or fewer in
 all but a few, and by up to 36 000 pixels (1.7 percent of a 1080p frame) where a street opens at a corner and the
 camera turns slower than 0.01 radians a frame. ``RenderStats.skipped`` counts the shapes left
-out and ``RenderStats.tested`` the draws made inside a query. ``tests/unit/test_temporal_visibility.py`` holds the rule and
+out and ``RenderStats.tested`` the draws made inside a query. ``tests/unit/passes/test_temporal_visibility.py`` holds the rule and
 the frames of a wall hiding shapes to the frame without the option, and ``scripts/temporal_pop.py`` counts the frames of a
 walk and of turns that a walk with the option draws differently from one without, pixel for pixel. The plan
 ``FRAME-TIME-HEADROOM.md`` gives the measured cost and the frames that differ.

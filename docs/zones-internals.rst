@@ -306,7 +306,7 @@ for it.
 Tests
 -----
 
-``tests/unit/test_zones.py`` (distances, classification, layering),
+``tests/unit/passes/test_zones.py`` (distances, classification, layering),
 ``test_gltf_zones.py`` (the reader, against the specification's examples),
 ``test_zone_layers.py`` (draw, camera and capture decisions),
 ``test_zone_glsl_distances.py`` (``zoneDistance`` in the shader against the

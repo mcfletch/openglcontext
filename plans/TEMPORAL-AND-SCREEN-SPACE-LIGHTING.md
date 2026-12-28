@@ -67,7 +67,7 @@ Built, with tests, off by default:
 - `oglc-lighting-lab` and `docs/lighting-pipeline.rst`.
 
 Measured on llvmpipe at 96 by 96, `renderScale` 0.5, after 32 frames, against the scene drawn at 192 by 192 and
-averaged over 2 by 2 blocks in linear light (mean absolute error in levels of 255, `tests/unit/test_taau_quality.py`):
+averaged over 2 by 2 blocks in linear light (mean absolute error in levels of 255, `tests/unit/passes/test_taau_quality.py`):
 
 | Scene | `taau` 0.5 | One sample a pixel at 96 | Bilinear upscale of one 48 frame | `taa` at 96, 20 frames |
 |---|---|---|---|---|
@@ -128,7 +128,7 @@ on its own, so a resolved frame writes no motion):
   12.9 ms at 0.5, against 11.0 ms for none.
 - A first run of this walk with the options set by environment variable changed nothing: a field nobody wrote answered from
   the pass's own default, not from its variable. `renderoptions.LIGHTING_OPTIONS` now holds each option's variable and default for the
-  fields and the passes alike (`tests/unit/test_lighting_options_environment.py`).
+  fields and the passes alike (`tests/unit/scenegraph/test_lighting_options_environment.py`).
 - Dynamic resolution on the same walk with occlusion and reflections on: median frame 16.8 ms against 18.6 ms at a fixed scale of 1.0, 99th percentile 26.5 against 31.0, worst second 46 fps against 41.
 
 Differences from the design above, and what is open:
@@ -149,10 +149,10 @@ Differences from the design above, and what is open:
   `MotionHistory.previous_placements` (by index, under the node's motion key; a changed count starts the history again), and
   `instance_matrices(..., within=)` puts the node's previous modelview through them, so a placement that slides within
   the node carries its own motion. The placements the view keeps are matched to the frame before by `InstancedShape.visibleRows`,
-  which the gather stores as the third element of its `visiblePlacements` entry (`tests/unit/test_motion_frame.py`). Impostors are moved by the camera
+  which the gather stores as the third element of its `visiblePlacements` entry (`tests/unit/passes/test_motion_frame.py`). Impostors are moved by the camera
   alone, and the reflections still reproject by the camera.
 - Terrain and the vegetation meshes write the G-buffer through programs compiled with `LAYER_GBUFFER` (`ViewPrograms` forms are keyed by it). The vegetation cards write it too (a normal leaning from the view towards up); other own-program draws write none, so they are not occluded.
-- Terrain, vegetation and the unlit and background programs wrote display-referred colour into the linear HDR frame, which the composite tone-mapped and encoded a second time: a meadow was 60 levels brighter with `taa` on. `Display.hdr` / `DisplayBlock.frameHdr` make them write `untoned()` of the colour, and `SimpleBackground` clears to `displayed_to_hdr` of its colour (`tests/unit/test_hdr_frame_layers.py`).
+- Terrain, vegetation and the unlit and background programs wrote display-referred colour into the linear HDR frame, which the composite tone-mapped and encoded a second time: a meadow was 60 levels brighter with `taa` on. `Display.hdr` / `DisplayBlock.frameHdr` make them write `untoned()` of the colour, and `SimpleBackground` clears to `displayed_to_hdr` of its colour (`tests/unit/passes/test_hdr_frame_layers.py`).
 - Reflection rays are not shared between neighbouring pixels: sharing was built (each pixel reweighting its neighbours' rays by
   the ratio of its own GGX lobe to the lobe each ray was sampled from) and measured on a rough floor against a converged
   image, where it raised single-frame noise from 0.0237 to 0.0249 and added bias, so it was not kept. A hit is checked
@@ -197,14 +197,14 @@ Built, with tests:
   radiance cubes the pass captures at a coarse lattice of texels, reduced to ambient cubes and
   interpolated. A baked room matches the room lit by its lamp within 4 per cent of its mean, and
   turning a normal map changes the baked room's picture about 80 times as much as it changes one with
-  irradiance alone (`tests/unit/test_lightmap_bake_room.py`).
+  irradiance alone (`tests/unit/passes/test_lightmap_bake_room.py`).
 - `passes/lightmapgpu.py`: the bounces' cubes drawn by a program of their own. The scene's shapes are
   gathered once (`CaptureScene`); every face of a batch of up to 128 cubes is one instance of one indexed
   draw of each shape, landing in a layer of an array texture (`gl_Layer` from the vertex stage, or a
   geometry stage), the tiles laid out in a 2D texture and read once. A cube costs 0.15 ms against 4.8 ms
   for the render pass at 16 to a frame; Sponza (262 000 triangles, 103 lightmaps) bakes three bounces in
   87 s, 75 of them the direct light, where the scene capture took 7.6 minutes. The cubes equal the render
-  pass's for the same lightmaps (`tests/unit/test_lightmap_gpu.py`). `bake_lightmaps(capture='auto')`
+  pass's for the same lightmaps (`tests/unit/passes/test_lightmap_gpu.py`). `bake_lightmaps(capture='auto')`
   uses it where the driver can draw into array layers.
 - `docs/lightmaps.rst`.
 
@@ -365,15 +365,15 @@ Result (branch `webgpu-lighting`, 2026-11-27, llvmpipe through wgpu's Vulkan bac
   `colour_box_sigmas`, `kernel_sigma`).
 - On a device the resolve of a slanted edge at 64 by 64 has a mean error of 0.0017 against the 8 by 8 supersampled
   reference after 16 frames of `taa`, against 0.0042 for one sample a pixel; `taau` at 0.5 after 32 frames is 0.0021 against
-  0.0090 for a bilinear upscale of one 32 by 32 frame (`tests/unit/test_webgpu_resolve.py`).
+  0.0090 for a bilinear upscale of one 32 by 32 frame (`tests/unit/backends/webgpu/test_webgpu_resolve.py`).
 - On a context at 96 by 96 the bounds of `test_taau_quality.py` hold for the slanted edge (error below 1.1 levels, 0.6
   of one sample a pixel, 0.3 of a bilinear upscale, over 30 dB), the checker floor's bias test (1.5 times) and the moving
   camera. The checker floor's comparison with one sample a pixel reads 7.74 against 6.62 levels on WebGPU (7.17 against 7.92 on
   GL), and its bound is 1.25 times: a two-texel checker at the horizon is a moire pattern whose error depends on the
-  sampling of the texture unit (`tests/unit/test_webgpu_temporal_frame.py`).
+  sampling of the texture unit (`tests/unit/backends/webgpu/test_webgpu_temporal_frame.py`).
 - An option a WebGPU context does not apply (`ambientOcclusion`, `screenSpaceReflections`, `dynamicResolution` with
   `taau`, `taa` on a device with no depth texel reads, in a window of several views or with a pointer event) draws as off and
-  logs once (`tests/unit/test_webgpu_lighting_options.py`).
+  logs once (`tests/unit/backends/webgpu/test_webgpu_lighting_options.py`).
 - Built on the branch `webgpu-gbuffer`: the G-buffer pass, `gtao.wgsl`, `ao_apply.wgsl`, the Hi-Z pyramid, `ssr_*.wgsl` and the
   previous-frame buffers (results below).
 
@@ -383,7 +383,7 @@ Result (branch `webgpu-gbuffer`, 2026-11-27, llvmpipe through wgpu's Vulkan back
   opaque lit `mesh` draws, with depth `equal` and read-only after the colour passes. `@invariant` on the position of `VertexOutput` keeps
   the depths equal; without it wgpu warns that an `Equal` pipeline can see different depths. `GBUFFER_ONLY` skips the lights.
   The sphere of `test_gbuffer.py` reads normal, roughness 0.3, metallic 0.8, class 1 and nonzero ambient light on a device
-  (`tests/unit/test_webgpu_gbuffer.py`, 16 cases: instanced and skinned draws, a planar reflector as class 5, document materials).
+  (`tests/unit/backends/webgpu/test_webgpu_gbuffer.py`, 16 cases: instanced and skinned draws, a planar reflector as class 5, document materials).
 - Ambient occlusion (`passes/webgpuambientocclusion.py`, `gtao.wgsl`, `ao_apply.wgsl`): both shaders count pixels from the bottom, as the GL
   passes do, so a texel is the pixel the GL pass computes. On the floor and wall of `test_ambient_occlusion.py` the half-size result is within 0.0005
   of the GL pass's and the corrected colour identical. On the room of `test_ambient_occlusion_frame.py` the crease darkens by 43.7 levels
@@ -425,7 +425,7 @@ Result (branch `webgpu-layers`, 2026-11-27, the Radeon 8060S through wgpu's Vulk
 - It runs in every resolved frame, with or without the G-buffer options (GL writes the motion only with them). A frame in which nothing moved draws no pass.
 - The ball of `test_motion_frame.py` moved 0.4 m: motion at its centre 0.0406, the projected shift 0.0408 (GL: within 10 per cent by the test's bound).
   Moved half a metre a frame for 12 frames and resolved, its mean difference from the unresolved frame is 0.44 levels with the motion and 0.77 without
-  (GL 0.46 and 0.70). `tests/unit/test_webgpu_motion_frame.py` (10 cases) and `test_webgpu_motion.py` (8, no device).
+  (GL 0.46 and 0.70). `tests/unit/backends/webgpu/test_webgpu_motion_frame.py` (10 cases) and `test_webgpu_motion.py` (8, no device).
 - A skinned figure and an instanced group are covered below (branch `webgpu-motion-more`).
 
 Result (branch `webgpu-motion-more`, 2026-11-27, the Radeon 8060S through wgpu's Vulkan backend, 96 by 96): skinned figures and instanced groups.
@@ -445,7 +445,7 @@ Result (branch `webgpu-motion-more`, 2026-11-27, the Radeon 8060S through wgpu's
   reference, from 6.09 with the camera's motion alone; the same spheres drawn singly give 2.84 (GL: 2.75 and 6.04; the test's bound is 1.5 times).
   The skinned bar of `test_motion_frame.py` bends with motion over the bent part and 1e-4 or less at the held foot; in a crowd of six bars one
   re-posed has motion in its columns alone; a crowd a compute pass poses has the motion of the processor-posed crowd to 0.002
-  (`tests/unit/test_webgpu_motion_frame.py`, 21 cases; `test_webgpu_motion.py`, 16, no device).
+  (`tests/unit/backends/webgpu/test_webgpu_motion_frame.py`, 21 cases; `test_webgpu_motion.py`, 16, no device).
 - Not built: a placement that moves within its node on WebGPU (done on GL); a pose that moves while its palette range moves in the same frame (the frame has the node's
   motion only).
 
@@ -459,7 +459,7 @@ Result (branch `webgpu-wire-motion`, 2026-11-27, the Radeon 8060S through wgpu's
   WebGPU specification requires of every device. No part is blocked by a limit.
 - A ball in `wireframe` moved 0.5 m a frame for 12 frames, `taa`, 96 by 96: a mean difference from the unresolved frame of 0.33 grey levels with the
   motion, 0.85 with the camera's alone. A skinned bar as lines or points: motion over the bent part, 1e-4 or less at the held foot
-  (`tests/unit/test_webgpu_motion_frame.py`, 31 cases).
+  (`tests/unit/backends/webgpu/test_webgpu_motion_frame.py`, 31 cases).
 
 Differences from the GL passes:
 
@@ -742,7 +742,7 @@ count, and a converged TAAU capture of a still scene is the reference-quality fr
 recording draws continuously and needs nothing added.
 
 Transparency. Blended surfaces and OIT are composited into the HDR target before the resolve. The trail
-one frame after a pane leaves a textured wall is 0.01 levels of red (`tests/unit/test_taa_blended.py`), which is
+one frame after a pane leaves a textured wall is 0.01 levels of red (`tests/unit/passes/test_taa_blended.py`), which is
 below what compositing after the resolve at internal resolution would buy back, so it stays.
 
 ### Ambient occlusion

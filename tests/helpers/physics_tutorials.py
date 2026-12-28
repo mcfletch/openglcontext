@@ -1,4 +1,4 @@
-"""What more than one test module takes from ``tests/unit/test_physics_tutorials.py``."""
+"""What more than one test module takes from ``tests/unit/physics/test_physics_tutorials.py``."""
 
 import contextlib
 import importlib.util

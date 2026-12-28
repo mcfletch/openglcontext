@@ -1,7 +1,7 @@
 #! /usr/bin/env python
 """Drive ``tests/tutorials/scenegraph/molehill_edit.py`` through a real pick, and report what moved.
 
-Run as a subprocess by ``tests/unit/test_molehill_edit_drag.py``.  It selects a
+Run as a subprocess by ``tests/unit/tooling/test_molehill_edit_drag.py``.  It selects a
 control point, grabs one arm of the gizmo, drags it a set distance along that
 arm and prints what came of it, so the whole chain -- the selection pass, the
 node path it resolves, the axis-constrained drag and the write back into the

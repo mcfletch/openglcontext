@@ -828,7 +828,7 @@ is a small example.
 
 The nodes are in ``scenegraph/vegetation/`` (``field.py``, ``cover.py``,
 ``clumps.py``, ``billboards.py``, ``nearmesh.py``, ``grid.py``). The tests are
-``tests/unit/test_vegetation_field.py`` and
-``tests/unit/test_terrain_vegetation.py``. :doc:`Instanced Geometry
+``tests/unit/world/test_vegetation_field.py`` and
+``tests/unit/world/test_terrain_vegetation.py``. :doc:`Instanced Geometry
 <instancing>` describes instancing in general, and :doc:`lod` describes
 impostors.

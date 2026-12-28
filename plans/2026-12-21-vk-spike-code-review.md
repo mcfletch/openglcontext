@@ -291,7 +291,7 @@ Small, low-risk changes first. They are independent enough to land one at a time
 1. C-1: check caches before filesystem/compiler/hash work in `slang.load` and `compile_*`. Add a test that a cached load performs no file read or hash.
 2. C-2 and C-3: pass bytearrays/memoryviews through uploads, and replace fixed-block `np.array([...]).tobytes()` with `struct.Struct` helpers. No behaviour change.
 3. P-1: add device-level pipeline and pipeline-layout caches, counting created pipelines in a test. Measure pipeline-creation time in a multi-pass frame.
-4. P-4 and P-5: replace NumPy range churn and linear free-list scans with small-list/bisect structures; benchmark both fragmented and normal cases using `tests/unit/test_vulkan_memory.py` scenarios.
+4. P-4 and P-5: replace NumPy range churn and linear free-list scans with small-list/bisect structures; benchmark both fragmented and normal cases using `tests/unit/backends/vulkan/test_vulkan_memory.py` scenarios.
 5. C-5 and C-6: centralize buffer growth/invalidation and name row fields; this makes P-3 and A-1 easier.
 
 Medium changes that shape the hot path.

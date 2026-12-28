@@ -5,7 +5,7 @@ Every picture under `docs/images/`, and every tutorial screenshot under
 what is **in** the render carries its own terms, and this file records them.
 
 Most of these are the Khronos glTF sample models, which is what the engine is
-held to for conformance (`tests/unit/test_gltf_conformance.py`). The gallery
+held to for conformance (`tests/unit/gltf/test_gltf_conformance.py`). The gallery
 sets are drawn from renders already blessed as regression baselines, so what a
 reader sees on a page is the same picture the test suite compares against.
 

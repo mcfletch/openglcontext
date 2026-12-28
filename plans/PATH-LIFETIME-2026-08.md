@@ -77,9 +77,9 @@ now renders 3,226 frames in two and a half minutes.
 
 ## Where the cases live
 
-- `tests/unit/test_flatpass_purge.py` -- a path whose subtree has left the graph
+- `tests/unit/passes/test_flatpass_purge.py` -- a path whose subtree has left the graph
   is dropped from both records, and nothing holds it afterwards.
-- `tests/unit/test_switch_integration.py` -- being told the same choice
+- `tests/unit/scenegraph/test_switch_integration.py` -- being told the same choice
   repeatedly does not grow either record; a real change is still followed; the
   signal says nothing about an assignment that changes nothing.
 - `pydispatcher/tests/test_robustapply.py` -- the signature is derived once per

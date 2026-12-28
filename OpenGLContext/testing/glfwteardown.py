@@ -82,7 +82,7 @@ CANNOT_TELL = 3
 #: hundred.
 #:
 #: :data:`FAULT_RATE` is the rate this is chosen against;
-#: ``tests/unit/test_glfw_teardown.py`` holds the two together.
+#: ``tests/unit/context/test_glfw_teardown.py`` holds the two together.
 CYCLES = 100
 
 #: The rarest fault the probe is meant to catch, as a fraction of teardowns --

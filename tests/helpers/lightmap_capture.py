@@ -1,4 +1,4 @@
-"""What more than one test module takes from ``tests/unit/test_lightmap_capture.py``."""
+"""What more than one test module takes from ``tests/unit/passes/test_lightmap_capture.py``."""
 
 from OpenGLContext.scenegraph import basenodes
 

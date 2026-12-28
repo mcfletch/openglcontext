@@ -52,15 +52,15 @@ User documentation is `docs/loading.rst#loading-obj`.
 
 ## Validation
 
-- `tests/unit/test_obj_parse.py`, `test_mtl_parse.py`, `test_obj_images.py`,
+- `tests/unit/x3d/test_obj_parse.py`, `test_mtl_parse.py`, `test_obj_images.py`,
   `test_obj_materials.py`, `test_obj_scene.py`: one test per statement and rule.
-- `tests/unit/test_obj_render.py` draws: texture orientation, the alpha cutout,
+- `tests/unit/x3d/test_obj_render.py` draws: texture orientation, the alpha cutout,
   vertex colours, lines and points reach the screen.
-- `tests/unit/test_obj_corpus.py` and `tests/unit/obj_corpus/`: 18 files in the
+- `tests/unit/x3d/test_obj_corpus.py` and `tests/unit/obj_corpus/`: 18 files in the
   dialects of Blender, Maya, 3ds Max, MeshLab and ZBrush, with triangle counts,
   areas, bounds, part and material names worked out from the geometry. Damaged
   copies (120 per file) either read to consistent arrays or raise `ValueError`.
-- `tests/unit/test_obj_trimesh.py`: trimesh reads the same files and 60 random
+- `tests/unit/x3d/test_obj_trimesh.py`: trimesh reads the same files and 60 random
   polygon meshes, and the two readers agree on triangle count, area,
   area-weighted normal and bounds. The module skips where trimesh is not
   installed, and `trimesh` is in the `dev` extra so CI runs it.

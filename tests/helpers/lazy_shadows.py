@@ -1,4 +1,4 @@
-"""What more than one test module takes from ``tests/unit/test_lazy_shadows.py``."""
+"""What more than one test module takes from ``tests/unit/passes/test_lazy_shadows.py``."""
 
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial

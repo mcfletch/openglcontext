@@ -130,7 +130,7 @@ the picture with each pixel's true coverage and the sum of each row with the edg
    32 frames, 32 offsets          0.0015                 0.023
 
 One sample a pixel has the 0.25 pixel error the argument gives. A cycle of 8 cuts it to a third. From 8 to 32 offsets the error falls close to
-as :math:`1/N`. The tests (``tests/unit/test_guide_temporal.py``) also hold the opposite case: a cycle of one offset leaves the edge where one sample has it.
+as :math:`1/N`. The tests (``tests/unit/tooling/test_guide_temporal.py``) also hold the opposite case: a cycle of one offset leaves the edge where one sample has it.
 
 .. _guide-temporal-plan:
 
@@ -460,7 +460,7 @@ The cap is ``max(1, history_length) * 2 pi sigma^2`` (``clip.z``). With samples 
 frames has therefore accumulated :math:`L \cdot 2\pi\sigma^2` of weight. At ``quality.renderScale`` 0.5, :math:`\sigma = 0.12` and the cap is 32 · 2π · 0.0144 = 2.895, so the history is worth 32 frames' average weight of 0.09 each. A given frame
 adds about a tenth of a unit to a pixel, and only where a sample fell near it, so a pixel needs many frames before its weight is full.
 
-``tests/unit/test_guide_temporal.py`` holds these numbers (``test_the_resolve_block_of_a_still_camera_at_half_size``).
+``tests/unit/tooling/test_guide_temporal.py`` holds these numbers (``test_the_resolve_block_of_a_still_camera_at_half_size``).
 
 Texture sharpness
 ~~~~~~~~~~~~~~~~~
@@ -523,15 +523,15 @@ The presets
      - 0.00
      - 3840 by 2160
 
-0.667, 0.588 and 0.5 are the quality, balanced and performance presets, and ``tests/unit/test_guide_temporal.py`` holds the table's cycle and history columns.
+0.667, 0.588 and 0.5 are the quality, balanced and performance presets, and ``tests/unit/tooling/test_guide_temporal.py`` holds the table's cycle and history columns.
 
 What it gains
 ~~~~~~~~~~~~~
 
-Figures from ``docs/lighting-pipeline.rst`` (GL resolve, llvmpipe and Radeon 8060S, 96 by 96 pixels, no date in the source; the cases are in ``tests/unit/test_taau_quality.py``): a slanted edge drawn at
+Figures from ``docs/lighting-pipeline.rst`` (GL resolve, llvmpipe and Radeon 8060S, 96 by 96 pixels, no date in the source; the cases are in ``tests/unit/passes/test_taau_quality.py``): a slanted edge drawn at
 ``quality.renderScale`` 0.5 and resolved for 32 frames has a mean error of 0.85 levels of 255 against the scene drawn at twice the size and averaged down. One sample a pixel at the window's size has 1.93 and a bilinear upscale of one half-size frame 4.42.
 A texture of black and white squares two texels wide at a slant has 7.2, against 7.9 and 21.5, and 15.2 when the texture bias is cancelled. The WebGPU resolve meets the same bounds
-(``tests/unit/test_webgpu_temporal_frame.py``).
+(``tests/unit/backends/webgpu/test_webgpu_temporal_frame.py``).
 
 .. figure:: ../images/frame/compare-taa.jpg
    :alt: One view of the hero in five panels: temporal anti-aliasing off, taa, taau from 0.5, the reference drawn at twice the size, and a bilinear upscale of a half-size frame.
@@ -581,7 +581,7 @@ the controller from stepping up into a miss, and the second is corrected by the 
 The readings come from a GPU timer (``DeviceTemporal.start_timing`` and ``stop_timing``) that stamps the start of the frame's colour passes and the end of the resolve. A reading is read back a frame or two late
 and carries the scale its frame was drawn at, so the controller can drop it if the scale has moved since. A device with no timestamp queries leaves the scale at ``quality.renderScale`` and says so once. A change of scale
 changes the jitter cycle and the sizes, so the plan drops the history (``settings change``) and the picture has to converge again.
-``tests/unit/test_dynamic_resolution.py`` holds the controller and ``tests/unit/test_webgpu_dynamic_resolution.py`` the device path.
+``tests/unit/passes/test_dynamic_resolution.py`` holds the controller and ``tests/unit/backends/webgpu/test_webgpu_dynamic_resolution.py`` the device path.
 
 .. _guide-temporal-converge:
 
@@ -598,7 +598,7 @@ A still camera makes the history converge: each frame adds one more offset, and 
 
 ``_still`` counts the frames since the last reset or move. At ``quality.renderScale`` 0.5 (``accumulation`` 32) a still camera needs 31 more frames after its first, then 30, down to 0 after the 32nd. At full size ``taa`` takes 15 more.
 A move (``moved`` of ``begin_frame``, found by comparing the camera's matrix with the frame before's) restarts the count but keeps the history, so a picture that has begun to move is still blended.
-``tests/unit/test_guide_temporal.py`` holds both counts.
+``tests/unit/tooling/test_guide_temporal.py`` holds both counts.
 
 The pass reports the number to the context after each frame:
 
@@ -785,7 +785,7 @@ Source, tests, debugging
    * - Shaders
      - ``shaders/slang/_taa.slang`` (the resolve's arithmetic), ``taa_resolve.slang`` (entries ``screen_vertex`` and ``resolve_fragment``) and ``taa_compute.slang`` (``resolve_compute``, the Vulkan device's pass, which also writes the bloom's bright pass); ``shaders/taa_resolve.frag`` and ``taa_resolve.vert`` for GL.
    * - Tests
-     - ``tests/unit/test_temporal_plan.py`` and ``test_temporal_driver.py`` (no device), ``test_webgpu_temporal_frame.py`` (a device), ``test_webgpu_dynamic_resolution.py``,
+     - ``tests/unit/passes/test_temporal_plan.py`` and ``test_temporal_driver.py`` (no device), ``test_webgpu_temporal_frame.py`` (a device), ``test_webgpu_dynamic_resolution.py``,
        ``test_dynamic_resolution.py``, ``test_taau_quality.py`` (the error against the reference), ``test_taa_on_demand.py`` (convergence), ``test_taa_resolve.py``, ``test_taau_frame.py``
        and ``test_taau_readers.py`` (GL), ``test_guide_temporal.py`` (the examples of this chapter).
    * - Debug

@@ -203,7 +203,7 @@ that nothing draws. It lies above the drawn ground on one diagonal of the cell
 and below it on the other, by a quarter of the cell's twist. On a 4 km square
 at 513² samples the cells are eight metres wide, and the error reaches metres:
 the camera sinks inside a hill, and plants are buried to their tips.
-``tests/unit/test_heightfield_is_the_drawn_surface.py`` checks that the three
+``tests/unit/physics/test_heightfield_is_the_drawn_surface.py`` checks that the three
 readers agree.
 
 ``sample`` returns a height inside an :ref:`opening <holes>` in the ground as
@@ -613,7 +613,7 @@ The code is in ``scenegraph/terrain/`` (``heightfield.py``, ``splat.py``,
 ``scenegraph/vegetation/`` (instanced clumps, billboards, near meshes and
 ``field.py``), ``physics/heightfield.py``, ``physics/landscape.py`` (the ground, trunks and
 rocks as bodies) and ``move/terrainwalk.py``. The tests are
-``tests/unit/test_terrainwalk_avatar.py`` (where the walker ends up: on a slope,
+``tests/unit/physics/test_terrainwalk_avatar.py`` (where the walker ends up: on a slope,
 against a trunk, mid-jump and in the air), ``test_terrainwalk_colliders.py``,
 ``test_landscape_colliders.py``, ``test_terrain_vegetation.py``,
 ``test_heightfield_datum.py``, ``test_terrain_control.py``,

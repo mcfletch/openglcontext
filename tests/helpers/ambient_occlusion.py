@@ -1,4 +1,4 @@
-"""What more than one test module takes from ``tests/unit/test_ambient_occlusion.py``."""
+"""What more than one test module takes from ``tests/unit/passes/test_ambient_occlusion.py``."""
 
 import numpy as np
 from OpenGL import GL

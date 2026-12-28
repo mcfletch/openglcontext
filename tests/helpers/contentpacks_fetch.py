@@ -1,4 +1,4 @@
-"""What more than one test module takes from ``tests/unit/test_contentpacks_fetch.py``."""
+"""What more than one test module takes from ``tests/unit/tooling/test_contentpacks_fetch.py``."""
 
 import functools
 import hashlib

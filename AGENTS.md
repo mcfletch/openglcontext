@@ -272,7 +272,7 @@ alike. Import the `LOC_*` constants rather than writing the number. A program
 that owns both its geometry and its shader (the overlay UI batcher, particles,
 the vegetation and terrain layers) numbers its own inputs, but must not spell one
 of the names above and mean something else by it --
-`tests/unit/test_vertex_semantics.py` holds every shader in the package to that.
+`tests/unit/backends/test_vertex_semantics.py` holds every shader in the package to that.
 
 **Each input in a shader a pass binds says whether it can be drawn without.**
 The first word of the declaration's own comment is the marker: `required`, or
@@ -928,16 +928,16 @@ one carries the test that holds it, from `OpenGLContext.testing` (the
 conventions are in [docs/testing.rst](docs/testing.rst#conventions)):
 
 - A memo or cache - `check_memo_inputs`, one edit per input its answer is
-  made from (`tests/unit/test_memo_inputs.py`).
+  made from (`tests/unit/scenegraph/test_memo_inputs.py`).
 - Anything drawn every frame - `check_still_frame`: a still scene's second
-  frame makes, fills and compiles nothing (`tests/unit/test_still_frames.py`).
+  frame makes, fills and compiles nothing (`tests/unit/passes/test_still_frames.py`).
 - Per-frame work over the scene's objects - `check_scaling` at n and 4n, by
   count where the work can report one, by time under `serial`
-  (`tests/unit/test_scaling.py`).
+  (`tests/unit/passes/test_scaling.py`).
 - An optional frame layer - `check_failing_layer`: made to fail, it is tried
-  once, reported once and asks for no frames (`tests/unit/test_failing_layers.py`).
+  once, reported once and asks for no frames (`tests/unit/passes/test_failing_layers.py`).
 - A geometry node or a draw path - `check_mirrored_render`, and a case in
-  `tests/unit/test_mirrored_geometry.py` for a new geometry class.
+  `tests/unit/scenegraph/test_mirrored_geometry.py` for a new geometry class.
 - A numeric entry point - the suite's `numpy_errors = "raise"`, and tests at
   zero, negative, huge and non-finite inputs.
 - A module that opens files - the suite's open audit: through the resolver or
@@ -1131,11 +1131,37 @@ Scripts are categorized for appropriate testing:
   what is left here advances its state from `OnIdle`. See
   `RANDOMIZED_SCRIPTS` in `tests/helpers/script_suite.py`.
 
+### Where a unit test goes
+
+`tests/unit/` has a directory for each subject, and a module goes in the one of
+the code it tests. The tests of one subject on several graphics APIs stay
+together with the subject; `backends/vulkan` and `backends/webgpu` hold what
+only one of them has.
+
+```text
+tests/unit/
+├── audio/        # Audio nodes and the engine
+├── backends/     # The graphics APIs and the render interface; vulkan/, webgpu/
+├── character/    # Rigged characters and crowds
+├── context/      # Contexts, windows, events, navigation, telemetry, capture
+├── editing/      # Editor toolkit and several views
+├── gltf/         # glTF 2.0
+├── loading/      # Loaders other than glTF and X3D, fetching, HDR files
+├── passes/       # Render passes, lighting, shadows, instancing, reflections
+├── physics/      # Physics, walking, navigation meshes
+├── scenegraph/   # Nodes, geometry, textures, materials, text
+├── tooling/      # Commands, documentation, packaging, benchmarks, the test machinery
+├── ui/           # Overlay UI
+├── viewer/       # The embeddable viewer
+├── world/        # Terrain, tiles, roads, vegetation, water, weather
+└── x3d/          # X3D, VRML97 and OBJ documents
+```
+
 ### Shared test code
 
 What two test modules share goes in `tests/helpers/`: the parity scenes are the package
 `tests/helpers/scenes/`, one module per subject. No module imports a test module
-(`tests/unit/test_no_test_module_is_imported.py`). A shared fixture is taken by assignment,
+(`tests/unit/tooling/test_no_test_module_is_imported.py`). A shared fixture is taken by assignment,
 `device = slang_modules.device`, so that a test's argument of the same name does not
 redefine an import.
 

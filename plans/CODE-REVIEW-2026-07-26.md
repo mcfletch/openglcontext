@@ -34,7 +34,7 @@ finding is a judgement call it says so.
 | ID | State | Severity | Area | Finding |
 |----|-------|----------|------|---------|
 | [B1](#blocker-1) | ✅ Fixed | Blocker | `pyproject.toml` | mypy `warn_return_any` override widened from `physics.*` to the whole package — forbidden by name in CLAUDE.md; hides 22 real errors in the new code |
-| [B2](#blocker-2) | ✅ Fixed | Blocker | `tests/unit/test_gltf_conformance.py` | Suite is red at HEAD: 6 Parthenon views regress, up to 9.94% of pixels against a 2% tolerance |
+| [B2](#blocker-2) | ✅ Fixed | Blocker | `tests/unit/gltf/test_gltf_conformance.py` | Suite is red at HEAD: 6 Parthenon views regress, up to 9.94% of pixels against a 2% tolerance |
 | [B3](#blocker-3) | ✅ Fixed | Blocker | `tests/unit`, `passes/pbrpass.py` | New instancing test passes alone and fails in the full run; root cause is a memoised module global left dirty by another test |
 | [B4](#blocker-4) | ✅ Fixed | Blocker | `ui/widgets.py` | `Slider` hit-tests against different geometry from the one it paints; the maximum cannot be reached with the pointer |
 | [B5](#blocker-5) | ✅ Fixed | Blocker | `ui/generate.py` | A generated editor for an unhinted numeric field raises `TypeError` on the first keystroke |
@@ -212,13 +212,13 @@ and finite rather than package-wide and permanent.
 
 ### B2— The test suite is red at HEAD
 
-**Area:** `tests/unit/test_gltf_conformance.py`, rendering
+**Area:** `tests/unit/gltf/test_gltf_conformance.py`, rendering
 
 Six of the ten Parthenon conformance views fail, reproducibly, in a run of just
 that file (so this is not an ordering artefact):
 
 ```
-$ pytest tests/unit/test_gltf_conformance.py tests/unit/test_gltf_demo_cli.py -q
+$ pytest tests/unit/gltf/test_gltf_conformance.py tests/unit/gltf/test_gltf_demo_cli.py -q
 FAILED test_view_matches_baseline[Parthenon__cam01]
 FAILED test_view_matches_baseline[Parthenon__cam02]
 FAILED test_view_matches_baseline[Parthenon__cam03]
@@ -273,15 +273,15 @@ glance.
 
 ### B3— A new test passes alone and fails in the full run
 
-**Area:** `tests/unit/test_passes_render_gl.py` (new in `49abc98`),
+**Area:** `tests/unit/passes/test_passes_render_gl.py` (new in `49abc98`),
 `OpenGLContext/passes/pbrpass.py`
 
 ```
-$ pytest tests/unit/test_passes_render_gl.py::TestInstancedPBRRender::\
+$ pytest tests/unit/passes/test_passes_render_gl.py::TestInstancedPBRRender::\
 test_shared_geometry_collapses_to_instanced_draw
 1 passed in 0.34s
 
-$ pytest tests/unit/test_pbr_misc.py tests/unit/test_passes_render_gl.py
+$ pytest tests/unit/passes/test_pbr_misc.py tests/unit/passes/test_passes_render_gl.py
 FAILED ...::test_shared_geometry_collapses_to_instanced_draw
 E   assert 0 >= 1
 E    +  where 0 = <_Rendered ...>.instanced_calls
@@ -307,7 +307,7 @@ def renderer_is_pbr() -> bool:
     return _renderer_is_pbr_cache
 ```
 
-`tests/unit/test_pbr_misc.py::TestRendererEnvCached::test_reflects_env_value`
+`tests/unit/passes/test_pbr_misc.py::TestRendererEnvCached::test_reflects_env_value`
 assigns that global directly and then calls the function under a monkeypatched
 `OPENGLCONTEXT_RENDERER='other'`. `monkeypatch` restores the environment
 variable; it does not restore the module global. Confirmed:
@@ -382,7 +382,7 @@ which is the failure mode `plans/OVERLAY-UI.md` set out to avoid when it said
 the buggy path calls:
 
 ```python
-# tests/unit/test_ui_widgets.py:370
+# tests/unit/ui/test_ui_widgets.py:370
 track = slider.track_rect()          # no metrics -- the *hit-test* geometry
 slider.press(*slider.thumb_rect().centre)
 slider.drag(track.right, track.y + 1)
@@ -1152,7 +1152,7 @@ def press(self, x: float, y: float) -> bool:
 
 `_pending_caret` is written and never read anywhere in the codebase.
 `caret_from()` computes the answer it was evidently meant to feed, and has no
-production caller — its only two uses are in `tests/unit/test_ui_widgets.py:482`.
+production caller — its only two uses are in `tests/unit/ui/test_ui_widgets.py:482`.
 So `focus_gained()` puts the caret at the end and clicking in the middle of a
 value does nothing, while the code and a test both suggest otherwise.
 
@@ -1198,7 +1198,7 @@ The parameter is accepted, defaulted and never referenced. Two of the three call
 sites pass one.
 
 **Remediation.** Remove the parameter (`display_value(self) -> str`) and drop it
-at the call sites. `tests/unit/test_ui_widgets.py:425` passes it and will need
+at the call sites. `tests/unit/ui/test_ui_widgets.py:425` passes it and will need
 the same edit.
 
 <a id="minor-8"></a>
@@ -1493,7 +1493,7 @@ def renderShaderOverlay(self, pass_: Any) -> None:   # pragma: no cover - GL
 [openglcontext/CLAUDE.md](../CLAUDE.md) opens with *"real OpenGL IS available …
 Do not claim the sandbox is headless"*, and the coverage rule allows a gap only
 where a line is *"genuinely impractical to reach (a defensive branch that needs
-a broken GL driver, say)"*. "GL" is not that; `tests/unit/test_ui_draw_gl.py`
+a broken GL driver, say)"*. "GL" is not that; `tests/unit/ui/test_ui_draw_gl.py`
 already drives `OverlayRenderer` against a real context in 17 tests.
 
 The excluded method is the one that ties the stack, the layout, the metrics and

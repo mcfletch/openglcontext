@@ -1,4 +1,4 @@
-"""What more than one test module takes from ``tests/unit/test_screen_space_reflections.py``."""
+"""What more than one test module takes from ``tests/unit/passes/test_screen_space_reflections.py``."""
 
 import numpy as np
 

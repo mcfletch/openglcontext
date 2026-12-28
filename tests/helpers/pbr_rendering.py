@@ -1,4 +1,4 @@
-"""What more than one test module takes from ``tests/unit/test_pbr_rendering.py``."""
+"""What more than one test module takes from ``tests/unit/passes/test_pbr_rendering.py``."""
 
 import os
 import subprocess

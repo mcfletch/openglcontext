@@ -613,7 +613,7 @@ the adapter wgpu chose (it is logged at start-up) and the operating system.
 Testing a program on each API
 -----------------------------
 
-``tests/unit/test_es_parity.py`` and ``tests/unit/test_webgpu_parity.py`` draw
+``tests/unit/backends/test_es_parity.py`` and ``tests/unit/backends/webgpu/test_webgpu_parity.py`` draw
 scenes on desktop OpenGL and on the other API and compare the pictures.
 ``OPENGLCONTEXT_API=gles pytest`` runs the rendering tests of a suite on OpenGL
 ES contexts, and :doc:`renderapi` describes the fixtures that make a context of

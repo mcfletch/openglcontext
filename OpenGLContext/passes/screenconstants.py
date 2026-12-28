@@ -5,7 +5,7 @@ Each is defined here and written into ``shaders/_screen_constants_inc.glsl`` and
 
     python -m OpenGLContext.passes.screenconstants
 
-``tests/unit/test_screen_constants.py`` holds the two files to what is written here.
+``tests/unit/passes/test_screen_constants.py`` holds the two files to what is written here.
 """
 from __future__ import annotations
 

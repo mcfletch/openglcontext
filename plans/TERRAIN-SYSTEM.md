@@ -120,8 +120,8 @@ later phases:
 ### 2026-08-29 — one ground surface, and a footing to stand on it
 
 Two independent reasons a plant or a camera ended up somewhere other than on the ground.
-Both are now pinned by tests (`tests/unit/test_heightfield_is_the_drawn_surface.py`,
-`tests/unit/test_scattered_plants_stand_on_the_ground.py`).
+Both are now pinned by tests (`tests/unit/physics/test_heightfield_is_the_drawn_surface.py`,
+`tests/unit/world/test_scattered_plants_stand_on_the_ground.py`).
 
 1. **`HeightField.sample` read a surface nothing drew.** `mesh()` triangulates each cell
    (two triangles about the `b`–`c` diagonal) and `HeightFieldColliders` cuts its chunks on

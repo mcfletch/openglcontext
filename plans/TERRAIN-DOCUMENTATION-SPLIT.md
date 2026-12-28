@@ -107,7 +107,7 @@ world from above is still wanted, and needs the framing looked at first.
 docstring, and the page tables in
 [DOCUMENTATION-IMAGES.md](DOCUMENTATION-IMAGES.md).
 
-New `tests/unit/test_documentation_links.py` holds every relative
+New `tests/unit/tooling/test_documentation_links.py` holds every relative
 `href="page.html#anchor"` in `docs/` to an `id` on the page it names. Nothing
 checked those before, and a split is exactly the change that breaks one
 silently.
@@ -138,7 +138,7 @@ Names to follow outward: `openglcontext-editor`'s `pyproject.toml` and
 (the `bake` extra), `packaging/entry.py`, `.github/workflows/dist.yml`,
 `README.md` and four modules; `docs/baking.html`, `packaging.html` and
 `documentation.html`; the worked example in `packaging/multicall.py`; and
-`SIBLING_COMMANDS` in `tests/unit/test_documentation_references.py`. Plans keep
+`SIBLING_COMMANDS` in `tests/unit/tooling/test_documentation_references.py`. Plans keep
 their `oglc-bake` mentions, since a plan records what was decided at the time.
 `openglcontext-editor/tests/test_bin_bake.py` moves with the command, and
 openglcontext-editor keeps a test that the notice names its replacement.

@@ -1,4 +1,4 @@
-"""What more than one test module takes from ``tests/unit/test_failing_layers.py``."""
+"""What more than one test module takes from ``tests/unit/passes/test_failing_layers.py``."""
 
 import numpy as np
 

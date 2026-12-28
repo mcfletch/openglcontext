@@ -137,7 +137,7 @@ The function does four jobs over arrays. It culls by bounding sphere against the
 distance along the view axis, nearest first, so that a pass without a prepass lets the depth test reject what stands behind. It makes
 one 208-byte instance record for each survivor from its world matrix and its tail. It splits the records into runs by key and writes
 the indirect records of each run. The native loop (``native/render_core``, the Rust crate ``opengl_render_core``) makes the same
-arrays with the interpreter lock released, and ``OPENGLCONTEXT_NATIVE=off`` selects the NumPy version above. ``tests/unit/test_render_core.py``
+arrays with the interpreter lock released, and ``OPENGLCONTEXT_NATIVE=off`` selects the NumPy version above. ``tests/unit/backends/test_render_core.py``
 holds the two to the same answer.
 
 A held shape that moves is written into its column, and the store keeps it apart from the shapes that stand still for
@@ -162,7 +162,7 @@ What is left after grouping goes through ``pooled_runs``: draws of pooled meshes
    :caption: OpenGLContext/passes/device/shapestage.py, DeviceShapes.pooled_draw
 
 Sixty-four boxes of one size and one material, drawn on a software device, make one draw with instancing and sixty-four without
-(``python docs/guide/examples/geometry_gbuffer.py --counts``, lavapipe, 2026-12-08; ``tests/unit/test_guide_geometry.py`` holds the numbers).
+(``python docs/guide/examples/geometry_gbuffer.py --counts``, lavapipe, 2026-12-08; ``tests/unit/tooling/test_guide_geometry.py`` holds the numbers).
 The grouping is by content: ``framescene.content_key`` names a geometry by ``instanceContentKey()`` where it answers one and by a digest
 of its arrays otherwise, so shapes with equal arrays share one mesh.
 
@@ -184,7 +184,7 @@ pass or a mirror's sight, among others. A draw has one plan for each kind of pas
 once. ``DevicePipelines.encode`` (``passes/device/drawpipelines.py``) then adds one record of offsets and draw arguments for each draw to a list and calls
 ``encoder.draw_meshes`` or ``encoder.draw_runs`` once (or ``draw_mesh_rows`` and ``draw_run_rows``, which take the records as rows of integers). A device with the native recorder (``record_mesh_rows`` and ``record_run_rows`` in
 ``native/render_core/src/record.rs``) records the list into the command buffer in one call and skips the binds the draw before made. A
-device without it binds each draw itself, and the picture is the same (``tests/unit/test_vulkan_mesh_plans.py``).
+device without it binds each draw itself, and the picture is the same (``tests/unit/backends/vulkan/test_vulkan_mesh_plans.py``).
 
 Measured on the Radeon 8060S, town walk at 3840 by 2160 from 1920 by 1080, all ray options, 2026-12-06 (``plans/rust-engine.md``):
 
@@ -434,8 +434,8 @@ Source, tests, debugging
    * - Slang
      - ``OpenGLContext/shaders/slang/pbr_lit.slang``: ``fragment_depth_cutout``, ``fragment_instanced_depth_cutout``; a draw that cannot discard draws with the vertex entry only.
    * - Tests
-     - ``tests/unit/test_vulkan_lit_depth.py`` (the lit pass holds the depth read-only), ``tests/unit/test_vulkan_mirror_depth.py`` (the same in mirror views),
-       ``tests/unit/test_frame_debug_targets.py`` (the targets and the pass log), ``tests/unit/test_guide_geometry.py`` (the pass order of the example).
+     - ``tests/unit/backends/vulkan/test_vulkan_lit_depth.py`` (the lit pass holds the depth read-only), ``tests/unit/backends/vulkan/test_vulkan_mirror_depth.py`` (the same in mirror views),
+       ``tests/unit/passes/test_frame_debug_targets.py`` (the targets and the pass log), ``tests/unit/tooling/test_guide_geometry.py`` (the pass order of the example).
    * - Debug
      - ``OPENGLCONTEXT_DEBUG_TARGETS=1`` with ``quality.temporalAA`` on keeps ``scene-depth``. ``PassLog.attach(device)`` lists the passes: the
        prepass is the first pass with a depth attachment and no colour.
@@ -757,8 +757,8 @@ Source, tests, debugging
      - ``shaders/slang/pbr_lit.slang`` (the entries), ``_lit_shade.slang`` (the terms), ``_octahedral.slang``, ``_layer_gbuffer.slang``,
        ``_gbuffer_view.slang`` (how later passes read it).
    * - Tests
-     - ``tests/unit/test_webgpu_gbuffer.py``, ``tests/unit/test_layer_gbuffer.py``, ``tests/unit/test_normal_coding.py``,
-       ``tests/unit/test_vulkan_lit_depth.py``, ``tests/unit/test_guide_geometry.py``.
+     - ``tests/unit/backends/webgpu/test_webgpu_gbuffer.py``, ``tests/unit/passes/test_layer_gbuffer.py``, ``tests/unit/passes/test_normal_coding.py``,
+       ``tests/unit/backends/vulkan/test_vulkan_lit_depth.py``, ``tests/unit/tooling/test_guide_geometry.py``.
    * - Debug
      - ``debugtargets.read(context, 'gbuffer.normal')`` and ``debugtargets.picture``; the pass log shows the lit pass's six extra colours.
    * - Switches
@@ -843,7 +843,7 @@ used. :doc:`temporal` describes the rest of the resolve, the clipping of the his
 
 Running ``python docs/guide/examples/geometry_gbuffer.py`` moves a box 0.15 m a frame and reads ``motion`` back. The 68 texels written (lavapipe,
 64 by 64 window, 32 by 32 render size, 2026-12-08) lie on the box, and their mean x shift is negative because the box moves toward -x.
-``tests/unit/test_guide_geometry.py`` holds both facts.
+``tests/unit/tooling/test_guide_geometry.py`` holds both facts.
 
 Why it is done this way
 ~~~~~~~~~~~~~~~~~~~~~~~
@@ -867,8 +867,8 @@ Source, tests, debugging
      - ``shaders/slang/_lit_motion.slang``, ``pbr_lit.slang`` (``fragment_motion``, which shades a draw that may discard so as to discard where the
        lit draw does, and ``fragment_motion_shift`` for one that cannot), ``taa_resolve.slang``.
    * - Tests
-     - ``tests/unit/test_webgpu_motion.py`` (the history, no device), ``tests/unit/test_webgpu_motion_frame.py`` (a moving ball on a device),
-       ``tests/unit/test_webgpu_store_moves.py``, ``tests/unit/test_guide_geometry.py``.
+     - ``tests/unit/backends/webgpu/test_webgpu_motion.py`` (the history, no device), ``tests/unit/backends/webgpu/test_webgpu_motion_frame.py`` (a moving ball on a device),
+       ``tests/unit/backends/webgpu/test_webgpu_store_moves.py``, ``tests/unit/tooling/test_guide_geometry.py``.
    * - Debug
      - ``debugtargets.read(context, 'motion')``; the pass log shows ``motionstage.encode_motion``, which draws plans of its own and so names no program.
    * - Switches

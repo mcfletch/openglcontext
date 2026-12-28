@@ -1,4 +1,4 @@
-"""What more than one test module takes from ``tests/unit/test_mirrors_demo.py``."""
+"""What more than one test module takes from ``tests/unit/tooling/test_mirrors_demo.py``."""
 
 import numpy as np
 

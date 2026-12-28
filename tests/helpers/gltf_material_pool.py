@@ -1,4 +1,4 @@
-"""What more than one test module takes from ``tests/unit/test_gltf_material_pool.py``."""
+"""What more than one test module takes from ``tests/unit/gltf/test_gltf_material_pool.py``."""
 
 import numpy as np
 

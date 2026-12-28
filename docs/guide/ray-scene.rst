@@ -86,7 +86,7 @@ Building by median split
 The example builds top-down. A node covers a slice of the primitives. It becomes a leaf when the slice holds 4 or fewer. Otherwise the build finds the axis along which
 the primitives' centres spread most, sorts the slice by the centre's coordinate on that axis and gives the first half to the left child and the rest to the right. The
 box of a node is the union of the boxes of its slice. This is the median split. It always gives a balanced tree: 2,000 triangles make 1,023 nodes
-and 10 levels (``tests/unit/test_guide_rays.py``).
+and 10 levels (``tests/unit/tooling/test_guide_rays.py``).
 
 The median split does not look at the boxes the split makes. The surface area heuristic (SAH) of MacDonald and Booth (1990), made for space subdivision and used for BVHs since, does. It estimates the cost of a split of a node
 with surface area :math:`A_P` into children of areas :math:`A_L`, :math:`A_R` holding :math:`N_L`, :math:`N_R` primitives as
@@ -139,7 +139,7 @@ radius 3 toward points in the cube, seeds 3 and 5):
 A closest-hit ray costs 52.3 box tests and 25.2 triangle tests, where testing every triangle costs 2,000. A shadow ray, which stops at its target and at the first triangle it finds, costs 24 per cent fewer
 box tests and 30 per cent fewer triangle tests than a ray for the nearest hit. The shadow passes ask the any-hit question
 (``RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH``) for that saving. With 8,000 triangles in the same cube, a closest-hit ray costs 74.1 boxes and 33.4 triangles where brute force
-costs 8,000: four times the triangles cost 1.4 times the box tests. ``tests/unit/test_guide_rays.py`` holds these numbers.
+costs 8,000: four times the triangles cost 1.4 times the box tests. ``tests/unit/tooling/test_guide_rays.py`` holds these numbers.
 
 Two levels
 ~~~~~~~~~~
@@ -490,8 +490,8 @@ first, so a mesh that is placed again, as a tile's level of detail is when the c
 traced passes start their history again when it moves.
 
 Source files: ``passes/device/rayrecords.py`` (``FrameRays``, ``HitMaterial``, ``Fixed``), ``passes/device/rayscene.py`` (``RayScene``, ``_reflected``, ``_stored_seen``, ``rays_meet``),
-``passes/device/devicepass.py`` (``upload_rays``, ``scene_rays``), ``backends/vulkan/acceleration.py``, ``render/device.py``. Tests: ``tests/unit/test_webgpu_rays.py`` (the placement logic with no device),
-``tests/unit/test_vulkan_ray_queries.py`` (a scene built, moved and outgrown on a device), ``tests/unit/test_guide_rays.py``.
+``passes/device/devicepass.py`` (``upload_rays``, ``scene_rays``), ``backends/vulkan/acceleration.py``, ``render/device.py``. Tests: ``tests/unit/backends/webgpu/test_webgpu_rays.py`` (the placement logic with no device),
+``tests/unit/backends/vulkan/test_vulkan_ray_queries.py`` (a scene built, moved and outgrown on a device), ``tests/unit/tooling/test_guide_rays.py``.
 
 .. _guide-ray-scene-proxies:
 
@@ -661,7 +661,7 @@ An alternative that makes the test unnecessary is the *opacity micromap* (``VK_E
 resolves the card's edge without returning to the shader. The engine does not use it. ``plans/RT-REALTIME-PARITY.md`` lists it, a coverage atlas read without the table of textures, and a lower rate for the bounce rays as
 the levers on the 14.0 ms the alpha test takes of the garden's walk.
 
-Source files: ``passes/device/rayrecords.py``, ``shaders/slang/_ray_alpha.slang``, ``renderoptions.py``. Tests: ``tests/unit/test_webgpu_rays.py``, ``tests/unit/test_vulkan_foliage_rays.py``, ``tests/unit/test_ray_alpha_mode.py``.
+Source files: ``passes/device/rayrecords.py``, ``shaders/slang/_ray_alpha.slang``, ``renderoptions.py``. Tests: ``tests/unit/backends/webgpu/test_webgpu_rays.py``, ``tests/unit/backends/vulkan/test_vulkan_foliage_rays.py``, ``tests/unit/passes/test_ray_alpha_mode.py``.
 
 .. _guide-ray-scene-hits:
 
@@ -693,8 +693,8 @@ light the hit whole: its shadow would cost one more ray for each hit, and the sh
 A reflection that meets a point the previous frame drew on screen reads that frame's colour instead (``drawn_before``): the hit position is projected into the previous frame and the colour is
 taken where the depths agree. The hit is then not built or shaded.
 
-Source files: ``shaders/slang/_rt_scene_hit.slang``, ``_ray_alpha.slang`` (the hit record), ``passes/device/rayrecords.py`` (``hit_record``, ``hit_vertices``). Tests: ``tests/unit/test_webgpu_rays.py``,
-``tests/unit/test_vulkan_ray_reflections.py``.
+Source files: ``shaders/slang/_rt_scene_hit.slang``, ``_ray_alpha.slang`` (the hit record), ``passes/device/rayrecords.py`` (``hit_record``, ``hit_vertices``). Tests: ``tests/unit/backends/webgpu/test_webgpu_rays.py``,
+``tests/unit/backends/vulkan/test_vulkan_ray_reflections.py``.
 
 .. _guide-ray-scene-pace:
 

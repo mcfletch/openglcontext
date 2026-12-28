@@ -158,7 +158,7 @@ class PhysicsViewPlatform:
         The sense above is *measured*, through
         :func:`twig_bb.viewer.gaze` -- the orientation applied to the
         viewing axis -- and it is measured again in
-        ``tests/unit/test_movementmodes.py``, which asserts on where the gaze
+        ``tests/unit/physics/test_movementmodes.py``, which asserts on where the gaze
         ends up rather than on the sign of a number.  A test that restated the
         sign would agree with whatever this line happens to say.
         """

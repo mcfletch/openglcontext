@@ -122,12 +122,12 @@ def render_scene(monkeypatch):
 
     Seven modules in this directory ask for it, so it is a fixture of the
     directory rather than one imported out of whichever test module happens to
-    hold it. :mod:`tests.unit.glrender` is the machinery, and carries the rest
+    hold it. :mod:`tests.helpers.glrender` is the machinery, and carries the rest
     of what those modules share.
     """
     # glrender skips its importer where glfw is not installed, which at the
     # top of this conftest would stop the directory's collection.
-    from tests.unit import glrender  # noqa: PLC0415 skips without glfw
+    from tests.helpers import glrender  # noqa: PLC0415 skips without glfw
 
     yield from glrender.render_scene_factory(monkeypatch)
 
@@ -252,8 +252,8 @@ def restore_the_wall_clock():
 
 @pytest.fixture
 def terrain_clock():
-    """A :class:`~tests.unit._terrain_host.Clock`: the time the terrain walking hosts read, with the hosts it makes closed afterwards."""
-    from tests.unit._terrain_host import Clock  # noqa: PLC0415 kept with its use
+    """A :class:`~tests.helpers._terrain_host.Clock`: the time the terrain walking hosts read, with the hosts it makes closed afterwards."""
+    from tests.helpers._terrain_host import Clock  # noqa: PLC0415 kept with its use
 
     made = Clock()
     yield made

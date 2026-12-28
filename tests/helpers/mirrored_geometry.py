@@ -1,4 +1,4 @@
-"""What more than one test module takes from ``tests/unit/test_mirrored_geometry.py``."""
+"""What more than one test module takes from ``tests/unit/scenegraph/test_mirrored_geometry.py``."""
 
 from OpenGLContext.scenegraph import basenodes
 

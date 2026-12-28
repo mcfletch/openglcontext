@@ -1,4 +1,4 @@
-"""What more than one test module takes from ``tests/unit/test_ibl_cubemap_render.py``."""
+"""What more than one test module takes from ``tests/unit/passes/test_ibl_cubemap_render.py``."""
 
 import numpy as np
 from pygltflib import Accessor, Attributes, Buffer, BufferView, GLTF2, Material, Mesh, Node, PbrMetallicRoughness, Primitive, Scene

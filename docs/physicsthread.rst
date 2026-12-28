@@ -66,7 +66,7 @@ arrives 9 frames after it was due repeats the pose for 8 frames. The frames
 after it continue from that pose with no catch-up and never move a body
 backward. ``TickBlend.advance(snapshot, dt)`` reads no clock, so the rule is
 tested with snapshots and frame times given by the test
-(``tests/unit/test_tickblend.py``).
+(``tests/unit/context/test_tickblend.py``).
 
 Changes the world thread makes to the scene (a node removed by a handler, a
 call that must run on the render thread) go through

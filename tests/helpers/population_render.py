@@ -1,4 +1,4 @@
-"""What more than one test module takes from ``tests/unit/test_population_render.py``."""
+"""What more than one test module takes from ``tests/unit/character/test_population_render.py``."""
 
 from OpenGLContext.scenegraph import basenodes
 from tests.helpers.rigged_figure import figure_document, figure_model, placed_figure

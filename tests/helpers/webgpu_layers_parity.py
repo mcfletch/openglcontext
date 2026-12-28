@@ -1,8 +1,8 @@
-"""What more than one test module takes from ``tests/unit/test_webgpu_layers_parity.py``."""
+"""What more than one test module takes from ``tests/unit/backends/webgpu/test_webgpu_layers_parity.py``."""
 
 from typing import NamedTuple
 
-from tests.unit import webgpu_layer_scenes as scenes
+from tests.helpers import webgpu_layer_scenes as scenes
 from tests.helpers.webgpu_parity import MAX_DIFFERENCE, MAX_MEAN, MAX_SHARE_OVER_ONE
 
 

@@ -474,7 +474,7 @@ OBJ records no unit, lights, cameras or animation, so the scale of the result is
 whatever the author modelled in, and a scene built around it supplies its own
 lights. :doc:`tutorials/core_context/using_obj` is a complete program.
 
-The tests are ``tests/unit/test_obj_parse.py``, ``test_mtl_parse.py``,
+The tests are ``tests/unit/x3d/test_obj_parse.py``, ``test_mtl_parse.py``,
 ``test_obj_images.py``, ``test_obj_materials.py``, ``test_obj_scene.py`` and
 ``test_obj_render.py``. ``test_obj_corpus.py`` reads the files in
 ``tests/unit/obj_corpus/`` (dialects of Blender, Maya, 3ds Max, MeshLab and

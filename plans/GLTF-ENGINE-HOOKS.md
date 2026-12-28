@@ -359,9 +359,9 @@ Baked light is not a tag on what a surface is, so it is a material extension rat
 ## Tests
 
 No GL but the last file; each test writes a document with `writer` and reads it
-back with `load_gltf`, as `tests/unit/test_gltf_named_materials.py` does.
+back with `load_gltf`, as `tests/unit/gltf/test_gltf_named_materials.py` does.
 
-`tests/unit/test_gltf_hooks.py`
+`tests/unit/gltf/test_gltf_hooks.py`
 - a tag in `extras` reaches the registered hook, with its parameters
 - a tag in `extensions` does too, and wins when both are present
 - a bare string is the kind
@@ -378,16 +378,16 @@ back with `load_gltf`, as `tests/unit/test_gltf_named_materials.py` does.
 - `hook_data` arrives on the `GLTFScene`
 - the tag round-trips through the writer, both spellings
 
-`tests/unit/test_gltf_water_hook.py`
+`tests/unit/gltf/test_gltf_water_hook.py`
 - a material tagged `water` gives the mesh a `wave_style`, and the named styles map
 - `advance()` moves `wave_time` and reports the change
 - the volume and medium land in `hook_data`
 
-`tests/unit/test_gltf_water_hook_gl.py`
+`tests/unit/gltf/test_gltf_water_hook_gl.py`
 - a tagged file renders, and the surface moves between two `advance()` values —
-  the shape of `tests/unit/test_water_gpu_gl.py`
+  the shape of `tests/unit/world/test_water_gpu_gl.py`
 
-`tests/unit/test_blender_hook_addon.py`
+`tests/unit/tooling/test_blender_hook_addon.py`
 - the add-on's key, styles and media are the engine's, and `tag.py` imports no
   `bpy`
 - the panel writes the kind alone, the water parameters that differ from the

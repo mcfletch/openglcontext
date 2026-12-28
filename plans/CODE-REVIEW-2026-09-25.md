@@ -450,7 +450,7 @@ The decisions below are the review's proposals, and each is the maintainer's to 
 | ED-d4 | Minor | pyproject and blender module point to `docs/blender.html`; file is `.md` | Fix | Point both references at `docs/blender.md`. | Fixed 01151a3 (openglcontext-editor) |
 | ED-d5 | Minor | README says funnel keeps `PORTAL_SOIL`; code never reads it | Fix | Describe the funnel with `tunnel.clearance + tunnel.portal_border`, or make the code use `PORTAL_SOIL`. | Fixed a17e096 (openglcontext-editor) |
 | ED-d6 | Nit | README calls stone module constants knobs on the world | Fix | Call them module constants, or make them `ProceduralWorld` fields. | Fixed f41ac70 (openglcontext-editor) |
-| ED-t1 | Minor | No round-trip test of `ZonesLayer.document()` through `ZoneReader` | Fix | Add a test reading the written document back with the engine's `ZoneReader`. | Fixed b563ce0: tests/unit/test_gltf_zone_writer.py reads every written zone back through the loader's ZoneReader; the editor's test_world_places already loads ZonesLayer's document through the loader |
+| ED-t1 | Minor | No round-trip test of `ZonesLayer.document()` through `ZoneReader` | Fix | Add a test reading the written document back with the engine's `ZoneReader`. | Fixed b563ce0: tests/unit/gltf/test_gltf_zone_writer.py reads every written zone back through the loader's ZoneReader; the editor's test_world_places already loads ZonesLayer's document through the loader |
 | ED-t2 | Minor | Interleaved, normalized and strip branches of `plants._accessor` untested | Fix | Add tests for interleaved, quantized/normalized accessors and strip primitives. | Fixed 42b2a66 (openglcontext-editor) |
 | GAME-X1 | Major | release-assets.py build, install, push and parser copied across three games | Fix in engine | Add `publish.main(spec, argv)` owning flags, install, push and `bundle_registry`; each script keeps only `declare()`. Move `refuse_pointers` into `archive.write()`. | Fixed 4253ba8 (publish.Release/publish.main/bundle_registry; engine's own release-assets.py), 3cb8d1a (openglcontext-forest), 0f74834 (twig-bb), b7144f9 (glisteel); LFS check in archive.write b4d9a22 |
 | GAME-X2 | Major | Three copies of the pack-or-wheel resolver, each bound at import | Fix in engine | Add `contentpacks.Application` with `registry()`, `store()`, per-call `base_directory()` and `ensure_base()`; games read paths at use time. Add a download panel to `OpenGLContext.ui`. | Fixed f358383 (contentpacks.Application, AssetLibrary with a function root); games moved onto it in their own commits (see GAME-F1, GAME-G3, GAME-T2, GAME-T3) |
@@ -1425,7 +1425,7 @@ applications and the scenery they share"; or add a `bin/scenery/` (or
 zones court in `bin/zones_demo.py` if wanted). I recommend leaving it in
 `bin/` unless a second piece of shared scenery appears, at which point a
 `scenes` package earns its place. Imports to update if moved:
-`bin/mirrors_demo.py`, `tests/unit/test_mirror_hall.py`, docs/reflections.rst,
+`bin/mirrors_demo.py`, `tests/unit/passes/test_mirror_hall.py`, docs/reflections.rst,
 docs/surfaces.rst, CLAUDE.md.
 
 ### Documentation, demos and tutorials
@@ -1519,13 +1519,13 @@ Scope: `OpenGLContext/scenegraph/zones.py`, `scenegraph/zone.py`, `passes/zonepa
 `passes/zonelayers.py`, `passes/zoneprobes.py`, `loaders/gltf/zoning.py`, `loaders/gltf/shapes.py`,
 `shaders/_zone_inc.glsl` and the zone parts of `pbr.frag`/`pbrpass.py`/`_flat.py`, `audio/areas.py`,
 `audio/scene.py`, `physics/zones.py`, `scenegraph/tilesterrain.py` (zones mount), their tests
-(`tests/unit/test_zones.py`, `test_zone_layers.py`, `test_pbr_zones.py`, `test_gltf_zones.py`,
+(`tests/unit/passes/test_zones.py`, `test_zone_layers.py`, `test_pbr_zones.py`, `test_gltf_zones.py`,
 `test_audio_areas.py`, `test_tilesterrain_zones.py`, `tests/helpers/_zone_*.py`), the docs
 (`docs/zones.rst`, `docs/zones-internals.rst`, `docs/extensions/OGLC_zone.rst`) and the plans
 (`plans/GLTF-SPATIAL-ZONES.md`, `plans/GLTF-SPATIAL-ZONES-HANDOFF.md`).
 
 Reproductions are in the scratchpad (`zrepro1.py` to `zrepro4.py`); each runs with the workspace
-venv and no GL, using the `ZonedPass` fake from `tests/unit/test_pbr_zones.py`.
+venv and no GL, using the `ZonedPass` fake from `tests/unit/passes/test_pbr_zones.py`.
 
 ### Overall assessment
 
@@ -1814,7 +1814,7 @@ Fix: use `if TYPE_CHECKING:` with a `Protocol` for the pass surface the mixin ne
 
 #### ZON-M11. The zone render and cost tests turn a crash into a skip
 
-- `tests/unit/test_pbr_zones.py:300-307` (`if not os.path.exists(out): pytest.skip(...)`)
+- `tests/unit/passes/test_pbr_zones.py:300-307` (`if not os.path.exists(out): pytest.skip(...)`)
 - `tests/helpers/_zone_cost_harness.py:94-100` (every exception exits 3) and `test_pbr_zones.py:363-364` (exit 3 means skip)
 
 A traceback in the capture helper (a zones bug, a shader compile error, a segfault) produces no
@@ -2016,7 +2016,7 @@ Fix: release omi_audio with the reverb and raise the pin. Log once when a scene 
 
 #### ZON-m16. No numeric test holds the GLSL distances to the Python ones
 
-- `tests/unit/test_pbr_zones.py:62-67`
+- `tests/unit/passes/test_pbr_zones.py:62-67`
 
 The only check is that the string `kind == N` appears in the include, and the cylinder is excused
 as a fall-through. The GLSL and Python versions already differ in small ways: the ellipsoid guard
@@ -2262,7 +2262,7 @@ after range -> [30,40], nothing moved: 1 (expected 0)
 
 Confidence: Confirmed.
 
-Fix: include a per-node version in the key. A dispatcher watch on LOD's level-deciding fields, bumping a module counter as `reflection.mirror_generation` does, would serve. Add the repro above as a test in `tests/unit/test_lod_multiview.py`.
+Fix: include a per-node version in the key. A dispatcher watch on LOD's level-deciding fields, bumping a module counter as `reflection.mirror_generation` does, would serve. Add the repro above as a test in `tests/unit/passes/test_lod_multiview.py`.
 
 #### PASS-M4. With several views, spot/point/directional shadows disappear from every view when the active view draws nothing that casts
 - `OpenGLContext/passes/_flat.py:1627-1631`
@@ -2270,7 +2270,7 @@ Fix: include a per-node version in the key. A dispatcher watch on LOD's level-de
 
 Problem: `Render` calls `self.renderShadowMaps(toRender)` with `toRender = active.toRender` only. `renderShadowMaps` resets `_shadow_bindings = []`, then returns early when that list is empty after the `castsShadow` filter, or when `_occluderPoints` finds nothing bounded. Every view, and every mirror view, then binds zero shadow maps. `docs/shadows.rst:135-139` and `docs/multiview.rst:602-607` say that spot and point maps do not depend on the camera and that every view reads them. That does not hold when the active view looks at the sky, at an empty tile, or at an overlay-only view.
 
-Evidence: code path as quoted. No test in `tests/unit/test_multiview_shadows.py` covers an empty active view.
+Evidence: code path as quoted. No test in `tests/unit/editing/test_multiview_shadows.py` covers an empty active view.
 
 Confidence: Likely (the control flow is confirmed; the visual consequence was not rendered).
 
@@ -2474,7 +2474,7 @@ Nothing tests:
 
 Confidence: Confirmed (by grep of `tests/`).
 
-Fix: add unit tests alongside the fixes above. The `_Path` fake in `tests/unit/test_lod_multiview.py` is reusable for PASS-M3 and for `sharedRecords`.
+Fix: add unit tests alongside the fixes above. The `_Path` fake in `tests/unit/passes/test_lod_multiview.py` is reusable for PASS-M3 and for `sharedRecords`.
 
 ### Nit
 
@@ -2819,7 +2819,7 @@ scene, and each view is told whether to draw it". However:
 
 - `Grid` is a plain class, not a node.
 - Nothing in the engine calls `linesFor` / `lines_for`; the only users are
-  `tests/unit/test_multiview_grid.py`.
+  `tests/unit/editing/test_multiview_grid.py`.
 - It is absent from `multiview/__init__`, from `docs/multiview.rst`, and from
   any demo.
 
@@ -3441,7 +3441,7 @@ direction, spread and similar. Leave out `texture`, `externalURL` and
 `maxParticles`, or resolve `texture` through the document's `Resolver`. Clamp
 `scale`, `density`, `rate`, `burst` and `maxParticles` to documented ceilings,
 using the `maximum` the field metadata already declares. Add a test in
-`tests/unit/test_gltf_particle_hooks.py` that feeds hostile values. Document the
+`tests/unit/gltf/test_gltf_particle_hooks.py` that feeds hostile values. Document the
 limits in `docs/untrusted.rst`, which does not mention `OGLC_hook` at all.
 Apply the same review to `mirrorhooks.PARAMETERS['scale']`, which is also
 unbounded.
@@ -3566,7 +3566,7 @@ computes `uModel * v`, which comes out as `mᵀ·v`. The translation goes into
 `w`, and the rotation is transposed. `vWorldPos` and `vWorldNormal` are then
 wrong for every tile whose content transform is not the identity. The control
 map and the baked light are sampled at the wrong world XZ. The tests only check
-that `patch.model` is stored (`tests/unit/test_terrain_ground.py:81-89, 147-154`),
+that `patch.model` is stored (`tests/unit/world/test_terrain_ground.py:81-89, 147-154`),
 not what the shader receives.
 
 Confidence: Likely. The conventions do not match; the result was not rendered.
@@ -4320,7 +4320,7 @@ Reproduction scripts for this section are in `scratchpad/cp/repro1.py`, `repro2.
 CP-1. Every GitHub-hosted pack fails to download, and so does the documented LOD demo
 - Refs: `OpenGLContext/loaders/resolver.py:185-229,477`, `OpenGLContext/contentpacks/fetch.py:178`, `OpenGLContext/packs.json:5`, `docs/lod.rst:21`, `docs/contentpacks.rst:446-452`, `OpenGLContext/viewer/source.py:118`
 - Problem: `fetch_pack`, `fetch_registry` and the viewer's archive source all download through `resolver.fetch_to_cache`, which goes through `fetch_url` → `_urlopen_same_origin(url, url)`. That refuses any redirect that leaves the original origin. A GitHub release-asset URL (`https://github.com/<owner>/<repo>/releases/download/<tag>/<file>`) always answers 302 to `https://release-assets.githubusercontent.com/...`, which is a different origin. Every registry in the workspace points at GitHub release assets: engine `packs.json`, glisteel, openglcontext-forest and twig-bb. The docs recommend GitHub releases as the host. So no pack in any shipped registry can actually be fetched, and `oglc-view https://github.com/.../gallery-world.tar.gz` (the LOD demo in `docs/lod.rst`) fails the same way.
-- Evidence: I ran `resolver.fetch_to_cache('https://github.com/cli/cli/releases/download/v2.40.0/gh_2.40.0_checksums.txt', ...)` and it raised `HTTPError 302: fetch refused cross-origin redirect to 'https://release-assets.githubusercontent.com/...'`. The tests do not catch this because every fetch test serves from `127.0.0.1` and none of them redirects (`tests/unit/test_contentpacks_fetch.py:33`).
+- Evidence: I ran `resolver.fetch_to_cache('https://github.com/cli/cli/releases/download/v2.40.0/gh_2.40.0_checksums.txt', ...)` and it raised `HTTPError 302: fetch refused cross-origin redirect to 'https://release-assets.githubusercontent.com/...'`. The tests do not catch this because every fetch test serves from `127.0.0.1` and none of them redirects (`tests/unit/tooling/test_contentpacks_fetch.py:33`).
 - Separately, the engine's own registry URL (`.../mcfletch/openglcontext/releases/download/content-v1/gallery-world.tar.gz`) returned 404 at review time. The `content-v1` release has not been pushed, so the shipped registry and the documented demo point at nothing.
 - Confidence: Confirmed.
 - Suggested fix: the content-pack path needs its own redirect policy. The pack's URL comes from a trusted registry, and the integrity check is the digest, so the origin lock is the wrong control here. Allow https→https redirects to any public host, keep refusing redirects to non-https schemes and to private, loopback and link-local addresses, and keep the same-origin lock for document-relative references (glTF buffers and similar). Add a test with two local servers where one redirects to the other. Push the `content-v1` release before tagging the engine release, or keep `packs.json` out of the release until then.
@@ -4624,7 +4624,7 @@ Suggested fix: keep `self.bodies` as an insertion-ordered dict (or a set beside 
 
 #### PH-09 (Minor): no test for the threaded removal and zone-audio paths
 
-Paths: `tests/unit/test_physics_events.py:453-460`, `tests/unit/test_audio_scene.py`.
+Paths: `tests/unit/test_physics_events.py:453-460`, `tests/unit/audio/test_audio_scene.py`.
 
 Problem. `test_a_threaded_manager_removes_between_ticks` only asserts the body left the world; nothing asserts a threaded subscription hears the removal (PH-01 would have failed it). No test calls `audioscene.update(..., zones=...)`, so the new branch, its mypy error and PH-05 are uncovered. There is no test that a late subscription does not receive old events (PH-02).
 
@@ -4844,7 +4844,7 @@ there was needed. Recommendation: release omi_audio 0.4.0a1 in the next release 
   `class AudioDemoContext(BaseContext)` run when the module is imported.
   `oglc-audio-demo --help` prints `No default context type in
   ~/.config/OpenGLContext/defaultcontext.txt` before the usage, and
-  `tests/unit/test_audio_yard.py`, which only wants `AudioYard`, pulls in
+  `tests/unit/audio/test_audio_yard.py`, which only wants `AudioYard`, pulls in
   backend selection. `physics_events_demo.py` defers this to `main()`.
 - Evidence: the `--help` output shown above.
 - Confidence: Confirmed.
@@ -5263,8 +5263,8 @@ so I left both files unchanged.
   `.venv`, so that result says little across package boundaries.
 - Testability: `CollisionYard` and `AudioYard` hold all of the demos'
   simulation and sound behaviour with no GL, and are exercised with real
-  physics and a `NullDevice` engine in `tests/unit/test_physics_events_demo.py`
-  and `tests/unit/test_audio_yard.py`. That covers the frame-rate
+  physics and a `NullDevice` engine in `tests/unit/physics/test_physics_events_demo.py`
+  and `tests/unit/audio/test_audio_yard.py`. That covers the frame-rate
   independence of thuds, both pane-breaking paths, the gun, the plate and
   door, the areas, the motor pitch reaching the voice, and running without
   a device. `tests/physics_events.py` reuses the yard as the tutorial and

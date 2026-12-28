@@ -205,7 +205,7 @@ The example reads a report in the shape of the profile's JSON and prints the pas
 Run it with ``python docs/guide/examples/performance_profile.py REPORT.json``. For each pass it prints the milliseconds, the share of ``gpu_ms``, and the running share of the passes up to it. A last line gives
 what ``gpu_ms`` holds that no listed pass does (``unattributed``): the gaps between passes, and passes past the 70 the report keeps. ``by_recorder`` adds the passes of one recording function into one number. ``shading_rate`` divides the fragment shader invocations of a counted pass by the pixels of its target.
 The plan counts 3.87 million invocations for the lit pass in a frame of 2.07 million pixels, a rate of 1.87, before the pass held the prepass depth read-only. It counts 1.95 million after, a rate of 0.94.
-A rate above 1 is overdraw. ``encode_lit_gbuffer`` has a count because ``GPU_PROFILE_DETAIL`` names it. The test of the example (``tests/unit/test_guide_performance.py``) runs it on a small report with these numbers.
+A rate above 1 is overdraw. ``encode_lit_gbuffer`` has a count because ``GPU_PROFILE_DETAIL`` names it. The test of the example (``tests/unit/tooling/test_guide_performance.py``) runs it on a small report with these numbers.
 
 .. _guide-performance-hero:
 
@@ -523,11 +523,11 @@ The cost of a frame with nothing in it
 A frame of one cube and one light (``tiny/cube``) is about 0.6 ms of CPU time on a GL context, all of it fixed cost that every scene pays. A pass reads each
 ``ContextDefinition`` option once a frame and keeps the answer in the frame's state (``FlatPass.frameAnswer``, ``passes/framestate.py``), which is dropped when the frame ends: ``shadows``,
 ``maximumLights``, ``instancing``, ``gi.sceneProbeGrid``, whether the scene has a headlight and the lighting rules of the scene are each worked out once. Code that reads an option in a loop
-or in each of several stages of a frame asks ``frameAnswer(key, work)`` instead. ``tests/unit/test_frame_cost_empty.py`` holds a still frame of a cube and a light to 49 reads of
+or in each of several stages of a frame asks ``frameAnswer(key, work)`` instead. ``tests/unit/tooling/test_frame_cost_empty.py`` holds a still frame of a cube and a light to 49 reads of
 ``renderoptions._value`` and one ask for the headlight, and a scene whose lights fit the slots counts none of them for listing.
 
 A scene of more than 8 lights places the camera and the lights' grid with one matrix inverse each frame (``numpy.linalg.inv``, ``passes/lightclusterpass.py``), and the slots of the lamps nearest the
-camera are written to the light block together (``frameblocks.writing_lights``) and uploaded once. ``tests/unit/test_frame_cost_lights.py`` holds a frame of listed lights to no pseudo-inverse and a frame
+camera are written to the light block together (``frameblocks.writing_lights``) and uploaded once. ``tests/unit/tooling/test_frame_cost_lights.py`` holds a frame of listed lights to no pseudo-inverse and a frame
 that moves 16 lights to 3 writes of the block.
 
 .. _guide-performance-cpu:
@@ -632,7 +632,7 @@ for a frame with traced shadows and occlusion, ``taau`` at half scale and bloom:
 Pass 0 is the depth prepass, which has no colour attachment. Pass 1 is the traced shadow mask at the render size (32 of 64, the half scale). Pass 2 is the fill that clears the scene target to the background
 (``encode_fill``, opened from ``draw_frame``). Pass 3 is the lit pass: six extra attachments, which are the G-buffer, and the depth held from the prepass. Passes 4 to 7 are the occlusion's trace at a quarter of the pixels,
 the guides its filter reads, the filter and the apply. Pass 8 is the temporal resolve at the output size, a compute pass on a Vulkan device, which also writes the bloom's bright pass (the extra target of the listing), and passes 9 to 19 are ten blurs (a glow target under 160 texels takes the blur one application at a time) and the composite.
-The test (``tests/unit/test_guide_performance.py``) holds the order of the prepass, the mask, the lit pass, the resolve and the composite, and the sizes.
+The test (``tests/unit/tooling/test_guide_performance.py``) holds the order of the prepass, the mask, the lit pass, the resolve and the composite, and the sizes.
 
 The pass order is also drawn. ``docs/guide/frame-passes.json`` holds the passes one frame of the hero recorded. ``python -m docbuild.framegraph --record docs/guide/frame-passes.json`` draws the hero
 on the software device with the bounce light on, and ``python -m docbuild.framegraph --write`` makes the diagram and the table from the recording. The catalogue in ``docbuild/framegraph.py`` names every recorded pass, its group, what it reads and writes, and its chapter of this guide. A pass the catalogue
@@ -1001,7 +1001,7 @@ A pass that keeps a texture across passes makes it readable in four steps (the p
 #. Add a line to ``TARGETS`` in the place of the frame order: ``_t(name, holds, size, view, owner)``. ``holds`` names each channel and its units. ``view`` is one of the views above. A texture whose
    channels no view draws needs a new branch in ``draw``, with a legend.
 
-Then add a case to ``tests/unit/test_frame_debug_targets.py``: draw a small scene with the option on, assert that the name is in ``names(context)``, that ``read`` has the size the catalogue gives, and that the
+Then add a case to ``tests/unit/passes/test_frame_debug_targets.py``: draw a small scene with the option on, assert that the name is in ``names(context)``, that ``read`` has the size the catalogue gives, and that the
 name is absent with the option off.
 
 .. _guide-performance-figures:
@@ -1085,11 +1085,11 @@ Mesa documents ``LP_NUM_THREADS`` as the number of rendering threads of llvmpipe
 
 .. code-block:: console
 
-   LP_NUM_THREADS=2 nice -n 10 python -m pytest tests/unit/test_vulkan_ray_shadows.py -q -p no:cacheprovider -n 0
+   LP_NUM_THREADS=2 nice -n 10 python -m pytest tests/unit/backends/vulkan/test_vulkan_ray_shadows.py -q -p no:cacheprovider -n 0
 
 A picture that differs between the two devices has one of three causes. The shader does something the specification leaves undefined (an uninitialised read, a missing barrier), the GPU's driver has a fault, or the picture depends on
 a thing that is device-specific, such as the order of float additions. The first is the engine's. A hash made of integer arithmetic matches across devices, and a sine of a large number does not
-(``docs/testing.rst``, :ref:`testing-software-rasteriser`). The parity suites hold desktop GL on llvmpipe and Vulkan on lavapipe to 2 of 255 for most scenes (``tests/unit/test_vulkan_parity.py``).
+(``docs/testing.rst``, :ref:`testing-software-rasteriser`). The parity suites hold desktop GL on llvmpipe and Vulkan on lavapipe to 2 of 255 for most scenes (``tests/unit/backends/vulkan/test_vulkan_parity.py``).
 
 .. _guide-performance-validation:
 
@@ -1107,7 +1107,7 @@ warning and runs without it. A test reads the list:
 
 ``OPENGLCONTEXT_VULKAN_VALIDATION_FEATURES=sync`` also enables the layer's synchronization validation. It reports a hazard where one command writes memory that another reads or writes with no barrier between them,
 which the driver does not report and which gives a picture that is wrong on one GPU and right on another. The layer documents the setting as ``validate_sync`` in its ``syncval_usage.md`` guide. A name that is no feature raises
-an error that lists the ones that are. ``tests/unit/test_vulkan_audit.py`` holds two copies into one buffer with no barrier between them as reported.
+an error that lists the ones that are. ``tests/unit/backends/vulkan/test_vulkan_audit.py`` holds two copies into one buffer with no barrier between them as reported.
 
 The layer's other mode, GPU-assisted validation, instruments the shaders to check descriptor and buffer accesses at run time. The engine does not enable it. The layer's own settings turn it on for any Vulkan program, with
 a cost the layer's guide calls large, and it was not tried with this engine.
@@ -1221,7 +1221,7 @@ The checklist runs from the cheapest check to the dearest. Each step either find
 #. Shrink the scene. Remove shapes, lights and materials until the fault is in one. A fault that stays at 64 by 64 can be debugged on the software device in seconds.
 #. Run the validation layer with the synchronization checks and the audit (:ref:`guide-performance-validation`, :ref:`guide-performance-audit`). A message from either is a rule that the pass broke.
 #. Capture the frame in a frame debugger (:ref:`below <guide-performance-tools>`) when the question is what one shader invocation read.
-#. Write the test before the fix: a small scene that draws the fault, with the target and the value that proves it (``tests/unit/test_frame_debug_targets.py`` is the pattern).
+#. Write the test before the fix: a small scene that draws the fault, with the target and the value that proves it (``tests/unit/passes/test_frame_debug_targets.py`` is the pattern).
 
 .. _guide-performance-tools:
 

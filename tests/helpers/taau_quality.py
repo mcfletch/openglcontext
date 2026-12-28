@@ -1,4 +1,4 @@
-"""What more than one test module takes from ``tests/unit/test_taau_quality.py``."""
+"""What more than one test module takes from ``tests/unit/passes/test_taau_quality.py``."""
 
 import numpy as np
 from PIL import Image

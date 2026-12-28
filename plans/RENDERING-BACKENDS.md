@@ -291,7 +291,7 @@ A backend module may import its own API binding and `common`; it may not import 
 backend. GL and GLES may share logic only through `common`, which is how they stay
 independent. `OpenGL`, `OpenGL.GL*`, `wgpu` imports are refused in `OpenGLContext/` outside `backends/` by
 the `oglc-check` rule OGC171 (a `boundary` scope and `per-file-ignores`, with the allowed
-modules between markers in `pyproject.toml`) and by `tests/unit/test_backend_boundary.py`.
+modules between markers in `pyproject.toml`) and by `tests/unit/backends/test_backend_boundary.py`.
 Ruff's banned-api list does not name an API, because a per-file ignore of TID251 also turns
 off its `os.environ` and `urllib` checks. Each seam shrinks the list. A package
 not yet moved is on the list; a package off the list cannot regress.
@@ -745,7 +745,7 @@ taken: the second copy would exist anyway as a generated translation, with a too
 author and what runs, and a WGSL error would point into generated text. The shaders change
 rarely, so keeping two readable sources in step costs less than that.
 
-Drift between the two is held by the parity scenes in `tests/unit/test_webgpu_parity.py`:
+Drift between the two is held by the parity scenes in `tests/unit/backends/webgpu/test_webgpu_parity.py`:
 the same scene on GL and WebGPU, largest channel difference 1 of 255. A change to the
 lighting model, a material channel or a display step in either shader needs a scene that
 exercises it and a matching change in the other.
@@ -788,7 +788,7 @@ Shape of the work:
 
 Done, and checked on Linux with Mesa llvmpipe through EGL surfaceless:
 
-- `tests/unit/test_gles_without_desktop_gl.py` runs a child process that installs the guard before
+- `tests/unit/backends/test_gles_without_desktop_gl.py` runs a child process that installs the guard before
   importing OpenGLContext, makes an ES context, and draws 34 scenes (the 21 parity scenes, transmission,
   a glTF load, splat terrain with and without tree canopy, instanced cards, clumps and tree meshes, a
   particle emitter, X3D particle systems of quads and points, three overlay scenes), picks, checks that a settled frame makes no GL objects, uploads or compiles, and
@@ -1100,7 +1100,7 @@ What was found, in the order it was measured:
    (`ALL_LAYERS`, `glFramebufferTexture`, the `framebuffer_texture` feature) and draws each layer with its contents kept. The array's layers
    hold nothing afterwards, so two casting lights, kept far cascades (`shadowFarInterval` above 1) and OpenGL ES 3.0 and 3.1 (which have no
    `glFramebufferTexture`) clear each layer as it is drawn, as before. The picture is the per-layer picture to the last bit
-   (`tests/unit/test_shadow_clear.py`, one light and two). One texture for each cascade (`sampler2DShadow` for each) and the atlas were not built:
+   (`tests/unit/passes/test_shadow_clear.py`, one light and two). One texture for each cascade (`sampler2DShadow` for each) and the atlas were not built:
    they read as fast as the whole clear, and need a change to `_shadow_inc.glsl`, a texture unit for each map and for each raw PCSS view (ES 3.0 has
    units 4 and 5 for the shadow maps and cubes 6 to 9 beyond them), and the atlas lets the taps at a cascade's edge read its neighbour where the border
    colour answered. That is the maintainer's decision, which would also serve the two-light case.
@@ -1338,7 +1338,7 @@ Branch `final-sweep`, cut from `rendering-backends` at `6a342f9a`. Two suites ra
 
 `tests/unit/test_webgpu_*.py` (42 files): 1717 passed, 78 skipped, 5 xfailed in 18 minutes. The 78 skips are the 26 cases of `test_webgpu_backends.py` for each of the adapters
 `hardware:opengl`, `hardware:metal` and `hardware:d3d12`, which this machine does not have. The 5 xfails are the 4 gaps of wgpu's OpenGL backend on the `software:opengl` pairing (`OPENGL_GAPS`: soft spot shadow, one layer, a rendered texture of its depth, a volume behind an opaque box) and the one driver gap (no 32-bit float colour target in llvmpipe's OpenGL, for the scatter scene).
-`tests/unit/test_es_parity.py`: 21 scenes passed, and each ES picture equals its desktop GL picture (`LIMITS` is empty and the test allows a mean difference of 0).
+`tests/unit/backends/test_es_parity.py`: 21 scenes passed, and each ES picture equals its desktop GL picture (`LIMITS` is empty and the test allows a mean difference of 0).
 
 The table is every scene of the GL against WebGPU parity suites, 578 of them, drawn by the suite's own `render()` under the suite's fixtures
 (`test_webgpu_parity.py`: 447 scenes, `test_webgpu_layers_parity.py`: 80, `test_webgpu_volume.py`: 51). Differences are in levels of 255 over the pictures' 96 by 96 pixels
@@ -1386,7 +1386,7 @@ Notes on the table:
 Radeon 8060S, 1280 by 720, offscreen EGL for GL and `OPENGLCONTEXT_WEBGPU_ADAPTER=hardware:vulkan` for WebGPU (RADV), `glFinish` or `on_submitted_work_done_sync` after every frame, 80 frames after 20 of warm-up, image-based light off.
 Each cell is the median of 5 processes that alternate GL and WebGPU, each run under the bench lock after a check that the GPU is at most 10% busy; the clock mode (`pp_dpm_sclk` 600 to 1100 MHz) differs from process to process, so the ratio is of
 medians over alternating pairs. Total is the median frame in ms and its minimum, CPU is the median ms of `OnDraw`, wait is the rest of the frame until the GPU is done. The ratio is GL total over WebGPU total.
-The sun shadow rows use `shadows=True` on the light. The harness is `tests/helpers/_layer_frame_harness.py`; its scenes are built from `tests/unit/webgpu_layer_scenes.py`, `webgpu_volume_scenes.py`, `webgpu_water_scenes.py`, `webgpu_mirror_scenes.py` and `tests/gallery/gallery.glb`.
+The sun shadow rows use `shadows=True` on the light. The harness is `tests/helpers/_layer_frame_harness.py`; its scenes are built from `tests/helpers/webgpu_layer_scenes.py`, `webgpu_volume_scenes.py`, `webgpu_water_scenes.py`, `webgpu_mirror_scenes.py` and `tests/gallery/gallery.glb`.
 The three reflection rows are measured after the change of the next section; the others are measured before it, which does not touch them.
 
 Still camera:
@@ -1635,7 +1635,7 @@ by the review's numbers:
 - 1: a thread with no activation answers the backend of the activation a context entered last in the
   process and has not closed, then `OPENGLCONTEXT_API`. The list of entered activations is weak and
   ordered; `close()` drops an entry. A loader thread of an ES process whose context came from its
-  definition no longer imports `OpenGL.GL` (`tests/unit/test_loader_thread_backend.py`). A process
+  definition no longer imports `OpenGL.GL` (`tests/unit/loading/test_loader_thread_backend.py`). A process
   drawing with contexts of two APIs at once gives such a thread the API of the one entered last.
 - 2, 5, 17: `GLStateCache.clear_buffers` with a stencil value forgets the applied state; `set_scissor`, the
   scissor scope and `bind_read_framebuffer` call `before_change` before the call that changes state.
@@ -1727,7 +1727,7 @@ documentation is `docs/renderapi.rst`.
 | 3 | `ShaderDialect` and `render.shading.compileShader`; all 47 shader files compile on ES 3.2; every engine compile goes through it | `backends/gl/dialect.py`, `backends/gles/dialect.py`, `render/shading.py` |
 | 4 | The desktop-only calls of the table above, replaced where the engine makes them | `render/immediate.py`, `render/depthprobe.py` |
 | 5 | Fallbacks: wireframe on ES draws filled, picking depth by a depth probe, RGBA float uploads for RGBA16F, byte uploads for R8 | the passes and nodes named in the commits |
-| 6 | Parity and speed, below | `tests/unit/test_es_parity.py` |
+| 6 | Parity and speed, below | `tests/unit/backends/test_es_parity.py` |
 
 PyOpenGL fixes made on the way: `OpenGL.GLES3` exports ES 3.2 (`8ef46254`), and the ES path no longer
 sends desktop pixel-store state to an ES context (`f96bf753`), which had left a stale `GL_INVALID_ENUM`
@@ -1736,7 +1736,7 @@ intermittent depth-probe failure.
 
 ### Picture parity
 
-`tests/unit/test_es_parity.py` renders 21 scenes on desktop GL and on ES on the same device and
+`tests/unit/backends/test_es_parity.py` renders 21 scenes on desktop GL and on ES on the same device and
 compares the pictures; every scene is pixel-identical (llvmpipe): box, sphere, cone, cylinder,
 two lights, spot light, textured, vertex colours, lines, points, fog, background, shadows,
 transparency, bloom, image-based light, a metallic PBR mesh, transmission, order-independent
@@ -1883,7 +1883,7 @@ array work).
 
 Increment 2026-11-21 (capture): `capture.read_back_buffer`, `capture_to_png` and `SettleCapture` take the context and read
 the window system's frame where it does not draw with GL; the F2 screenshot, `OnSaveImage` and the auto-exit capture
-pass it. The base loop draws `OPENGLCONTEXT_AUTO_EXIT_FRAMES` frames in an offscreen window system (`tests/unit/test_webgpu_capture.py`,
+pass it. The base loop draws `OPENGLCONTEXT_AUTO_EXIT_FRAMES` frames in an offscreen window system (`tests/unit/backends/webgpu/test_webgpu_capture.py`,
 including a subprocess run of a context under the loop).
 
 Increment 2026-11-21 (material maps, branch `wgpu-parity`): a lit draw samples the base colour, metallic-roughness, normal,
@@ -2122,7 +2122,7 @@ Increment 2026-11-21 (zones, branch `wgpu-parity`): per-draw environment layers 
 reads of `pbr_lit.wgsl` ported from `_zone_inc.glsl` and `pbr.frag`), the light masks `ZoneLights` gives, the nodes `ZoneVisibility` hides (`zonelayers.hidden_nodes`, shared with GL's `zoneHiddenAt`), layered probes
 (`Probe.layers`, arrays of the next power of two cubes, `convolve_cube` and `upload_light` into a layer, the probe made again and refilled where a zone needs more) and the captures that fill them
 (`plan_zone_captures`: the GL `CaptureSchedule`, a 128 texel `rgba16float` cube drawn as HDR from the capture centre, convolved in the frame of its last face). A probe's convolution can be recorded into the frame being encoded. A hidden node cast a
-shadow on GL, against `docs/zones-internals.rst`, which says the active view's set stands for the shadows: GL's shadow casters leave it out now (`ShadowMapMixin._shadowCasterRecords`, `tests/unit/test_shadow_casters_zone_hidden.py`). Fourteen parity
+shadow on GL, against `docs/zones-internals.rst`, which says the active view's set stands for the shadows: GL's shadow casters leave it out now (`ShadowMapMixin._shadowCasterRecords`, `tests/unit/passes/test_shadow_casters_zone_hidden.py`). Fourteen parity
 scenes: 1 of 255 except at the hard edge of a zone with no blend (up to 12 pixels, 16 for a zone not enabled). Without the work the dimming scenes differed from GL by up to 99 (mean 17 to 25 over the picture), the capture
 scene by 117 and the light scenes by up to 152. Not done: `ZoneMirrors`, with the planar reflections, and GL's batched classification and slack, so a moved object is classified when it is next drawn.
 
@@ -2131,7 +2131,7 @@ Increment 2026-11-21 (planar reflections, branch `wgpu-parity`): the mirror view
 `reflectiontiles`, `reflection.plan_mirror`); the strategy is the sequential one, a pass for each mirror view, with a default budget of 2 views a frame. A `MirrorState` table (binding 33, 128 bytes, indexed from
 `DrawState.grid_ambient.w`) holds each mirror's lookup, and the atlas is group 3 binding 8: the atlas itself for the main views and a copy made before the frame's mirror views for a mirror seen in a mirror view. A mirror view
 reads the frame's shadow maps through its own camera, and `ZoneMirrors` is the planner's `allowed` (`FrameZones.mirror_allowed`); a capture (generated texture, zone probe) has its mirrors reflect the probe. Seventeen parity scenes
-(`tests/unit/webgpu_mirror_scenes.py`): 2 of 255 except one texel of a sphere's silhouette in the atlas, which one rasteriser covers and the other does not (up to 12 pixels, a difference of up to 129 at the edge of a reflected ball).
+(`tests/helpers/webgpu_mirror_scenes.py`): 2 of 255 except one texel of a sphere's silhouette in the atlas, which one rasteriser covers and the other does not (up to 12 pixels, a difference of up to 129 at the edge of a reflected ball).
 With planar reflections off, so that a mirror shows the probe, the scenes differ from GL by up to 178 (mean 0.95 to 7.4 over the picture; the polished floor 53, the mirror in fog 31). The default budget is a difference from GL on a machine whose strategy draws many views in one submission
 (16 views); the parity scenes set `reflectionViews` to 4 on both. Not done: mirrors reflecting in captures.
 
@@ -2145,14 +2145,14 @@ where the index is a value of the draw. The shader's `FEATURES` override (`webgp
 
 Increment 2026-11-21 (water, branch `wgpu-parity`): a mesh with a `waveStyle` is moved in the vertex stage by the three trains and tilted in the fragment stage by the ripple
 (`waved`, `wave_ripple` of `pbr_lit.wgsl`), from the last two vectors of the draw's state (`webgpustate.wave_rows`, `FEATURE_WAVES`); the shadow depth pass moves it too (`shadow_waved_vertex`, bounds raised
-by `wave_reach`); its planar reflection is the mirror machinery's, and the medium is the exponential fog. Seventeen parity scenes (`tests/unit/webgpu_water_scenes.py`): 1 of 255 over most of the picture, up to 9 on at most 11 pixels, mean 0.09 to 0.53.
+by `wave_reach`); its planar reflection is the mirror machinery's, and the medium is the exponential fog. Seventeen parity scenes (`tests/helpers/webgpu_water_scenes.py`): 1 of 255 over most of the picture, up to 9 on at most 11 pixels, mean 0.09 to 0.53.
 The shadow scenes found a defect on desktop GL: `Shape._render_shader` returned from its shadow branch before `set_wave`, so the depth program never moved water (a sheet that on_gpu moved in the lit pass cast the shadow of the flat sheet,
 mean picture level 21.5 against 28.2 for the same wave built into the vertices), and a wave left set on the depth program by one caster stayed set for the instanced groups of the next frame. The shadow branch sets the wave of every caster now and
-`_renderDepthGroup` clears it (`tests/unit/test_water_shadow.py`, both APIs).
+`_renderDepthGroup` clears it (`tests/unit/world/test_water_shadow.py`, both APIs).
 
 Increment 2026-11-21 (levels of detail and impostors, branch `wgpu-parity`): the pass did not choose the levels of `LOD` and `ScreenCoverageLOD` nodes, so every chain drew its finest level. The choice is
 `passes/levelchoice.py` now (`LevelChoice`, moved out of `FlatPass.chooseLevels` and shared by the GL passes), made once the frame's cameras are bound, with a second walk where a level changed (`WebGPUPass.level_walk`).
-An octahedral impostor is a card in the vertex stage (`FEATURE_CARDS`, `card` row of the state, `octahedral_uv`). Twenty-two parity scenes (`tests/unit/webgpu_lod_scenes.py`): 1 of 255. Without the work the chains differed by up to 172
+An octahedral impostor is a card in the vertex stage (`FEATURE_CARDS`, `card` row of the state, `octahedral_uv`). Twenty-two parity scenes (`tests/helpers/webgpu_lod_scenes.py`): 1 of 255. Without the work the chains differed by up to 172
 and the cards by up to 223. Tessellation levels of procedural geometry (`tessellationLOD`): see the gap list.
 
 Increment 2026-11-21 (skinned wireframe, placements, the millisecond budget and a lightmap with no picture, branch `wgpu-parity`): the `wireframe` and `point` shadings pose a skinned mesh (`vertex_wire_skinned_lines`,
@@ -2170,13 +2170,13 @@ call GL directly.
 Increment 2026-11-22 (layer nodes and terrain, branch `wgpu-layers`): the nodes whose GL objects are their own renderers draw on WebGPU through
 `passes/webgpunodes.py` (the registry of renderers by node class, `NodeFrame`, `NodeDraw`, `UniformRing`, `SharedResources`; `docs/renderapi.rst#webgpu-nodes`),
 which the pass drives for every part, shadow map and capture it draws. `SplatTerrain` and `GroundPatch` are the first (`passes/webgputerrain.py`,
-`shaders/terrain.wgsl`, `shaders/layer_display.wgsl`). Eleven parity scenes (`tests/unit/webgpu_layer_scenes.py`): a close view within 1 of 255, the rest up to
+`shaders/terrain.wgsl`, `shaders/layer_display.wgsl`). Eleven parity scenes (`tests/helpers/webgpu_layer_scenes.py`): a close view within 1 of 255, the rest up to
 6 (9 with the hill curve) with a mean of 0.6 to 1.9, a mip level chosen differently by the two rasterisers for the minified detail layers. Radeon 8060S, 1280 by 720, 257 by 257
 field, four layers, three alternating runs: GL 0.79 ms, WebGPU 0.55 ms; with a sun shadow GL 1.73 ms, WebGPU 1.23 ms. `ground.layer_images`, `ground.shading_texels` and
 `instancedgl.rgba_image` are the decoding both APIs read.
 
 Increment 2026-11-22 (vegetation, compute, branch `wgpu-layers`): the RHI has compute (`Frame.compute_pass()`, `Device.create_compute_pipeline`,
-`ComputePipelineDescription`, the `storage-write` binding and the `compute` stage; `tests/unit/test_webgpu_compute.py`). `InstancedMeshLOD`, `InstancedClumps`
+`ComputePipelineDescription`, the `storage-write` binding and the `compute` stage; `tests/unit/backends/webgpu/test_webgpu_compute.py`). `InstancedMeshLOD`, `InstancedClumps`
 and `InstancedBillboards` draw through `passes/webgpuvegetation.py`, `shaders/vegetation.wgsl` and `vegetation_cull.wgsl`: a set is a storage buffer, each draw of
 it (each part of the frame, each shadow map) has a slot of a visible buffer and an indirect command, one compute pass before the frame's render passes culls
 every slot (`NodeDraw.compute`), and the render pass draws indirect. The cull is `veg_cull.comp`'s test, so the GL and WebGPU culls keep the same instances. Twelve
@@ -2232,7 +2232,7 @@ Increment 2026-11-22 (generated textures, branch `wgpu-final`): the drawing of a
 whose `depthMap` is set after its last drawing makes its grey picture from the depth buffer it kept (`PictureTarget.refresh`). A mirror seen in a drawing reflects the probe on GL too (`_reflection_lookups` is empty while a drawing is made), so that
 item is not a difference. Two parity scenes (a picture and a cube of a shadowed scene) and a test of the late `depthMap`.
 
-Increment 2026-11-22 (the window's surface, branch `wgpu-final`): `WgpuSurface` takes a `context` and `tests/unit/test_webgpu_surface.py` runs it and the `Presenter` over `rendercanvas.offscreen`'s wgpu context (19 tests: capabilities, configure,
+Increment 2026-11-22 (the window's surface, branch `wgpu-final`): `WgpuSurface` takes a `context` and `tests/unit/backends/webgpu/test_webgpu_surface.py` runs it and the `Presenter` over `rendercanvas.offscreen`'s wgpu context (19 tests: capabilities, configure,
 acquire, present, resize both ways, minimised, lost, occluded, vsync, sRGB, close). Review against wgpu-py 0.33 found one defect: a hidden or covered window raises `DrawCancelled` from `get_current_texture`, which the surface took for a lost surface and the presenter
 answered by configuring again; it is `rhi.SurfaceOccluded` now and the frame is skipped. Unshown: the native surface of a real window and the platform's present.
 
@@ -2245,7 +2245,7 @@ Increment 2026-11-22 (compute skeleton, branch `wgpu-skeleton`): a `Crowd` on a 
 (`skinning.ranges_for`: `JointPalette` on GL, the device's `SkinPalette` on WebGPU, which gained `reserve`, `reserved_base` and a copy of the filled ranges on the device when it grows, `Frame.copy_buffer`).
 `PBRMesh.skin_is_computed` makes `WebGPUPass.joint_base` read a filled range and not write it. The blend binds ten storage buffers, so a device whose `storage_stage_limit` is under ten keeps it on the processor.
 Compute dispatch on WebGPU is the RHI's compute pass, as the vegetation cull uses it; `render/programs.py` is the GL family's. Palettes and poses against numpy: 6e-8 over 57 joints and 5e-7 over a shallow rig, 1.3e-7 for blended rotations
-(two clips, linear and cubic spline, a masked layer), and a mesh node inside the rig (a rotation, a non-uniform scale) within 1e-4 of float64 (`tests/unit/test_webgpu_skeleton.py`, 27 tests); the picture of a posed crowd matches the processor path within 2 of 255.
+(two clips, linear and cubic spline, a masked layer), and a mesh node inside the rig (a rotation, a non-uniform scale) within 1e-4 of float64 (`tests/unit/backends/webgpu/test_webgpu_skeleton.py`, 27 tests); the picture of a posed crowd matches the processor path within 2 of 255.
 Crowd of skinned figures (57 joints, 4096 vertices, 640 by 360, Radeon 8060S, `tests/helpers/_crowd_api_perf_harness.py`, median of three alternating runs of 60 frames, `Crowd.update` plus the draw to the end of the GPU's work), update and draw in ms:
 GL 100 figures: skeleton on the processor 3.9 + 8.1 = 11.9, on the GPU 1.1 + 7.3 = 8.5; GL 1000 figures: 24.4 + 41.5 = 66.4 and 9.3 + 35.7 = 44.9.
 WebGPU 100 figures: 4.1 + 109.2 = 113.2 and 1.3 + 25.6 = 26.9; WebGPU 1000 figures: 27.8 + 1032.6 = 1061 and 10.5 + 243.5 = 254.
@@ -2272,7 +2272,7 @@ The Python that is left is about 12 microseconds a figure: the shape's matrix, s
 A frame with picking, a LocalFog, ClipPlanes, zones, the wireframe or a capture draws each shape as a draw of its own, as before.
 Non-crowd scenes (150 spheres and a floor, 1280 by 720, CPU time of `OnDraw`, median of three alternating runs, commit before against commit after): no shadows 1.24 to 0.82 ms, a sun shadow 2.94 to 1.80 ms, with 3000 points, 200 lines and five texts 1.50 to 1.11 ms.
 Parity against desktop GL (llvmpipe and lavapipe): the two added `SKIN_SCENES` (six bars of one build in poses of their own, their shadows) within 1 of 255, and the instanced draws equal the draws one at a time within 1 of 255.
-`tests/unit/test_hanim_nodes.py::test_the_skin_is_drawn_where_the_pose_puts_it` fails for `pbr-core-0` and `vrml97-core-1` on llvmpipe at the commit the work started from and after it.
+`tests/unit/x3d/test_hanim_nodes.py::test_the_skin_is_drawn_where_the_pose_puts_it` fails for `pbr-core-0` and `vrml97-core-1` on llvmpipe at the commit the work started from and after it.
 
 Increment 2026-11-22 (generated textures in a stack of layers, branch `wgpu-skeleton`): a frame of parts (a `LayerSet`, several views) binds its cameras and turns its Billboards (`WebGPUPass.stage_stack`) before the generated textures
 are planned, as GL's `prepareViews` does before `renderGeneratedTextures`; the drawings had been planned first and showed the Billboards turned for the previous frame's camera, 229 of 255 off GL in the frame that moves the camera.
@@ -2281,7 +2281,7 @@ Three parity scenes (`a billboard in a picture in a layer set` within 1 of 255, 
 `WebGPUPass.prepare_stack` takes the walk and NavigationInfo `stage_stack` answers. The gap list of `docs/renderapi.rst#webgpu-gaps` is now the native surface of a GLFW window.
 
 Increment 2026-11-22 (WebGPU on each wgpu backend, branch `wgpu-backends`): `OPENGLCONTEXT_WEBGPU_ADAPTER` and the definition's `webgpuAdapter` take `hardware`, `software`,
-`vulkan`, `opengl` (`gl`, `gles`), `metal`, `d3d12` and device-name text joined by `:`. `tests/unit/test_webgpu_backends.py` draws 26 parity scenes on each pairing the machine has and
+`vulkan`, `opengl` (`gl`, `gles`), `metal`, `d3d12` and device-name text joined by `:`. `tests/unit/backends/webgpu/test_webgpu_backends.py` draws 26 parity scenes on each pairing the machine has and
 compares them with desktop GL; the OpenGL backend of wgpu (llvmpipe and radeonsi, headless on surfaceless EGL) runs them with these changes: the lit pipelines are made without the
 texture layers where the stage binds 16 sampled textures (22 needed), arrays and cubes get the layer count that names their view dimension, the environment probe reads the level above by
 direction, and the soft shadow blocker search, the volume march's depth, the `depthMap` picture, the scatter buffer and the pick targets have stated fallbacks. The table of what each backend
@@ -2440,7 +2440,7 @@ Red and green, 4 cycles per run, software adapter, real Wayland window: with `te
 
 ## One device interface (branch `device-unify`, cut from `rendering-backends` at `e8be8cc2`, 2026-11-24)
 
-`render/device.py` is the one device interface. `renderapi/rhi.py` is deleted. `tests/unit/test_device_interface_duplicates.py` fails when a module of `render`, `renderapi` or `backends/webgpu` defines a class that `render/device.py` defines (23 names shared before).
+`render/device.py` is the one device interface. `renderapi/rhi.py` is deleted. `tests/unit/backends/test_device_interface_duplicates.py` fails when a module of `render`, `renderapi` or `backends/webgpu` defines a class that `render/device.py` defines (23 names shared before).
 
 ### Which interface survived
 
@@ -2467,7 +2467,7 @@ Red and green, 4 cycles per run, software adapter, real Wayland window: with `te
 - Review finding A10: `BlendState.alpha_operation` reaches wgpu as the alpha channel's own operation (the device used the colour operation for both); a blend with MAX for alpha and ADD for colour is made. A fractional `DepthState.bias` raises `DeviceUnavailable`; it was truncated by `int()`.
 - A16: `backends/webgpu/resources.py` (189 lines) and 270 of the 333 lines of `targets.py` are deleted with `WebGPUBackend.resources` and `create_device`. `begin_pass` stays, because every colour, scatter, weighted, pick and shadow pass of `WebGPUPass` begins through it; it yields the encoder, sets the rect with `set_area` and refuses attachments of different sizes or of the wrong kind of texel. `test_render_resources_shared.py` ran the shared resource tests on WebGPU through that adapter; it now runs on `gl` and `gles`.
 - A20: the docstring of the duplicates test said `render.device` was used by the GL-family backends; the module is the enums and descriptions they use, and now also the classes `WebGPUDevice` implements. The GL-family `PointRead` is a `Readback`.
-- `_LossWatch` (review finding A14). wgpu logs `DEVICE LOST!` and `The WGPU device was lost (<reason>):` with no device in either record. The thread name is not a handle: wgpu calls the callback on the thread that made the failing call, which is any thread of the process. Each open device is now a suspect with the reason, and at its next call or read of `lost` it makes a 4-byte buffer; a lost device refuses it with `Parent device is lost` and is marked, a device that makes it is not. Measured with wgpu 0.33.0: after `GPUDevice.destroy`, `create_buffer` and `queue.write_buffer` raise `GPUValidationError`, and `queue.submit` aborts the process (`Error in wgpuQueueSubmit ... Parent device is lost`, exit 134). The check runs in `_alive`, which `submit` calls first, so a reported loss raises `DeviceClosed` there. The gap is a loss between the check and the submit, and a loss that wgpu does not log before the submit. `tests/unit/test_webgpu_device_loss.py` makes real losses with `destroy`, shows that of two open devices only the destroyed one is marked, and checks the two records' wording against the installed wgpu in a process of its own: wgpu logs the reason record in full for the first ten losses of a process and then only its first line, and `DEVICE LOST!` every time, which is why the first record alone makes a device a suspect. `_alive` tests one flag where it tested two attributes.
+- `_LossWatch` (review finding A14). wgpu logs `DEVICE LOST!` and `The WGPU device was lost (<reason>):` with no device in either record. The thread name is not a handle: wgpu calls the callback on the thread that made the failing call, which is any thread of the process. Each open device is now a suspect with the reason, and at its next call or read of `lost` it makes a 4-byte buffer; a lost device refuses it with `Parent device is lost` and is marked, a device that makes it is not. Measured with wgpu 0.33.0: after `GPUDevice.destroy`, `create_buffer` and `queue.write_buffer` raise `GPUValidationError`, and `queue.submit` aborts the process (`Error in wgpuQueueSubmit ... Parent device is lost`, exit 134). The check runs in `_alive`, which `submit` calls first, so a reported loss raises `DeviceClosed` there. The gap is a loss between the check and the submit, and a loss that wgpu does not log before the submit. `tests/unit/backends/webgpu/test_webgpu_device_loss.py` makes real losses with `destroy`, shows that of two open devices only the destroyed one is marked, and checks the two records' wording against the installed wgpu in a process of its own: wgpu logs the reason record in full for the first ten losses of a process and then only its first line, and `DEVICE LOST!` every time, which is why the first record alone makes a device a suspect. `_alive` tests one flag where it tested two attributes.
 
 ### Cost
 
@@ -2534,7 +2534,7 @@ Two causes were the engine's:
 - `TestGlass::test_a_software_adapter_blends_glass_by_default` and the software-sky test name `webgpuAdapter='software'`: the test was written for lavapipe and asked for the default adapter, which is RADV here (`transmission_mode()` was `full`).
 - `chooseConfig` of `windowsystem/egl.py` reads up to 64 configs and takes the first whose colour channels are the widths asked for.
 - `texGenHash` of `_texgen_inc.glsl`, `tex_gen_hash` of `pbr_lit.wgsl`, `pixelJitter` of `volume.frag` and `pixel_jitter` of `volume.wgsl` hash with 32-bit integer arithmetic (a multiplicative combine of the cell's integers and a two-round xorshift-multiply finaliser, the top 24 bits as a float).  `noise generators` drawn on radeonsi GL and on llvmpipe GL differ by at most 1 (mean 0.06, 225 and 1142 pixels before); radeonsi GL and RADV are identical; the pick of the maximum projection is the same node at all 25 points on both GL devices and both WebGPU adapters.
-- `tests/unit/test_webgpu_device_agreement.py`: the noise scene and the pick drawn on the GPU and on the CPU rasteriser, and every shader scanned for a hash made of a sine.  `tests/unit/test_scene_software.py`: the settings and the keyword.  `tests/unit/test_eglcontext.py`: the channel widths of a config on each device.
+- `tests/unit/backends/webgpu/test_webgpu_device_agreement.py`: the noise scene and the pick drawn on the GPU and on the CPU rasteriser, and every shader scanned for a hash made of a sine.  `tests/unit/tooling/test_scene_software.py`: the settings and the keyword.  `tests/unit/context/test_eglcontext.py`: the channel widths of a config on each device.
 
 Red and green: the agreement tests failed on the four sine hashes (`noise generators` on GL and on WebGPU, the GL pick, four shader scans) and pass with the integer hashes; the EGL widths failed with `[10, 10, 10]` on both devices and pass with `[8, 8, 8]`; `test_scene_software.py` fails 9 of 9 without the keyword.  The preflight's 58 failures pass on the GPU machine (916 passed in the parity, layer, volume, pass, EGL and agreement files, and the same files pass on llvmpipe and lavapipe offscreen).
 

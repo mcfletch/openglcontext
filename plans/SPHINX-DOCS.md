@@ -59,7 +59,7 @@ script (left out at the top level). `tutorial-code` is Sphinx's `code-block`
 with that option added, and puts the indent back on every non-blank line before
 highlighting; it is `docs/_ext/oglc_tutorials.py`, registered in
 `docs/conf.py`. A tab in a piece's indent counts as eight columns, as Python
-reads it. `tests/unit/test_docbuild.py` builds a generated page with Sphinx and
+reads it. `tests/unit/tooling/test_docbuild.py` builds a generated page with Sphinx and
 checks the columns the code comes out at.
 
 The code links the modules, classes and functions the script imports.
@@ -73,8 +73,8 @@ something else. A name is looked up as written in the Python domain and the
 intersphinx inventories, then under the module the imported object reports as its
 own, so a name one package re-exports links to the page of the module that defines
 it. A name with no page is left as the highlighter wrote it. `from m import *`
-binds the public names `m` exports. `tests/unit/test_codelinks.py` and
-`tests/unit/test_tutorial_extension.py` hold it.
+binds the public names `m` exports. `tests/unit/tooling/test_codelinks.py` and
+`tests/unit/tooling/test_tutorial_extension.py` hold it.
 
 ## A path's introduction
 

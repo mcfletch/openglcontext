@@ -128,7 +128,7 @@ branch deleted**: the whole `browser/` package (15 modules + 12 test scripts +
 
 `gzpickle` is the one that matters. It was removed *because* it called
 `pickle.load` on `.pkl`/`.pkl.gz` scene data, and
-`tests/unit/test_gzpickle_removed.py` asserts the module no longer imports. That
+`tests/unit/loading/test_gzpickle_removed.py` asserts the module no longer imports. That
 test passes against the source tree while the shipped artifact would put the
 module back — so the security fix does not reach users, and the test that is
 supposed to hold it cannot see the failure.
@@ -434,7 +434,7 @@ Recorded so the next review does not re-derive them:
 * **glTF resolver adoption is complete**: `loader`, `accessors`, `textures`,
   `meshes`, `materials`, `animation`, `scene`, `draco`, `environment_sky` and
   `samples` all route through `resolver.py`.
-* **The removals left no dangling references**, and `tests/unit/test_gzpickle_removed.py`
+* **The removals left no dangling references**, and `tests/unit/loading/test_gzpickle_removed.py`
   and `test_shader_cleanup_sources.py` hold them.
 * **All ten console-script entry points** resolve to a module with a `main`.
 * **No copyleft contamination**, no hardcoded developer paths, no debug flags
@@ -465,7 +465,7 @@ anyway. `Resolver.fetch` is deliberately *not* used: it memoises bytes per
 document, which for a streaming tileset of thousands of tiles would hold the
 whole dataset in RAM. The root URI a user names is still unrestricted, since it
 came from the command line and not from a document.
-`tests/unit/test_tiles3d_fetch_security.py`, 19 tests: the three reproductions
+`tests/unit/loading/test_tiles3d_fetch_security.py`, 19 tests: the three reproductions
 from [B1](#b1), a symlink that leaves the tileset directory, the cache
 permissions, and the same-origin cases that must keep working. One reproduction
 turned out to be safe already and its test now records why —
@@ -478,7 +478,7 @@ artifact against the tree it was built from and fails on any member the tree no
 longer has. That is the general form of the bug rather than a list of names, so
 it catches the whole class. Run against the contaminated wheel it reported 74
 files — including seven `OpenGLContext/audio/*` modules left from the
-`omi_audio` split that this review had not spotted. `tests/unit/test_release_artifact_check.py`
+`omi_audio` split that this review had not spotted. `tests/unit/tooling/test_release_artifact_check.py`
 covers wheels, sdists, generated metadata and root files.
 
 **B4 — the changelog.** Retitled to 3.0.0a1 with an entry for the release: the
@@ -672,7 +672,7 @@ ImportError: cannot import name 'create_shader_geometry'
 ```
 
 No such function exists anywhere in the tree. The module ships in the wheel and
-raises for anyone who imports it. `tests/unit/test_shaderpass.py:349` carries
+raises for anyone who imports it. `tests/unit/passes/test_shaderpass.py:349` carries
 `@unittest.skip("shadershape module has broken import - pending implementation")`,
 so the suite records the breakage rather than reporting it — it is one of the
 seven skips in a full run. Found by the documentation build, which imports every
@@ -695,7 +695,7 @@ needs nothing.** It was then a silent no-op, so a shape statically classed opaqu
 but found transparent at render time was dropped for the frame. It now records
 `(matrix, renderPath, shape)` and `_renderDeferredTransparent` replays it, drained
 from both `_flat.renderTransparent` and `flatcompat.renderTransparent`, with five
-tests in `tests/unit/test_deferred_transparent.py`.
+tests in `tests/unit/passes/test_deferred_transparent.py`.
 
 Its use of `glLoadMatrixf` — meaningless in a core profile — is correct here
 rather than a latent core-profile bug: `Shape.Render` returns into

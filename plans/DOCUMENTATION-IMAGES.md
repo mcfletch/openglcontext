@@ -137,7 +137,7 @@ produced this picture yet.
 
 | Page | Add | State |
 |---|---|---|
-| `shadows.html` | Acne and the same scene biased; PCF against PCSS at the same edge; a cascade-split view | **New** — the scenes are already built, in `tests/unit/test_shadow_bias_gl.py` and `tests/shadow_spot.py` |
+| `shadows.html` | Acne and the same scene biased; PCF against PCSS at the same edge; a cascade-split view | **New** — the scenes are already built, in `tests/unit/passes/test_shadow_bias_gl.py` and `tests/shadow_spot.py` |
 | `pbr.html` | `pbr` gallery under *Most of a PBR material comes down to a colour and two dials* | Have (`Compare*`) |
 | `ubershader.html` | The same gallery, one slide per section as each feature is introduced | Have |
 | `water.html` | Still, flowing and choppy side by side; a shot from under the surface | **New** — `tests/water_demo.py` takes the style |
@@ -281,7 +281,7 @@ tools/doc_images.py --write-galleries    # rewrite the gallery blocks in the pag
 
 ## Keeping it honest
 
-New in `openglcontext/tests/unit/test_doc_images.py`, none of it needing a GL
+New in `openglcontext/tests/unit/tooling/test_doc_images.py`, none of it needing a GL
 context:
 
 - Every `<img src=…>` under `docs/` resolves to a file that exists. Tutorial
@@ -349,7 +349,7 @@ meets first.
 - `README.md` leads with a render and carries a six-picture table.
 - `docs/images/ATTRIBUTION.md` records the terms on everything in a picture, and
   the models deliberately kept out.
-- `tests/unit/test_doc_images.py` — twelve cases, no GL: every `<img>` resolves,
+- `tests/unit/tooling/test_doc_images.py` — twelve cases, no GL: every `<img>` resolves,
   carries `alt`, and declares the size the file actually is; the manifest and the
   managed directories agree; every gallery is declared, has slides that exist,
   and shows its first one without JavaScript.

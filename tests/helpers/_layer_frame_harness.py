@@ -32,7 +32,7 @@ import numpy as np
 
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.testing.scenes import scene_context
-from tests.unit import webgpu_layer_scenes as layers
+from tests.helpers import webgpu_layer_scenes as layers
 
 WARMUP = 20
 FRAMES = 80
@@ -147,7 +147,7 @@ def splats(count):
 
 def volume(style):
     """A ball of 128 voxels a side drawn in one of five styles."""
-    from tests.unit import webgpu_volume_scenes as volumes
+    from tests.helpers import webgpu_volume_scenes as volumes
 
     ball = volumes.ball
     volumes.ball = lambda _size=24, radius=0.38: ball(128, radius)
@@ -186,19 +186,19 @@ def spheres_with_sun(shadows=True):
 
 
 def water_scene():
-    from tests.unit import webgpu_water_scenes as water
+    from tests.helpers import webgpu_water_scenes as water
 
     return water.a_lake_to_the_horizon()
 
 
 def river_scene():
-    from tests.unit import webgpu_water_scenes as water
+    from tests.helpers import webgpu_water_scenes as water
 
     return water.a_river()
 
 
 def mirror_scene():
-    from tests.unit import webgpu_mirror_scenes as mirrors
+    from tests.helpers import webgpu_mirror_scenes as mirrors
 
     return mirrors.a_mirror_on_the_wall()
 

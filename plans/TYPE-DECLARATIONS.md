@@ -46,19 +46,19 @@ machine with no GL and covers a node whose implementation module will not
 import there. It unrolls the `for suffix in (...)` loop that registers the
 shader uniform families, and declares each of those as the subclass it is,
 since they are built with `type()` and have no class to import.
-`tests/unit/test_basenodes_stub.py` holds the file to the registry.
+`tests/unit/tooling/test_basenodes_stub.py` holds the file to the registry.
 
 `__all__` is spelled out as a literal rather than declared as a bare
 `List[str]`: a checker can only expand a star import against a literal, and
 without that the stub declared 107 names that `import *` still could not reach.
 
 Both `py.typed` and `scenegraph/*.pyi` are declared as package data, and
-`tests/unit/test_packaging_metadata.py` builds a wheel and looks inside it —
+`tests/unit/tooling/test_packaging_metadata.py` builds a wheel and looks inside it —
 a pattern that matches a file in the checkout can still miss the distribution.
 
 ### Python 2 is gone
 
-`tests/unit/test_code_health_py2.py` guards sixteen spellings at source level.
+`tests/unit/tooling/test_code_health_py2.py` guards sixteen spellings at source level.
 Some of them raise the moment their line runs; the quiet one is worse — Python 3
 never calls `__getslice__`, so a class defining one to keep its own type across
 a slice hands back a plain list instead, losing every method on it.

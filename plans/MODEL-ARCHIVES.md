@@ -40,7 +40,7 @@ the archive as they read a loose file. `oglc-view` already did, through
 
 ## Tests
 
-`tests/unit/test_loader_archives.py` (Loader and SceneLoader, zip and tar.gz,
+`tests/unit/loading/test_loader_archives.py` (Loader and SceneLoader, zip and tar.gz,
 sidecars beside the member, `#member`, a choice listed, a member that is not
 there, a member climbing out, an archive in an archive, options reaching the
 member's reader, a `.glb` and a `.gltf` with an external `.bin`, bytes refused,

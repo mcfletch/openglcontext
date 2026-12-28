@@ -327,7 +327,7 @@ lag and the loss of anything that was not on screen. A mirror facing a mirror ga
 ``eye_to_previous`` gives the matrix from this frame's eye space to the previous clip space. The same history serves the screen-space bounce
 light.
 
-Tests of the screen-space path are in ``tests/unit/test_webgpu_screen_space_reflections.py`` (the pyramid's values, a floor that shows a stripe,
+Tests of the screen-space path are in ``tests/unit/backends/webgpu/test_webgpu_screen_space_reflections.py`` (the pyramid's values, a floor that shows a stripe,
 no reflection past the roughness limit, no history on a first frame) and ``test_screen_space_reflections_frame.py`` (the options on a
 device that cannot render to R32F).
 
@@ -464,7 +464,7 @@ history rejection. The blend weight of the new frame is ``NEW_FRAME`` = 0.3 whil
 Two textures ``filtered0`` and ``filtered1`` alternate as write target and history, so the pass never reads the texture it writes. A resize
 resets the history. ``screenreflections.FILTER`` = False switches the filter and the accumulation off for measuring. A rough floor
 under 20 small bright bulbs differs from the mean of 32 frames of the same view by 0.75 levels of 255 with the filter and 28 levels without
-(``tests/unit/test_vulkan_reflection_noise.py``, quoted in :ref:`vulkan-ray-reflections`).
+(``tests/unit/backends/vulkan/test_vulkan_reflection_noise.py``, quoted in :ref:`vulkan-ray-reflections`).
 
 .. figure:: ../images/frame/reflections.filtered.jpg
    :alt: The filtered reflection colour of the showcase hero frame at half size
@@ -684,7 +684,7 @@ The debug targets are read with ``OpenGLContext.passes.device.debugtargets`` (se
 ``PassLog.attach(context.windowsystem.device)`` lists the passes of each frame. A target that is missing from ``names`` says the pass did not run:
 the option is off, the device cannot run it, or a first frame has no history. The tests that hold these passes:
 
-* ``tests/unit/test_webgpu_screen_space_reflections.py`` and ``test_screen_space_reflections_frame.py`` (screen space),
+* ``tests/unit/backends/webgpu/test_webgpu_screen_space_reflections.py`` and ``test_screen_space_reflections_frame.py`` (screen space),
 * ``test_vulkan_ray_reflections.py``, ``test_vulkan_reflection_noise.py``, ``test_vulkan_clearcoat_reflections.py`` and ``test_vulkan_traced_edges.py`` (traced),
 * ``test_slang_screen_passes.py`` (the pyramid pair).
 
@@ -890,7 +890,7 @@ Options of the pair
 
 Occlusion is the last correction. With ``occlusion.method='rays'`` on and ``reflections.method='rays'`` off, a metal surface that mirrors something that hides the sky from it goes dark: occlusion
 scales its specular probe light, and no reflection puts the object back. Turn the two on together (:ref:`vulkan-ray-occlusion`). The tests are
-``tests/unit/test_webgpu_ambient_occlusion.py`` and ``test_ambient_occlusion_frame.py`` (the search and the correction) and
+``tests/unit/backends/webgpu/test_webgpu_ambient_occlusion.py`` and ``test_ambient_occlusion_frame.py`` (the search and the correction) and
 ``test_vulkan_ray_occlusion.py`` (traced).
 
 Cost

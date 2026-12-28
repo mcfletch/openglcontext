@@ -1,4 +1,4 @@
-"""What more than one test module takes from ``tests/unit/test_vegetation_cull_gl.py``."""
+"""What more than one test module takes from ``tests/unit/world/test_vegetation_cull_gl.py``."""
 
 import numpy as np
 import types

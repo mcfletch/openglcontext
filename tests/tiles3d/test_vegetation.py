@@ -27,7 +27,7 @@ def _planted(instance):
     A scatter seats its prototype so the plant's foot rather than its origin
     lands on the surface, which puts one shared lift between the per-instance
     transform and the prototype -- see
-    ``tests/unit/test_scattered_plants_stand_on_the_ground.py``.
+    ``tests/unit/world/test_scattered_plants_stand_on_the_ground.py``.
     """
     return instance.children[0].children[0]
 

@@ -63,7 +63,7 @@ whole stub from those registrations:
    python scripts/write_basenodes_stub.py            # write it
    python scripts/write_basenodes_stub.py --check    # exit non-zero if out of date
 
-``tests/unit/test_basenodes_stub.py`` fails when the stub disagrees with the
+``tests/unit/tooling/test_basenodes_stub.py`` fails when the stub disagrees with the
 registry, so the test suite catches a node added without regenerating the
 stub. The script reads the registrations without importing the node modules,
 so it runs on a machine with no GL and includes nodes whose modules cannot be

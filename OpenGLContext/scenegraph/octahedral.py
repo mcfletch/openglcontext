@@ -22,8 +22,8 @@ Two layouts, and a chain says which it used:
 
 Nothing here touches GL. The baker lays out its views with this module, and
 ``octahedralUV`` in ``pbr.vert`` is the same arithmetic in GLSL, which the
-shader reads them back with. ``tests/unit/test_octahedral_mapping.py`` tests
-this module, and ``tests/unit/test_octahedral_impostor_gl.py`` renders an
+shader reads them back with. ``tests/unit/scenegraph/test_octahedral_mapping.py`` tests
+this module, and ``tests/unit/world/test_octahedral_impostor_gl.py`` renders an
 impostor and checks that the shader picks the tile this module names.
 
 Reference:

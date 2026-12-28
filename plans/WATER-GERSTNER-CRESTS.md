@@ -23,7 +23,7 @@ a style has a `crest`:
   crest and the plan is pinched. `wave_fold` measures it, and the traced
   water draws foam where it is 0.12 and more.
 - GLSL, Slang and NumPy read the same tables, and
-  `tests/unit/test_water_agree.py` holds the shaders to NumPy.
+  `tests/unit/world/test_water_agree.py` holds the shaders to NumPy.
 
 The paragraphs below are the design as proposed.
 

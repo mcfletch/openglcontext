@@ -1,4 +1,4 @@
-"""What more than one test module takes from ``tests/unit/test_render_backend.py``."""
+"""What more than one test module takes from ``tests/unit/backends/test_render_backend.py``."""
 
 import pytest
 from contextlib import contextmanager

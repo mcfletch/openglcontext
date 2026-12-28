@@ -769,7 +769,7 @@ Run from the worktree with `PYTHONPATH=<worktree>`; GLUT and Tk need
   entry-point group (read lazily by `windowsystem.registered()`),
   `ContextDefinition.windowsystem`, `windowsystem.choose()`,
   `Context.windowSystemName` applied in `resolveDefinition`, and
-  `tests/unit/test_windowsystem_selection.py`.
+  `tests/unit/context/test_windowsystem_selection.py`.
 - Phases 2 and 3 landed together for the seven in-tree window systems, since a
   `Context` that opens its own window system cannot coexist with backend
   classes that open theirs:

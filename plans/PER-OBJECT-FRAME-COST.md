@@ -125,7 +125,7 @@ object every frame. So the one path that ran 250 times a frame missed 250 times.
   the transform cache handed them over. The stack is still what the camera
   product and the frustum test run on; the objects are what goes in the record,
   so identity means what every memo downstream reads it as meaning.
-  `tests/unit/test_per_frame_gather.py` holds the gather to that directly,
+  `tests/unit/passes/test_per_frame_gather.py` holds the gather to that directly,
   rather than leaving it to be noticed as a slow frame.
 - `shadowmath.world_bounds(points, matrices)` places `K` point sets by their own
   matrices and boxes each, in one pass. `_casterGeometryBatch` gathers a scene's
@@ -234,7 +234,7 @@ the frame that built it: one left lying about would answer next frame's
 questions with last frame's transforms and nothing would say so. Taking it makes
 that impossible -- a caller that finds none walks the scene itself. Keeping the
 table as an ordinary cache was written first and was wrong for exactly this
-reason: `tests/unit/test_shadow_caching.py` caught it as a moved caster whose
+reason: `tests/unit/passes/test_shadow_caching.py` caught it as a moved caster whose
 shadow geometry was never re-derived.
 
 The cost that remains is the walking itself: `path[-1]` is how every pass
@@ -257,13 +257,13 @@ twice or choosing levels from last frame's placement.
 None of the above is visible from a suite that asserts pixels. A benchmark that
 reports ms/frame for a scene of N objects — the gallery is one, parameterised by
 `--bays` — makes the ceiling a tracked figure rather than something rediscovered
-when a world gets big. `tests/unit/test_instancing_performance.py` is the
+when a world gets big. `tests/unit/passes/test_instancing_performance.py` is the
 pattern: it compares wall-clock frame times and carries the `serial` marker so
 it gets the machine to itself, which anything measuring a clock has to.
 
 ### What landed
 
-`tests/unit/test_per_object_frame_cost.py` over
+`tests/unit/tooling/test_per_object_frame_cost.py` over
 `tests/helpers/_frame_cost_harness.py`: a field of shadow-casting
 level-of-detail chains, rendered at 60 objects and at 360, with the slope read
 off the difference so the fixed cost of a frame cancels.

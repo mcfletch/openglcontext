@@ -1,6 +1,6 @@
 // A light-probe grid: baked or captured irradiance in a regular box of probes, read for the surface being shaded.
 // passes/probegrid.py is the same arithmetic in NumPy, shaders/_probegrid_inc.glsl the desktop GL lit surface's, and
-// tests/unit/test_probegrid_slang.py holds this to the NumPy.
+// tests/unit/passes/test_probegrid_slang.py holds this to the NumPy.
 //
 // Each probe holds nine spherical-harmonic coefficients of RGB, already convolved with the cosine lobe, so the probe's
 // answer for a normal is E / pi, and an 8 x 8 octahedral tile of mean distance and mean squared distance, its visibility

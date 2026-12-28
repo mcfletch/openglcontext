@@ -160,7 +160,7 @@ things share the directory: a wxPython VRML "browser" shell
 | `bin/visualshell.py` (`oglc-visual`) | `browser.browsercontext` |
 | [contextconfig.py](../OpenGLContext/contextconfig.py) | `browser.homedirectory.appdatadirectory` **only** |
 | [loaders/resolver.py](../OpenGLContext/loaders/resolver.py) | same |
-| `tests/unit/test_gltf_loader.py`, `tests/unit/test_resolver_extra.py` | same |
+| `tests/unit/gltf/test_gltf_loader.py`, `tests/unit/loading/test_resolver_extra.py` | same |
 
 So the entire package is held in place by one 76-line helper that answers "where
 is this user's config directory". `browser/passes.py` is also one of the two last
@@ -318,7 +318,7 @@ docstring says so: *"this implementation is basically without real purpose, the
 arraygeometry version should be much faster on all modern hardware"*.
 
 ~110 lines (`DisplayListCompiler` + `DisplayListRenderer`) plus their entries in
-`COMPILER_CLASSES` and in `tests/unit/test_ifscompiler.py`. **Nothing is
+`COMPILER_CLASSES` and in `tests/unit/scenegraph/test_ifscompiler.py`. **Nothing is
 withdrawn** — this code cannot execute today.
 
 Note this does **not** remove [displaylist.py](../OpenGLContext/displaylist.py)

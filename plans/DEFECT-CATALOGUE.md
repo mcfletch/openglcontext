@@ -57,13 +57,13 @@ Baseline facts that bear on the checkers:
   select `BLE` and `S110`; opengl_decimate, opengl_extrusions and omi_physics
   select `ARG, I, UP, SIM, C4, RUF`; pyopengl and twig-bb select `E, W, F, B`.
 - openglcontext already has an AST/ruff ratchet pattern in its suite that the
-  plan can extend rather than invent: `tests/unit/test_lint_gates.py` (a list
+  plan can extend rather than invent: `tests/unit/tooling/test_lint_gates.py` (a list
   of ruff rules the package is clean of, one parametrised test each),
-  `tests/unit/test_documentation_references.py` (every module a docstring
-  names imports), `tests/unit/test_no_configuration_at_import.py` (no test
-  module writes `os.environ` at import), `tests/unit/test_declared_shims.py`
+  `tests/unit/tooling/test_documentation_references.py` (every module a docstring
+  names imports), `tests/unit/context/test_no_configuration_at_import.py` (no test
+  module writes `os.environ` at import), `tests/unit/tooling/test_declared_shims.py`
   (TYPE_CHECKING shims match the real class) and
-  `tests/unit/test_vertex_semantics.py`. pyopengl has `tests/gates/`.
+  `tests/unit/backends/test_vertex_semantics.py`. pyopengl has `tests/gates/`.
 - In `openglcontext/OpenGLContext` today: 269 `except Exception`, 46
   `type: ignore` of which 37 carry no reason text, 79
   `pragma: no cover ... window` across the engine and games, 47
@@ -398,7 +398,7 @@ Where the fix landed. `renderoptions.env_flag_once` / `env_number_once` /
 `reset_env_cache` (the one memo; `tests/unit/conftest.py` resets it around
 every test); `contentpacks.Application` / `AssetLibrary` resolving art at each
 use (f358383); 725ab76, 0a651ab, afc43fa, f79eef5, bf9facc, e75a0e3;
-`tests/unit/test_no_configuration_at_import.py` for test modules.
+`tests/unit/context/test_no_configuration_at_import.py` for test modules.
 
 Detectability: (a). Module-level and class-body statements are syntactically
 identifiable; a checker allows literals, imports, `logging.getLogger`,
@@ -728,7 +728,7 @@ Where the fix landed. `tools/preflight.py` typechecking in
 CLAUDE.md explains why); `disallow_untyped_defs`, `check_untyped_defs`,
 `warn_unused_ignores` in openglcontext's `pyproject.toml`; Protocols
 (`ViewCamera` e39f521, glisteel `interfaces.py`); 8c0b006, bf9facc, 92a9b04,
-cf35d34; `tests/unit/test_declared_shims.py`; `pydispatch/py.typed` with a
+cf35d34; `tests/unit/tooling/test_declared_shims.py`; `pydispatch/py.typed` with a
 packaging test.
 
 Detectability: (a) for configuration and ignores, (b) for `Any`. A
@@ -836,7 +836,7 @@ Recurrence, about 69 (about 50 missing, about 19 dangling): Jan 1, STR 7,
   extra-d `oglc-profile` never registered; ED-d4 `.html` for `.md`;
   DOC-17 docstrings that produce docutils errors.
 
-Where the fix landed. `tests/unit/test_documentation_references.py` in
+Where the fix landed. `tests/unit/tooling/test_documentation_references.py` in
 openglcontext (every dotted name in a docstring imports; pages' commands
 exist) from the STR review; ae6b376, 5104af3, 2b16950, 87a45d0, d694709,
 a17e096; Sphinx `-W` in `build-docs.py`.
@@ -1298,10 +1298,10 @@ checker can enforce "use X":
 | 12 Hot-path imports | module-scope imports | ruff `PLC0415` |
 | 17 Typing | `tools/preflight.py` typecheck in `.preflight-venv` | mypy `ignore-without-code`, ruff `PGH003`, reason-text check, config test, no `Any` in `__all__` signatures |
 | 18 Prose | `.claude/skills/ai-isms/scripts/scan.py` | run in preflight, fail on lexical signs |
-| 20 Dangling docs | `tests/unit/test_documentation_references.py` | extend to all projects, `.rst`, shaders, `CLAUDE.md` |
+| 20 Dangling docs | `tests/unit/tooling/test_documentation_references.py` | extend to all projects, `.rst`, shaders, `CLAUDE.md` |
 | 25 Module boundaries | public methods for what was reached into | ruff `SLF001`; `__all__` completeness check |
 
-openglcontext's `tests/unit/test_lint_gates.py` ratchet (a rule joins the
+openglcontext's `tests/unit/tooling/test_lint_gates.py` ratchet (a rule joins the
 list once the package is clean of it) is the existing mechanism to adopt the
 ruff rules above one at a time without a flag day: `RUF012`, `BLE001`,
 `S110`, `S112`, `E722`, `PLC0415`, `SLF001`, `PGH003`, `RUF100`, `TID251`,

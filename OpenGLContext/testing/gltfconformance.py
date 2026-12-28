@@ -1,6 +1,6 @@
 """What each glTF roster view is held to when it is compared with its baseline
 
-The glTF conformance suite (``tests/unit/test_gltf_conformance.py``) and
+The glTF conformance suite (``tests/unit/gltf/test_gltf_conformance.py``) and
 ``oglc-gltf-regression`` render the same roster and compare each view with the
 baseline blessed for it. Both ask this module how much of a view's frame may
 differ and whether the view is waived, so one view has one standing under both.

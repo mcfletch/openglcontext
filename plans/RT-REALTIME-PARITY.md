@@ -94,7 +94,7 @@ The scene that uses these together, and which of its parts exist, is in `plans/R
 ## Integration of the feature branches
 
 Branch `vk-showcase` holds the features each of `vk-features`, `vk-fog`, `vk-weather` and `vk-water` added to `rust-core`, merged in
-that order on 2026-12-07.  `tests/unit/test_vulkan_features_together.py` draws a wet street with a neon strip over a column, thirty
+that order on 2026-12-07.  `tests/unit/backends/vulkan/test_vulkan_features_together.py` draws a wet street with a neon strip over a column, thirty
 lamps, a canal, haze and rain with every option on, and checks for each option that switching it off changes the region it acts in.
 
 Where the branches met:
@@ -131,7 +131,7 @@ light buffer, the sampled light choice and the wet surface; `_rt_hit.slang` is g
 The traced bounce light of 2026-12-07, measured against a reference path trace (`rayTracedGIReference`).
 
 - Sponza under a sun with the bounce light matches the reference within 5 per cent in the regions measured
-  (`tests/unit/test_vulkan_ray_gi_sponza.py`); the atrium is dark because the courtyard is a slot 6 m wide and 11 m high under a studio sky and a
+  (`tests/unit/backends/vulkan/test_vulkan_ray_gi_sponza.py`); the atrium is dark because the courtyard is a slot 6 m wide and 11 m high under a studio sky and a
   sun that reaches strips of its floor, as the reference finds it. The earlier picture was no darker than the reference was.
 - An escaped ray brought the environment's irradiance in its direction, so a surface under an open analytic sky took 88 per cent of the
   light it took without the option. A pixel is now lit by the environment's irradiance on its surface times the share of its radiance, weighted by
@@ -148,7 +148,7 @@ The traced bounce light of 2026-12-07, measured against a reference path trace (
   has converged (1,200 frames; 1.25 with cells of 2 m), where the path-traced reference is 0.93 and a box lit by a glowing patch is 1.13 against the reference's 1.04.
   How the light gathers depends on how many frames came before the ray scene was whole: 400 frames after it, the same box is between 1.04 and 1.15, and
   at 100 frames between 0.66 and 1.27. `Context.framesToConverge` asks for 400 frames after the ray scene last changes (`BOUNCE_FRAMES`);
-  `tests/unit/test_vulkan_ray_gi.py` builds the scene in its first frame (`built_at_once`) so the frames drawn are the same on every run. Open: the cache's
+  `tests/unit/backends/vulkan/test_vulkan_ray_gi.py` builds the scene in its first frame (`built_at_once`) so the frames drawn are the same on every run. Open: the cache's
   bias with the size of its cells, and the dependence of the first hundreds of frames on the frames before the scene was whole.
 - Open: the bounce light under the showcase's canopy is 5 levels of 255 brighter than the reference's; the cache's light at a pixel is within
   20 per cent of the rays' in a box of 8 m; a scene lit by glowing surfaces that are not lamps shows grain; Sponza's picture with the bounce light is a third

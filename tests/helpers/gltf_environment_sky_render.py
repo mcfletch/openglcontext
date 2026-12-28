@@ -1,6 +1,6 @@
-"""What more than one test module takes from ``tests/unit/test_gltf_environment_sky_render.py``."""
+"""What more than one test module takes from ``tests/unit/gltf/test_gltf_environment_sky_render.py``."""
 
-from tests.unit.viewcapture import view_frame
+from tests.helpers.viewcapture import view_frame
 
 
 def capture(tmp_path, body, name):

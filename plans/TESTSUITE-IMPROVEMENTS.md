@@ -77,17 +77,17 @@ Known failures:
 ## An import that broke a later GL test
 
 **Closed 2026-08-21, by measurement rather than by diagnosis.** The recorded
-reproduction below no longer reproduces -- `pytest tests/unit/test_glut_lineset.py
-tests/unit/test_passes_render_gl.py -p no:randomly` is green -- and so is the
+reproduction below no longer reproduces -- `pytest tests/unit/context/test_glut_lineset.py
+tests/unit/passes/test_passes_render_gl.py -p no:randomly` is green -- and so is the
 whole run: 7165 passed, 0 failed. What fixed it was not identified, so what was
 known is kept here in case it returns.
 
-`tests/unit/test_passes_render_gl.py` failed its first four tests, and then the
+`tests/unit/passes/test_passes_render_gl.py` failed its first four tests, and then the
 pytest process dies without printing a summary, whenever it runs after certain
 other modules. Two files reproduce it:
 
 ```bash
-pytest tests/unit/test_glut_lineset.py tests/unit/test_passes_render_gl.py -p no:randomly
+pytest tests/unit/context/test_glut_lineset.py tests/unit/passes/test_passes_render_gl.py -p no:randomly
 ```
 
 `test_glut_lineset.py` **collects no tests at all** -- its `TestContext` has an
@@ -690,7 +690,7 @@ asserts that every `OPENGLCONTEXT_*` name the package mentions is either in it
 or deliberately excluded: **the next variable added is exactly the one nobody
 would think to clear.**
 
-`OpenGLContext/bin/gltf_regression.py` and `tests/unit/test_shadow_rendering.py`
+`OpenGLContext/bin/gltf_regression.py` and `tests/unit/passes/test_shadow_rendering.py`
 are the two callers today.
 
 
@@ -719,7 +719,7 @@ for 170 added, and every context asked for from a clean slate.
 
 ## A missing baseline repository is one message, not three hundred
 
-**Landed 2026-08-21.** `tests/unit/test_gltf_conformance.py` compares against
+**Landed 2026-08-21.** `tests/unit/gltf/test_gltf_conformance.py` compares against
 baselines in the sibling `reference-images` repository, which is not part of
 this one. A checkout without it produced **315 failures**, none of which named
 the repository or the environment variable that points at a copy. The module now
@@ -853,7 +853,7 @@ def test_the_old_pipeline_still_lights():
 The marker's options are set for the test, reach any child it launches, and are
 put back afterwards.
 
-**What holds the rule.** `tests/unit/test_no_configuration_at_import.py` reads
+**What holds the rule.** `tests/unit/context/test_no_configuration_at_import.py` reads
 the syntax of every collected module and fails on a module-scope write to a
 configuration variable — descending into an `if` or a `try`, which run on
 import, and not into a `def` or an `if __name__ == '__main__'`, which do not.

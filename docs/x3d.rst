@@ -2247,7 +2247,7 @@ compares it with the baseline in ``tests/reference_images/x3d_samples``, with th
 options of the corpus run; ``--only Box`` draws one, and ``--bless`` makes what
 was drawn the baselines. A sample has no X_ITE or Web3D render beside it.
 
-``tests/unit/test_nodesamples.py`` holds the samples to what they claim: every
+``tests/unit/tooling/test_nodesamples.py`` holds the samples to what they claim: every
 VRML97 node has one; each loads without a fault and holds its node; each
 ``.wrl`` is what its ``.x3d`` converts to and parses to the same world; and each
 circuit of sensors and interpolators does what its description says. A

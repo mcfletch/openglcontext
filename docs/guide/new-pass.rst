@@ -38,7 +38,7 @@ builds them once and again after a change:
 A module whose sources are newer than its built files is compiled when it is asked for, where ``slangc`` is found. The conventions of the
 modules (column-major matrices, ``SV_VulkanVertexID``, a constant set by name with ``[[vk::constant_id(n)]]``, ``// variants:`` lines for
 preprocessor combinations, ``// spirv only`` for what WGSL lacks) are in the docstring of ``OpenGLContext/render/slang.py``.
-``tests/unit/test_slang_modules.py`` holds the translation and the manifest.
+``tests/unit/backends/test_slang_modules.py`` holds the translation and the manifest.
 
 The pass
 ~~~~~~~~
@@ -114,14 +114,14 @@ A pass of the frame has the same parts, held by ``DevicePass`` and recorded in `
    with ``renderoptions.option_flag``, ``option_choice``, ``option_number``, ``option_integer`` or ``option_sequence``; no default is stated at the call. A
    default that depends on the frame is a function of ``renderoptions.Drawing``. ``screen_space_options`` turns the options into the three booleans ``encode_screen_space`` takes.
    The variable goes into ``renderoptions.ENVIRONMENT`` where a capture that compares frames must not inherit it, and into
-   ``docs/environment.rst``; ``tests/unit/test_documentation_references.py`` fails for a variable of the first list that the second lacks and for one the
+   ``docs/environment.rst``; ``tests/unit/tooling/test_documentation_references.py`` fails for a variable of the first list that the second lacks and for one the
    page names that no module does.
 4. Frames that settle. A pass that accumulates over frames reports how many more frames a still camera needs in ``converging``, and
    ``ask_for_convergence`` takes the largest. ``OpenGLContext.testing.scenes.settled_image`` then draws until nothing needs more.
 5. Its targets, readable. ``debug_textures()`` on the holder names the textures; ``DevicePass.debug_targets`` adds them under a prefix; an entry of
    ``debugtargets.TARGETS`` says what each holds and how ``picture`` draws it (:ref:`frame-debug-targets`).
 6. Its entry in the catalogue of passes. ``docbuild/framegraph.py`` names each pass the frame records; a pass it does not name stops
-   ``tests/unit/test_frame_graph.py``. Add an ``Entry`` with the program name the pass log shows (``module:entry``), the group, the resources it reads and writes
+   ``tests/unit/passes/test_frame_graph.py``. Add an ``Entry`` with the program name the pass log shows (``module:entry``), the group, the resources it reads and writes
    and the chapter that describes it, then record the frame again with ``scripts/record_frame_passes.py`` of openglcontext-raytrace-demo and make the diagram:
 
    .. code-block:: bash
@@ -130,14 +130,14 @@ A pass of the frame has the same parts, held by ``DevicePass`` and recorded in `
       python -m docbuild.framegraph --write
 
    The names of an ``Entry``'s resources are for the reader. What the pass binds is in the frame's list (:ref:`guide-frame-list`): a texture the pass
-   keeps from one frame to the next is added to ``histories`` in ``tests/unit/test_frame_list_options.py``.
+   keeps from one frame to the next is added to ``histories`` in ``tests/unit/passes/test_frame_list_options.py``.
 7. A test. Draw a tiny scene with the option on, on the software device, and assert what the pass changes. The pattern is
-   ``tests/unit/test_vulkan_ray_occlusion.py`` for a traced pass and ``tests/unit/test_frame_debug_targets.py`` for reading targets:
+   ``tests/unit/backends/vulkan/test_vulkan_ray_occlusion.py`` for a traced pass and ``tests/unit/passes/test_frame_debug_targets.py`` for reading targets:
 
-   .. literalinclude:: ../../tests/unit/test_frame_debug_targets.py
+   .. literalinclude:: ../../tests/unit/passes/test_frame_debug_targets.py
       :language: python
       :pyobject: frame
-      :caption: tests/unit/test_frame_debug_targets.py, the fixture that draws frames and logs their passes
+      :caption: tests/unit/passes/test_frame_debug_targets.py, the fixture that draws frames and logs their passes
 
    A pass of a ray option skips where ``context.windowsystem.device.ray_queries`` is false. Write the test to fail first: remove the option's effect and
    watch it fail, then restore it. ``OPENGLCONTEXT_VULKAN_VALIDATION=1`` makes a layer's errors collect in ``device.messages``, which a test can assert empty.

@@ -197,8 +197,8 @@ guessable:
 
 ### Testing
 
-`tests/unit/test_outline.py` covers the model outright: 43 cases, no GL and no
-toolkit, 100% of `outline.py`.  `tests/unit/test_viewer_for_backend.py` covers
+`tests/unit/scenegraph/test_outline.py` covers the model outright: 43 cases, no GL and no
+toolkit, 100% of `outline.py`.  `tests/unit/viewer/test_viewer_for_backend.py` covers
 the composition.
 
 The Tk demo is driven through `tests/helpers/_tk_viewer_drive.py`, one

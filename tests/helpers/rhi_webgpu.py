@@ -1,4 +1,4 @@
-"""What more than one test module takes from ``tests/unit/test_rhi_webgpu.py``."""
+"""What more than one test module takes from ``tests/unit/backends/webgpu/test_rhi_webgpu.py``."""
 
 from OpenGLContext.render.device import DeviceUnavailable
 

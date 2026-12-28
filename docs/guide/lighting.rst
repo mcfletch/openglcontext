@@ -147,7 +147,7 @@ lobe is 0.998, 0.897 and 0.351 at roughness 0.2, 0.5 and 1.0. At roughness 1 a m
 lobe of the same reflectance does. A multiple-scattering term would add that light back; the engine's lit shader has none.
 
 Source files: ``OpenGLContext/shaders/slang/_brdf_terms.slang``, ``_lit_brdf.slang`` (iridescence and volume scatter), ``_lit_shade.slang``.
-Tests: ``tests/unit/test_guide_lighting.py`` for the integrals. The GL pass reads the same terms from ``pbr.frag``.
+Tests: ``tests/unit/tooling/test_guide_lighting.py`` for the integrals. The GL pass reads the same terms from ``pbr.frag``.
 
 .. _guide-lighting-lights:
 
@@ -212,7 +212,7 @@ source and the shadow is soft. Each row is marked as a glowing shape's light (``
 meet every caster but the glowing shapes.
 
 Limits: a shape is lit as its box, a flat shape emits a quarter of its area, and skinned, waved, transparent and crowd shapes light nothing. These lights count with
-the scene's own, so a scene of 8 lights and a glowing sign has more than 8 and is tiled. Tests: ``tests/unit/test_webgpu_emitters.py``, ``tests/unit/test_vulkan_lights.py``.
+the scene's own, so a scene of 8 lights and a glowing sign has more than 8 and is tiled. Tests: ``tests/unit/backends/webgpu/test_webgpu_emitters.py``, ``tests/unit/backends/vulkan/test_vulkan_lights.py``.
 The text above is the short form of :ref:`vulkan-emissive-lights`.
 
 .. _guide-lighting-tiles:
@@ -310,7 +310,7 @@ benefit of deferred shading, one evaluation per pixel, with the materials in one
 The GL passes use neither. ``pbr.frag`` walks the lights of the fragment's cell (:ref:`many-lights`), and the definition's ``maximumLights`` limits how many lights are listed.
 
 Source files: ``passes/device/lighttiles.py``, ``passes/device/lightbinning.py``, ``passes/device/lightbuffers.py``, ``shaders/slang/light_bin.slang``, ``_light_walk.slang``. Tests:
-``tests/unit/test_vulkan_light_bin.py``, ``tests/unit/test_webgpu_lights.py``. Debug: ``debugtargets.light_counts``.
+``tests/unit/backends/vulkan/test_vulkan_light_bin.py``, ``tests/unit/backends/webgpu/test_webgpu_lights.py``. Debug: ``debugtargets.light_counts``.
 
 .. _guide-lighting-selection:
 
@@ -432,7 +432,7 @@ Limits that follow from the weights:
    ``compare-light-selection.jpg``: ``lights.sampleFrom=0`` (every light), the default 24 (a selection), and the amplified difference, one camera, settled.
    Look at where the difference is largest: the pixels with the most lights of similar strength.
 
-Measured effect (``docs/vulkan.rst``, ``tests/unit/test_webgpu_lightselect.py``): in a scene of 200 lights, each reaching a quarter of the floor, the mean of 16 frames differs from the
+Measured effect (``docs/vulkan.rst``, ``tests/unit/backends/webgpu/test_webgpu_lightselect.py``): in a scene of 200 lights, each reaching a quarter of the floor, the mean of 16 frames differs from the
 frame that shades every light by 0.5 levels of 255 with the same mean brightness. In the crane shot of ``oglc-showcase`` (395 lights) one frame differs by 1.2 levels
 where two frames that shade every light differ by 0.6, and the frame is 0.7 per cent darker. The darkening is the lights that no weight chooses.
 
@@ -444,7 +444,7 @@ save 1.2 ms of the 6.4 ms lit pass, and each top or picked light costs about 0.3
 (2,632 sample pixels). That is why 8 are shaded as they are. In the plan's ladder, 6 strongest and 2 or 3 chosen change the picture by 1.6 to 2.6 mean levels, and the pass's time could not be told from the noise of the runs.
 
 Source files: ``passes/device/lightselection.py``, ``shaders/slang/light_select.slang``, ``_light_select.slang``, ``_sampled_choice.slang``, ``_select_records.slang``.
-Tests: ``tests/unit/test_webgpu_lightselect.py``, ``tests/unit/test_vulkan_light_noise.py``.
+Tests: ``tests/unit/backends/webgpu/test_webgpu_lightselect.py``, ``tests/unit/backends/vulkan/test_vulkan_light_noise.py``.
 
 Many-light sampling that the engine does not have
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -548,7 +548,7 @@ Try it: ``python docs/guide/examples/lighting_shadow_mask.py`` draws a sun over 
    :caption: docs/guide/examples/lighting_shadow_mask.py
    :pyobject: trace_mask
 
-On lavapipe (2026-12-08, 64 by 64) the red channel is 0 on 8.3 per cent of the pixels, in columns 2 to 18 of 63, left of the plate. The sun shines along (-1, -1, 0), so the shadow of a plate 2 m up lies 2 m toward -x. Both numbers are checked in ``tests/unit/test_guide_lighting.py``.
+On lavapipe (2026-12-08, 64 by 64) the red channel is 0 on 8.3 per cent of the pixels, in columns 2 to 18 of 63, left of the plate. The sun shines along (-1, -1, 0), so the shadow of a plate 2 m up lies 2 m toward -x. Both numbers are checked in ``tests/unit/tooling/test_guide_lighting.py``.
 
 .. figure:: ../images/frame/shadow-mask.jpg
    :alt: The shadow mask of the hero view: the shares of the first three casting lights in red, green and blue.
@@ -558,7 +558,7 @@ On lavapipe (2026-12-08, 64 by 64) the red channel is 0 on 8.3 per cent of the p
 
 Traced shadows have no resolution or distance limit and no bias to tune. They are hard-edged, and the light has to be a point or a directional light with no area to be exact. The frame needs a ray scene
 (:doc:`ray-scene <ray-scene>`) and a device with ray queries. Source files: ``passes/device/rayshadows.py``, ``shaders/slang/rt_shadow_mask.slang``, ``_ray_shadow.slang``, ``_lit_rays.slang``. Tests:
-``tests/unit/test_vulkan_ray_shadows.py``. Debug: the targets ``shadow-mask`` and ``shadow-mask-second``.
+``tests/unit/backends/vulkan/test_vulkan_ray_shadows.py``. Debug: the targets ``shadow-mask`` and ``shadow-mask-second``.
 
 .. _guide-lighting-sampled:
 
@@ -626,9 +626,9 @@ The example runs the same weights on a synthetic picture of a floor and a wall. 
 
 Run it with ``python docs/guide/examples/lighting_filter.py``. On the recorded run (NumPy, seed 7, 64 by 64) the root mean square error of the penumbra from the true share falls from 0.259 to 0.041 after the four
 steps. The wall's edge, 0.25 on the left and 1.00 on the right, is 0.250 and 1.000 after. The same four steps with the kernel alone read 0.597 and 0.643, so the edge is gone. The floor's last row next to the wall keeps its own
-value (0.788 against a true 0.833) and does not mix with the wall's 1.000. The reach is 15 pixels, which ``tests/unit/test_guide_lighting.py`` checks on an impulse.
+value (0.788 against a true 0.833) and does not mix with the wall's 1.000. The reach is 15 pixels, which ``tests/unit/tooling/test_guide_lighting.py`` checks on an impulse.
 
-The engine's measure of the same effect (``tests/unit/test_vulkan_light_noise.py``, 40 bulbs and a neon strip over a column and a rough floor, ``docs/vulkan.rst``): one frame of the filtered shares is 0.3 levels of 255 from the mean of many frames, where one frame of the unfiltered
+The engine's measure of the same effect (``tests/unit/backends/vulkan/test_vulkan_light_noise.py``, 40 bulbs and a neon strip over a column and a rough floor, ``docs/vulkan.rst``): one frame of the filtered shares is 0.3 levels of 255 from the mean of many frames, where one frame of the unfiltered
 shares is 13 levels from it, and the mean of the frames is within 2 levels of a ray for each of 28 lights. Over a 192 by 144 picture the mean of the frames is within 3.5 levels of a ray for each of 12 lights, which the filter softens at the edges of shadows where several lights are blocked in turn.
 
 The lit pass reads the result with ``filtered_sampled_shadow``, a bilinear read of the four nearest half-size pixels weighted by how near their eye distance is. Surfaces with no prepass (mirror views, generated textures, blended
@@ -664,7 +664,7 @@ Limits: sampled shadows darken the diffuse and specular light of a surface's bas
 sampled shadows and the lights past the first four that cast are unshadowed. The pass filters a share, so a texture's detail is not blurred, but a penumbra wider than 30 pixels of the frame is limited by the filter's reach.
 
 Source files: ``passes/device/rayshadows.py`` (``SampledShadows``), ``shaders/slang/rt_shadow_sampled.slang``, ``rt_shadow_filter.slang``, ``_sampled_choice.slang``. Tests:
-``tests/unit/test_vulkan_light_noise.py``, ``tests/unit/test_vulkan_ray_shadows.py``. Debug: the targets ``sampled-shadows.filtered`` and ``sampled-shadows.normals``.
+``tests/unit/backends/vulkan/test_vulkan_light_noise.py``, ``tests/unit/backends/vulkan/test_vulkan_ray_shadows.py``. Debug: the targets ``sampled-shadows.filtered`` and ``sampled-shadows.normals``.
 Plans: soft shadows from the sun's disc are an open row of ``plans/RT-REALTIME-PARITY.md``. Lights with a source radius have soft shadows through the sampled pass.
 
 .. _guide-lighting-maps:
@@ -723,7 +723,7 @@ Limits: the maps hold one depth for each texel, so an edge is blocky where a tex
 remedies. A cascade reaches as far as the farthest caster unless ``shadowDistance`` limits it. Skinned casters and layer nodes cast into maps only.
 
 Source files: ``passes/device/shadowlayers.py``, ``passes/shadowmath.py``, ``passes/shadowcascades.py``, ``shaders/slang/_lit_shadows.slang``, and for the GL pass ``passes/shadowplan.py``, ``passes/glshadows.py``, ``passes/shadowpool.py``, ``passes/shadowmap.py``, ``shaders/_shadow_inc.glsl``.
-Tests: ``tests/unit/test_webgpu_shadow.py``, ``test_webgpu_shadow_arrays.py``, ``test_webgpu_shadow_reuse.py``, ``test_webgpu_shadow_only.py``, ``test_shadowcascades.py``.
+Tests: ``tests/unit/backends/webgpu/test_webgpu_shadow.py``, ``test_webgpu_shadow_arrays.py``, ``test_webgpu_shadow_reuse.py``, ``test_webgpu_shadow_only.py``, ``test_shadowcascades.py``.
 
 Alternatives to shadow maps, and what the engine has
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -821,7 +821,7 @@ with lights of its own scales the studio's fill of a non-metal by ``iblStudioFil
 The environment term is not shadowed by the sun's shadow map or rays. A pixel under a roof receives the full sky until an occlusion pass (``occlusion`` in the G-buffer, ambient occlusion, traced occlusion or traced global illumination) takes
 some of it away: that is the job of the :doc:`reflections <reflections>` and :doc:`global-illumination <global-illumination>` chapters. Probes placed in the scene (:doc:`../probegrid`) and baked lightmaps (:doc:`../lightmaps`) replace the single global probe where they exist.
 
-Limits: the probe is one environment for the scene, so a surface inside a building reflects the same sky unless a zone or a probe grid says otherwise. The prefilter takes the view direction as the normal, as Karis's does, so the stretching of a lobe at grazing angles is not in the map. Source files: ``passes/device/environmentprobe.py``, ``shaders/slang/ibl.slang``, ``_lit_environment.slang``, and for the GL pass ``passes/ibl.py``. Tests: ``tests/unit/test_webgpu_ibl.py``.
+Limits: the probe is one environment for the scene, so a surface inside a building reflects the same sky unless a zone or a probe grid says otherwise. The prefilter takes the view direction as the normal, as Karis's does, so the stretching of a lobe at grazing angles is not in the map. Source files: ``passes/device/environmentprobe.py``, ``shaders/slang/ibl.slang``, ``_lit_environment.slang``, and for the GL pass ``passes/ibl.py``. Tests: ``tests/unit/backends/webgpu/test_webgpu_ibl.py``.
 
 .. _guide-lighting-cost:
 

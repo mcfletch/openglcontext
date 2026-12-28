@@ -1,4 +1,4 @@
-"""What more than one test module takes from ``tests/unit/test_x3d_regression.py``."""
+"""What more than one test module takes from ``tests/unit/x3d/test_x3d_regression.py``."""
 
 
 def stepped_clock_document(when, step):

@@ -13,7 +13,7 @@ times a second costs one line rather than sixty.  At teardown the whole set is
 reported together, which is the line that names an otherwise silent black frame.
 
 It holds no GL and no scenegraph, only what it was told, so what counts as "the
-same failure" is tested directly; see ``tests/unit/test_render_failures.py``.
+same failure" is tested directly; see ``tests/unit/backends/test_render_failures.py``.
 """
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-"""What more than one test module takes from ``tests/unit/test_reflection_planner.py``."""
+"""What more than one test module takes from ``tests/unit/passes/test_reflection_planner.py``."""
 
 import numpy as np
 

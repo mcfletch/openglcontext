@@ -12,7 +12,7 @@ because wgpu aborts the process when a surface is configured for one that cannot
 A definition asks for it with ``Context(api='webgpu', windowsystem='glfw')``.  The surface and the
 presenter are made on the window system's first :meth:`open`, so a program with no display cannot open
 one; the presenter's decisions and the window system's own are tested without a window
-(``tests/unit/test_webgpu_present.py``).
+(``tests/unit/backends/webgpu/test_webgpu_present.py``).
 """
 from __future__ import annotations
 

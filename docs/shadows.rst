@@ -405,7 +405,7 @@ for a sun), and the result reaches the shader as the three coefficients of
 ``shadowDepthBias[]``. A light with a larger bias therefore does not loosen
 any other light's shadow, and cube maps need no separate allowance. No
 slope-scaled bias is applied; the normal offset covers the cases it would
-handle. ``tests/unit/test_shadow_bias_gl.py`` holds both failure modes in
+handle. ``tests/unit/passes/test_shadow_bias_gl.py`` holds both failure modes in
 check: it renders a lit wall and a pole standing on a floor, and measures the
 speckle on the wall and the gap at the base of the pole.
 

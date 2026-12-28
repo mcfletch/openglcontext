@@ -60,7 +60,7 @@ polished checkered marble floor that is itself a planar mirror.
 - `e49475e` (hall): a capture `Zone` round the room for its environment
   (intensity 0.4), a low sun `SUN = (-0.6, -0.45, -0.66)` at 6.0 through the
   windows onto the floor and the dais, lamps at 2.0, lamp housings with
-  `castsShadow = False`. Three tests in `tests/unit/test_mirror_hall.py`.
+  `castsShadow = False`. Three tests in `tests/unit/passes/test_mirror_hall.py`.
 
 ## What might fix it
 

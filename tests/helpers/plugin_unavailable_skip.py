@@ -1,4 +1,4 @@
-"""What more than one test module takes from ``tests/unit/test_plugin_unavailable_skip.py``."""
+"""What more than one test module takes from ``tests/unit/tooling/test_plugin_unavailable_skip.py``."""
 
 import subprocess
 import sys

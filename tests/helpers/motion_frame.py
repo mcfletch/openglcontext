@@ -1,4 +1,4 @@
-"""What more than one test module takes from ``tests/unit/test_motion_frame.py``."""
+"""What more than one test module takes from ``tests/unit/passes/test_motion_frame.py``."""
 
 import numpy as np
 from OpenGL import GL

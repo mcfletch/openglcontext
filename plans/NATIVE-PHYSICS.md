@@ -1039,7 +1039,7 @@ P4a is the neutral public API of `OpenGLContext.physics`, still on omi_physics: 
   `move/physicswalk.py`, `move/physicsplatform.py`, `move/terrainwalk.py`,
   `loaders/tiles3d/physics_colliders.py`, `loaders/gltf/scene.py`, `passes/zonelayers.py`,
   `bin/physics_cook.py`, `bin/terrain_view.py`. No public signature or value names an omi type
-  (`tests/unit/test_physics_neutral_types.py` walks the API).
+  (`tests/unit/physics/test_physics_neutral_types.py` walks the API).
 - The games on `develop` pass against the branch unchanged. Their migration list is in the P4a
   report; marble-demo's mechanisms move to `poses`, `on_step` and `set_gravity_factor`, glisteel's
   car keeps the raw world until vehicles (P6).
@@ -1171,7 +1171,7 @@ the same 117 m. Settled worlds cost more on Jolt (0.14 to 0.64 ms against 0.01 t
 lockstep world ticks every owed step whether or not anything is awake, and omi's settled-world
 shortcut skips the step.
 
-X3D RigidBodyPhysics: `tests/unit/test_x3d_rigidbody_demo.py` passes on both engines. The demo's
+X3D RigidBodyPhysics: `tests/unit/x3d/test_x3d_rigidbody_demo.py` passes on both engines. The demo's
 frames, Jolt against omi at 320x180 (channel delta over 5): 1.8% of pixels at 0.5 s, 3.5% at
 1 s, 4.9% at 2 s, 7.0% at 4 s. The door's stop bounce, the ball's bounce phase and the settled
 heap differ; the 2% visual tolerance is met by neither capture after the first contacts, so the
@@ -1361,7 +1361,7 @@ Branch `jolt-default` on `openglcontext` (ec03d475 to the plan commits); `pyjolt
   `nav.navmesh.from_world` reads an omi world's arrays and needs one to be handed it.
 - `show_proxies` draws on either engine: `debugdraw.ProxyOverlay` places a unit box or sphere
   wireframe per box and sphere body from the service's shapes and `physics.poses`.
-- `tests/unit/test_physics_without_omi.py` runs child interpreters in which importing
+- `tests/unit/physics/test_physics_without_omi.py` runs child interpreters in which importing
   omi_physics raises: the default engine, the `EngineUnavailable` message, a world with a
   floor, a crate, a walking character and a ray, the 23 engine modules a program on Jolt
   imports, and the isolated features naming the extra. The `engines` marker skips an engine
@@ -2201,7 +2201,7 @@ The `physics_ragdoll` baseline (2026-10-31): the posed start changes the opening
 Man now falls straight along the blow (-Z) and lies with his head toward the bench (hips 0.17 m,
 head 0.23 m up, still rolling slowly at the capture); the tutorial's camera sees him
 foreshortened, feet first, which reads as a crouch but is the lying body (a view from above
-shows it). The skin is drawn where the bones lie: `tests/unit/test_ragdoll_draw.py` settles a
+shows it). The skin is drawn where the bones lie: `tests/unit/physics/test_ragdoll_draw.py` settles a
 skinned figure (`_character_assets.ragdoll_figure_glb`) on a floor and holds every vertex to its
 bone's body within 1 mm, with the shader and the CPU deform drawing the same frame, in a hidden
 GLFW window and offscreen (`tests/helpers/_ragdoll_draw_harness.py`); seen failing with the
@@ -2457,7 +2457,7 @@ commit.
   pillow, numpy and pyjoltphysics in 73 test files are plain imports; the hill-runner clip
   check moved to hill-runner's `test_cues` (hill-runner 41b2290). `tomllib` keeps its importorskip,
   since Python 3.10 is supported and has none. 26e9138c.
-- L5 (two ragdoll tests failed when run alone): `tests/unit/_ragdoll_assets.py`, imported
+- L5 (two ragdoll tests failed when run alone): `tests/helpers/_ragdoll_assets.py`, imported
   relatively; `test_display_check_shared` no longer puts tests/unit on `sys.path`. 7ec6243a.
 - L24 (pyopengl's VBO reference test passed with the accelerators off): it asserts the VBO is
   `OpenGL_accelerate.vbo`'s and skips where the accelerators are switched off; it fails where
@@ -2501,7 +2501,7 @@ commit.
 - M26 (Ctrl-C ended the main loop as a closed window): `WindowSystem.mainLoop` lets
   KeyboardInterrupt propagate after the journals close and the window is released, and
   `Context.ContextMainLoop` turns it into exit status 130 with no traceback. Test:
-  `tests/unit/test_mainloop_interrupt.py`; docs/embedding.rst. A KeyboardInterrupt inside a
+  `tests/unit/context/test_mainloop_interrupt.py`; docs/embedding.rst. A KeyboardInterrupt inside a
   draw still goes to `OnQuit` (context.py), which ends the process with status 0, since a draw
   run from a toolkit's C callback cannot raise to the loop. a4e48ad5.
 - M27 and L34 (plan claims the code contradicts): the status summary states the state after
@@ -2543,7 +2543,7 @@ The findings that touch the Jolt engine layer (`joltengine.py`, `service.py`, `h
   treats a static-instance batch as a body. `JoltVehicles.send` raced the render thread (the
   review's unverified suspicion): ids and rows came from two passes over a table the other thread
   changed, and `test_vehicles_removed_on_the_world_thread_leave_the_frame_whole` failed on it.
-  Tests: `tests/unit/test_physics_thread_safety.py`, five patterns of 5 s each.
+  Tests: `tests/unit/physics/test_physics_thread_safety.py`, five patterns of 5 s each.
 - H9, M7: shapes are counted per (proxy uid, dynamic) by the bodies and static-instance batches
   using them, and `world.remove_shape` runs when the count reaches 0. One path,
   `JoltEngine._forget_body`, lets go of a body's kind, pose, mass, standing forces, joints,
@@ -2552,11 +2552,11 @@ The findings that touch the Jolt engine layer (`joltengine.py`, `service.py`, `h
   character records. Ragdoll settings dropped from the eight kept have their bone shapes removed
   once no live ragdoll uses them. A ragdoll's removal takes out a vehicle on one of its bones
   first, natively, so the vehicle never steps a freed bone (the engine-side half of C3), and the
-  service marks that vehicle dead. Tests: `tests/unit/test_physics_engine_tables.py`.
+  service marks that vehicle dead. Tests: `tests/unit/physics/test_physics_engine_tables.py`.
 - H7: `_op_place` and `restore_state` record the sequence of their batch; a frame whose older
   snapshot predates it draws that body (every body, for a restore) at the new place, unblended.
   The records go once the snapshot frames draw from includes them. Tests:
-  `tests/unit/test_physics_interpolation.py`.
+  `tests/unit/physics/test_physics_interpolation.py`.
 - H8: a free-running world is interpolated. `JoltEngine._free_running` keeps the two newest
   snapshots the frames read and a frame clock held between the newest snapshot's time and a
   tick after it; the frame is drawn a tick behind that clock. The thread-mode repro repeats a
@@ -2565,7 +2565,7 @@ The findings that touch the Jolt engine layer (`joltengine.py`, `service.py`, `h
 - H10: `HandlerTable` indexes its handlers by (kind, phase, thread) and by body, built again on
   the first read after a change, and `audience` looks at the handlers on the event's two bodies
   and on every body, in registration order. `_dispatch` finds the render-thread audience once
-  an event. Test: `tests/unit/test_physics_handler_table.py`, `check_scaling` on the count of
+  an event. Test: `tests/unit/physics/test_physics_handler_table.py`, `check_scaling` on the count of
   `hears` calls (1.0 times from 250 to 1,000 handlers; it was 4.0).
 - H14: a Jolt world cannot change its step, and pyjoltphysics has no call that would.
   `Physics.enable(tick_frequency=)` and `set_config` with another `tickHz` raise `ValueError`

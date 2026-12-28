@@ -97,7 +97,7 @@ Measured against the scene drawn at twice the window's size and averaged over ea
 frames at ``quality.renderScale`` 0.5 with a camera that has stopped: a slanted edge has a mean error of 0.85 levels of 255,
 against 1.93 for one sample a pixel at the window's size and 4.42 for a bilinear upscale of one half-size frame
 (32.5 dB against 24.3 dB); a black and white texture of two-texel squares at a slant has 7.2, against 7.9 and 21.5,
-and 15.2 when the bias is cancelled. The tests are in ``tests/unit/test_taau_quality.py``.
+and 15.2 when the bias is cancelled. The tests are in ``tests/unit/passes/test_taau_quality.py``.
 
 Sizes
 ~~~~~
@@ -239,7 +239,7 @@ Limits
   textures too.
 - Transparent shapes are composited into the scene before the resolve, and are resolved with the surface behind
   them. A pane crossing a textured wall leaves a red excess of 0.01 levels over the unresolved frame one frame
-  after it has left (``tests/unit/test_taa_blended.py``); a pane's own edges are anti-aliased by the resolve.
+  after it has left (``tests/unit/passes/test_taa_blended.py``); a pane's own edges are anti-aliased by the resolve.
 - A frame that is drawn at a smaller size and fails to resolve is shown stretched from the scene's size.
 - Where the driver has no timer queries, ``quality.adapt='resolution'`` leaves the scale at ``quality.renderScale``.
 

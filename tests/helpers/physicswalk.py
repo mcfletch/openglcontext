@@ -1,4 +1,4 @@
-"""What more than one test module takes from ``tests/unit/test_physicswalk.py``."""
+"""What more than one test module takes from ``tests/unit/physics/test_physicswalk.py``."""
 
 import numpy as np
 

@@ -1,0 +1,153 @@
+"""GL render test: a loaded environment cubemap is reflected by metals.
+
+With OPENGLCONTEXT_ENV_CUBEMAP pointing at a face set and full IBL pinned, a metal
+sphere reflects that real environment -- visibly different (and more chromatic)
+than the procedural studio env it reflects otherwise.
+"""
+import os
+
+import pytest
+
+import numpy as np
+from PIL import Image
+
+from OpenGLContext.testing.paths import tests_root
+TESTS_DIR = str(tests_root(__file__))
+ENV_PREFIX = os.path.join(TESTS_DIR, 'pimbackground_')
+
+from tests.helpers.viewcapture import view_frame
+from tests.helpers.ibl_cubemap_render import mirror_glb
+
+
+def _frame(glb, out, env_cubemap, background='none'):
+    env = dict(os.environ, OPENGLCONTEXT_IBL='full')
+    if env_cubemap:
+        env['OPENGLCONTEXT_ENV_CUBEMAP'] = ENV_PREFIX
+    else:
+        env.pop('OPENGLCONTEXT_ENV_CUBEMAP', None)
+    return view_frame([glb, '--no-cameras', '--no-physics', '--no-shadows', '--no-rotate',
+                       '--lights', 'on', '--ibl-intensity', '1.2', '--background', background,
+                       '--frames', '8', '--capture-delay', '0.3', '--size', '200x200'],
+                      out, env=env)
+
+
+def _obj(arr):
+    return arr[arr.astype(int).sum(2) > 30]
+
+
+def test_env_cubemap_is_reflected(tmp_path):
+    glb = tmp_path / "mirror.glb"
+    glb.write_bytes(mirror_glb())
+    frames = {}
+    for tag, use_env in (('proc', False), ('env', True)):
+        frames[tag] = _frame(str(glb), str(tmp_path / (tag + ".png")), use_env)
+    proc, env = frames['proc'], frames['env']
+    assert _obj(proc).size and _obj(env).size, "sphere not visible in capture"
+    diff = float(np.abs(proc - env).mean())
+    assert diff > 5.0, ("the loaded environment cubemap should change the metal's "
+                        "reflection (mean diff %.2f)" % diff)
+    # the garden env is greener than the neutral procedural studio env
+    def green_bias(a):
+        o = _obj(a).astype(float)
+        return float(o[:, 1].mean() - 0.5 * (o[:, 0].mean() + o[:, 2].mean()))
+    assert green_bias(env) > green_bias(proc), "env reflection should carry its hue"
+
+
+def test_env_cubemap_renders_as_skybox(tmp_path):
+    """With the env cubemap set and no explicit background, the cube renders as the
+    skybox (the frame corners show the environment, not black)."""
+    glb = tmp_path / "mirror.glb"
+    glb.write_bytes(mirror_glb())
+    arr = _frame(str(glb), str(tmp_path / "sky.png"), env_cubemap=True,
+                 background='cube')  # show the cubemap skybox
+    # sample the four corners (background, away from the centred sphere)
+    h, w, _ = arr.shape
+    corners = np.concatenate([arr[:12, :12].reshape(-1, 3), arr[:12, -12:].reshape(-1, 3),
+                              arr[-12:, :12].reshape(-1, 3), arr[-12:, -12:].reshape(-1, 3)])
+    assert corners.max() > 40, "skybox background is black (cubemap not drawn)"
+    g = corners[:, 1].mean() - 0.5 * (corners[:, 0].mean() + corners[:, 2].mean())
+    assert g > 3.0, "skybox should show the green garden environment"
+
+
+def _write_synth_env(prefix):
+    """Six solid, distinct faces so a mirror sphere's reflection is unambiguous:
+    UP=red, DN=blue, RT(+X)=green, LF(-X)=yellow, FR(+Z)=cyan, BK(-Z)=magenta."""
+    faces = {'RT': (20, 200, 20), 'LF': (220, 220, 20), 'UP': (230, 20, 20),
+             'DN': (20, 20, 230), 'FR': (20, 200, 200), 'BK': (220, 20, 220)}
+    for suffix, col in faces.items():
+        Image.new('RGB', (128, 128), col).save(prefix + suffix + '.jpg', quality=95)
+
+
+def _frame_env(glb, out, env_prefix, background='cube'):
+    env = dict(os.environ, OPENGLCONTEXT_IBL='full',
+               OPENGLCONTEXT_ENV_CUBEMAP=env_prefix)
+    return view_frame([glb, '--no-cameras', '--no-physics', '--no-shadows', '--no-rotate',
+                       '--lights', 'on', '--ibl-intensity', '1.2', '--background', background,
+                       '--frames', '6', '--capture-delay', '0.3', '--size', '256x256'],
+                      out, env=env)
+
+
+def test_mirror_sphere_reflects_env_right_way_up(tmp_path):
+    """A near-mirror sphere must reflect the world un-rotated: the UP face (red)
+    on the sphere's top, DOWN (blue) on the bottom, and RT/+X (green) on the right.
+
+    Solid-colour faces make this unambiguous where a photographic env's top/bottom
+    brightness heuristic could not: an earlier flipY inverted the reflection while
+    still passing a brightness check.
+    """
+    prefix = str(tmp_path / 'synenv_')
+    _write_synth_env(prefix)
+    glb = tmp_path / "mirror.glb"
+    glb.write_bytes(mirror_glb())
+    arr = _frame_env(str(glb), str(tmp_path / "syn.png"), prefix, background='cube')
+    H, W, _ = arr.shape
+    # background is the cyan FR face; the sphere is everything else, centred.
+    r, g, b = arr[:, :, 0], arr[:, :, 1], arr[:, :, 2]
+    isbg = (np.abs(r - 20) < 60) & (g > 150) & (b > 150)
+    obj = ~isbg
+    ys, xs = np.where(obj)
+    assert len(ys) >= 500, "sphere not visible in capture"
+    y0, y1, x0, x1 = ys.min(), ys.max(), xs.min(), xs.max()
+    h, w = y1 - y0, x1 - x0
+
+    def band_med(mask):
+        px = arr[mask & obj]
+        return np.median(px, 0) if len(px) else np.array([0, 0, 0])
+
+    rows = np.arange(H)[:, None]
+    cols_ = np.arange(W)[None, :]
+    top = band_med(rows < y0 + 0.28 * h)
+    bot = band_med(rows > y1 - 0.28 * h)
+    right = band_med((cols_ > x1 - 0.28 * w) & (rows > y0 + 0.3 * h) & (rows < y1 - 0.3 * h))
+
+    # top must read RED (UP face): red channel dominant, not blue.
+    assert top[0] > top[2] + 40, ("sphere top should reflect the UP face (red), got "
+                                  "rgb=%s -- env reflection is upside down" % top.tolist())
+    # bottom must read BLUE (DOWN face).
+    assert bot[2] > bot[0] + 40, ("sphere bottom should reflect the DOWN face (blue), got "
+                                  "rgb=%s" % bot.tolist())
+    # right must read GREEN (RT/+X face): reflection not mirror-reversed horizontally.
+    assert right[1] > right[0] + 30 and right[1] > right[2] + 30, (
+        "sphere right side should reflect the RT/+X face (green), got rgb=%s" % right.tolist())
+
+
+def test_env_reflection_is_not_upside_down(tmp_path):
+    """The reflected environment must match the world: the bright sky reflects on
+    the TOP of a mirror sphere and the dark/green ground on the bottom (a Y-flip
+    bug had them swapped)."""
+    glb = tmp_path / "mirror.glb"
+    glb.write_bytes(mirror_glb())
+    arr = _frame(str(glb), str(tmp_path / "m.png"), env_cubemap=True,
+                 background='none').astype(float)
+    lit = arr.sum(2) > 40
+    ys, xs = np.where(lit)
+    assert len(ys) >= 200, "sphere not visible in capture"
+    cy = ys.mean()
+    upper = ys < cy
+    top = arr[ys[upper], xs[upper]]         # reflections on the upper hemisphere
+    bot = arr[ys[~upper], xs[~upper]]
+    # UP face of the garden env is bright/hazy sky; DN is dark ground -> the top of
+    # the sphere (reflecting up) must be brighter than the bottom.
+    assert top.mean() > bot.mean() + 8.0, (
+        "sky should reflect on top, ground on bottom (top=%.1f bot=%.1f)"
+        % (top.mean(), bot.mean()))

@@ -73,7 +73,7 @@ have been written. The device pass pools and stores a mesh by `is_static`. The f
 pass holds for the mesh's shapes, and goes into copies of the arrays, since meshes of equal content share the arrays of one of them.
 
 - Test: an unmarked mesh is drawn from the store; one moved after it was drawn is drawn where it went; its equal twin stays
-  (`tests/unit/test_mesh_still_by_default.py`).
+  (`tests/unit/scenegraph/test_mesh_still_by_default.py`).
 - Measure: CPU of `draw_frame` for 1,000 unmarked meshes.
 - Open: the GL pass pools by `static` alone. Its pooled arrays need a route back to buffers of their own before it can use `is_static`.
 - Open: geometry that is not a `PBRMesh` (a `Box`, an `IndexedFaceSet`) is not pooled. That is part of step 8.
@@ -114,7 +114,7 @@ The body of a pass runs where it is written and only the recording is put off, b
 between the passes of a frame.
 
 - Test: for five sets of options the list names the passes `debug/passlog.py` records, in the same order; a texture read before it is written is
-  a known history; the validation layer's synchronization checks report nothing (`tests/unit/test_frame_list_options.py`).
+  a known history; the validation layer's synchronization checks report nothing (`tests/unit/passes/test_frame_list_options.py`).
 - Open: memory shared between targets. `FrameList.lives()` says which targets are never in use together; every target still has memory of its own.
 - Open: the list says nothing of buffers or of textures reached through a texture table.
 - Open: the catalogue of the guide's diagram (`docbuild/framegraph.py`) names reads and writes by hand.
@@ -163,7 +163,7 @@ The versions agree, and arrival order alone makes a difference of that size. Whe
 The causes of the picture staying wrong after loading: the traced reflections of a still view weigh a new frame at 1/32 and take their
 history unclamped (llvmpipe, anti-aliasing off: 40 of 255 at frame 32, 7 at frame 149, 1 at frame 299), and the noise of the traced passes counts from
 the first frame. Fixed: the histories and the noise start again after the first whole traced frame of a load (`passes/firstload.py`), and
-captures and recordings build ray structures with no time limit. `tests/unit/test_vulkan_ray_loading.py` holds both.
+captures and recordings build ray structures with no time limit. `tests/unit/backends/vulkan/test_vulkan_ray_loading.py` holds both.
 
 Also measured on the Radeon 8060S (showcase hero, 640x360, 40 frames of a bounded run): a few runs in 30 draw some windows of the distant
 skyline otherwise, by up to 104 of 255 on 25 to 130 pixels from frame 2 on. 07a866d5 does it, the frame list's base does it, and it happens
@@ -338,7 +338,7 @@ where most moved paths are under a moved parent and do not turn themselves.
 `Frame.generate_mipmaps` makes a texture's mip levels between the passes of a frame, with a blit a level, and the backdrop uses it where the
 device makes mip levels. A level was a bilinear read at the middle of each texel, which is what a filtered blit is, so no shader was added.
 
-- Test: `tests/unit/test_vulkan_device.py` holds the levels of a 61 by 37 backdrop to those the draws make.
+- Test: `tests/unit/backends/vulkan/test_vulkan_device.py` holds the levels of a 61 by 37 backdrop to those the draws make.
 - Measured on the showcase hero path: the eleven levels took 0.106 ms to list and 0.169 ms to record, and take 0 and 0.162. The frame's GPU
   time, two runs of each in turn (medians), is 15.60 and 15.52 ms before and 15.48 and 15.45 after.
 
@@ -348,7 +348,7 @@ device makes mip levels. A level was a bilinear read at the middle of each texel
 `screen_apply.slang` is without the bounce light, and `_bounce_terms.slang` holds the bounce light's arithmetic for it and for `ssgi_apply.slang`.
 `trace` and `correct` are the two halves of `apply` in both bounce passes, and the full-size targets of `correct` are made when it first runs.
 
-- Test: `tests/unit/test_webgpu_screen_apply.py` and `tests/unit/test_vulkan_ray_gi.py` hold the picture to that of the separate draws.
+- Test: `tests/unit/backends/webgpu/test_webgpu_screen_apply.py` and `tests/unit/backends/vulkan/test_vulkan_ray_gi.py` hold the picture to that of the separate draws.
 - Measured on the showcase hero path, 3840x2160 from half, `--gi`, the two forms in turn every 24 frames of one run: the three applies
   0.27, 0.24 and 0.24 ms become one of 0.43, and the frame's GPU time 23.89 becomes 23.48 ms (means).
 
@@ -358,14 +358,14 @@ Joined, two steps a compute dispatch with the texels in shared memory, the filte
 filters the first step for 1.9 times the pixels it writes. The four passes stay, and each finds its taps' places from the eye distance in the
 alpha of the shares in place of a depth read and an inverse projection a tap.
 
-- Test: `tests/unit/test_shadow_filter.py` holds each step to the guide's NumPy of the same weights, with a perspective and an orthographic view.
+- Test: `tests/unit/passes/test_shadow_filter.py` holds each step to the guide's NumPy of the same weights, with a perspective and an orthographic view.
 - Measured on the showcase hero path, medians: a step 0.060 and 0.063 ms becomes 0.030, so 0.13 ms for the four.
 
 ### 13. The fog's depth read once for each column
 
 `fog_columns.slang` writes the depth of the nearest surface of each column into a buffer, which `fog_inject.slang` reads.
 
-- Test: `tests/unit/test_vulkan_volumetric_fog.py` holds the cells in front of a wall. A scene of 40 boxes at 640x360, with traced shadows and
+- Test: `tests/unit/backends/vulkan/test_vulkan_volumetric_fog.py` holds the cells in front of a wall. A scene of 40 boxes at 640x360, with traced shadows and
   with shadow maps, is drawn the same to the bit as with a read in each cell.
 - Measured on the showcase hero path, two runs of each in turn (medians): the fog 0.688 and 0.685 ms become 0.643 and 0.653.
 
@@ -375,7 +375,7 @@ The lookups of the pixels and of the reflections write the frame's number at the
 texel a probe. The cache's pass updates a probe with such a mark in the last 8 frames every frame and any other one frame in 4. It applies while
 the light gathers, which is always where something in the scene moves; a settled cache updates every probe one frame in 4 already.
 
-- Test: `tests/unit/test_vulkan_ray_gi.py`: how often each probe changes, and that the light is that of a cache whose probes are all updated.
+- Test: `tests/unit/backends/vulkan/test_vulkan_ray_gi.py`: how often each probe changes, and that the light is that of a cache whose probes are all updated.
 - Measured with the two forms in turn every 24 frames of one run, 3840x2160 from half (means, ms of GPU time):
 
 | Scene | Probes in use | Cache pass | Frame |

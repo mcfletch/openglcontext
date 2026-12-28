@@ -1,4 +1,4 @@
-"""What more than one test module takes from ``tests/unit/test_character_population.py``."""
+"""What more than one test module takes from ``tests/unit/character/test_character_population.py``."""
 
 from OpenGLContext.character.model import CharacterModel
 from OpenGLContext.loaders.gltf import load_gltf

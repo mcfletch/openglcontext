@@ -43,7 +43,7 @@ A program that owns both its geometry and its shader -- the overlay UI batcher,
 the particle system, the vegetation and terrain layers -- is outside this
 agreement: nothing else feeds it, so it numbers its inputs as it likes. What it
 must not do is spell one of the names above and mean something else by it;
-``tests/unit/test_vertex_semantics.py`` holds every shader in the package to
+``tests/unit/backends/test_vertex_semantics.py`` holds every shader in the package to
 that.
 """
 from __future__ import annotations

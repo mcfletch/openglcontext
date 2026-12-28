@@ -272,7 +272,7 @@ with the distance to the pivot unchanged.
   asserted the same literal with a comment claiming the order was
   `(shift, alt, ctrl)`, which is how it survived. Bindings are now a
   `KeyBinding` table (`SceneViewerMixin.viewerKeys`) driven by real events
-  through a real manager in `tests/unit/test_viewer_keys.py`, and every one
+  through a real manager in `tests/unit/viewer/test_viewer_keys.py`, and every one
   fires on the key *release* so a held key does not repeat the action twenty
   times a second.
 

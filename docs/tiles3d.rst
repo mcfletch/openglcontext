@@ -649,5 +649,5 @@ DEMs, scattering and vegetation, skirts, and navigation
 (gravity settles the avatar on the surface, walking follows it, flying
 rises, and switching from flying to walking drops to the surface, including
 on streamed colliders). Offscreen render regressions are in
-``tests/unit/test_tiles_*_render.py``. Run the tile tests with ``python -m
+``tests/unit/world/test_tiles_*_render.py``. Run the tile tests with ``python -m
 pytest tests/tiles3d/``.

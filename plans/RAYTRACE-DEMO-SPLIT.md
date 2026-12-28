@@ -30,9 +30,9 @@ plus `paths/*.json` camera paths.
 Three engine test files import showcase modules and need a replacement that
 lives with the engine:
 
-- `tests/unit/test_population_render.py` uses `assets.figures`.
-- `tests/unit/test_vulkan_ray_proxy.py` uses `build` (pooled shapes), two tests.
-- `tests/unit/test_vulkan_lod.py` uses `build` (pooled shapes), four tests.
+- `tests/unit/character/test_population_render.py` uses `assets.figures`.
+- `tests/unit/backends/vulkan/test_vulkan_ray_proxy.py` uses `build` (pooled shapes), two tests.
+- `tests/unit/backends/vulkan/test_vulkan_lod.py` uses `build` (pooled shapes), four tests.
 
 Each becomes a small fixture under `tests/helpers/` that builds the same
 pooled shapes from engine API, so the engine suite no longer imports a demo.

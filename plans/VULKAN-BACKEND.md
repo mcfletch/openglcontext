@@ -23,7 +23,7 @@ bindings: `OpenGL.vk`'s C implementation records a command-buffer call in 44 to
 | shared memory, frames in flight, swapchain | `backends/vulkan/memory.py`, `submission.py`, `surface.py` |
 | acceleration structures | `backends/vulkan/acceleration.py` |
 | window systems | `windowsystem/vulkan.py`, `vulkanwindow.py`, `devicewindow.py` |
-| tests | `tests/unit/test_vulkan_device.py`, `test_vulkan_context.py`, `test_vulkan_parity.py`, `test_vulkan_without_wgpu.py`, the device conformance cases |
+| tests | `tests/unit/backends/vulkan/test_vulkan_device.py`, `test_vulkan_context.py`, `test_vulkan_parity.py`, `test_vulkan_without_wgpu.py`, the device conformance cases |
 
 ## Decisions
 
@@ -135,7 +135,7 @@ oglc-view model.glb
 validation layer's errors. The engine's shaders ship built, so no shader
 compiler is needed, except to draw X3D volumes on Vulkan, which needs `naga`
 (`cargo install naga-cli`). The tests are run from a clone of the branch:
-`pytest tests/unit/test_vulkan_device.py tests/unit/test_vulkan_window.py`
+`pytest tests/unit/backends/vulkan/test_vulkan_device.py tests/unit/backends/vulkan/test_vulkan_window.py`
 (the window test needs `xvfb-run` and is skipped without it).
 
 ## Ray features in the raster pass

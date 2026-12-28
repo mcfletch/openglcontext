@@ -111,7 +111,7 @@ A17. `backends/gl/backend.py:30-140` and `backends/gles/backend.py`. Low. About 
 ### Tests
 
 A18. Tests. Medium. Three gaps:
-- `webgpu-glfw` is the window system `oglc-view --api webgpu` selects by default (`apioption.definition_fields(..., windowed=True)`). `tests/unit/test_webgpu_window.py` runs it against `FakeGLFW` and `FakeSurface`. Its docstring says the route through a real window and wgpu's surface "has not been run on a display". 22 tests, 20 of them on fakes.
+- `webgpu-glfw` is the window system `oglc-view --api webgpu` selects by default (`apioption.definition_fields(..., windowed=True)`). `tests/unit/backends/webgpu/test_webgpu_window.py` runs it against `FakeGLFW` and `FakeSurface`. Its docstring says the route through a real window and wgpu's surface "has not been run on a display". 22 tests, 20 of them on fakes.
 - The `params=['gl', 'gles']` fixture is written out 14 times in 12 test files, each with its own `backend` fixture. Adding an API means editing 12 files.
 - `WebGPUDevice.create` is called 33 times in tests across 47 files with an ad-hoc `device` fixture in each (`test_rhi_webgpu.py:120`, `test_webgpu_draws.py:59`). `testing/plugin.py` has `gl_context` and `es_context` and no `webgpu_device`.
 
@@ -123,7 +123,7 @@ No hot-path defect. Measured on llvmpipe with a stub backend: `render.draws.draw
 
 A19. `plans/RENDERING-BACKENDS.md:213`. Low. The phase 2 row still lists `plugins.RenderAPI` as work of that phase. No such class exists (`grep -rn RenderAPI OpenGLContext` finds none). The Vocabulary section was corrected; this row was not.
 
-A20. `tests/unit/test_device_interface_duplicates.py:3-5`. Low. The docstring says `render.device` "is the one the GL-family backends and the engine's capability checks use". The GL-family backends use its enums and descriptions. No code implements its `Device`, `Frame`, `RenderPassEncoder`, `Surface`, `Buffer` or `Texture` protocols (`grep -rn "device.Device"` finds none).
+A20. `tests/unit/backends/test_device_interface_duplicates.py:3-5`. Low. The docstring says `render.device` "is the one the GL-family backends and the engine's capability checks use". The GL-family backends use its enums and descriptions. No code implements its `Device`, `Frame`, `RenderPassEncoder`, `Surface`, `Buffer` or `Texture` protocols (`grep -rn "device.Device"` finds none).
 
 A21. `CLAUDE.md` environment-variable section. Low. It describes `OPENGLCONTEXT_BACKEND` and has 0 mentions of `OPENGLCONTEXT_API` or `OPENGLCONTEXT_WEBGPU_ADAPTER`. `docs/environment.rst:87` has both.
 
@@ -493,7 +493,7 @@ Tests
   ``pytest --api <name>`` to add the API to the matrix.
 * A parity scene (``tests/unit/webgpu_scenes.py`` is the model) drawn on the
   new API and on ``gl``, with a stated per-scene tolerance.
-* ``tests/unit/test_backend_boundary.py`` holds the rule that nothing outside
+* ``tests/unit/backends/test_backend_boundary.py`` holds the rule that nothing outside
   ``backends/<name>/`` imports the binding.
 * ``tools/gl_surface.py`` reports the API calls left outside the package.
 * ``oglc-check`` with OGC171 on, and ``tools/preflight.py openglcontext``.

@@ -112,10 +112,10 @@ worktrees `pyvrml97/.claude/worktrees/x3d-complete` and
     (below); the vrml97 pass fogs (below)
   - [x] a Shape with no Appearance in a document is drawn unlit white
   - [x] X3D's fog curves fade the displayed colour, after tone mapping
-    (`tests/unit/test_fog_render_gl.py`); the aerial-perspective curve stays in
+    (`tests/unit/passes/test_fog_render_gl.py`); the aerial-perspective curve stays in
     linear light
   - [x] a document's Appearance with no material is unlit
-    (`tests/unit/test_document_unlit.py`)
+    (`tests/unit/scenegraph/test_document_unlit.py`)
   - [x] a document with no NavigationInfo has the headlight (Figure23_1's ground
     was lit by its 0.2 DirectionalLight alone)
   - [x] a document is lit without the built-in studio environment
@@ -158,16 +158,16 @@ worktrees `pyvrml97/.claude/worktrees/x3d-complete` and
     whose scene a Script builds shows what ours does not draw)
   - [x] Background image faces: each side drawn as its own quad once its image
     has loaded, turned as X3D says, transparent parts showing the sky
-    (`tests/unit/test_background_faces.py`); the old cube map drew only with
+    (`tests/unit/passes/test_background_faces.py`); the old cube map drew only with
     all six and mirrored each. `CubeBackground.faceLayout "CUBEMAP"` keeps GL's
     layout for the IBL environment and glTF cube map skies
   - [x] Billboard turns toward the first view's camera once a frame
     (`FlatPass.faceBillboards`, `billboard.billboard_rotation`,
-    `tests/unit/test_billboard.py`)
+    `tests/unit/scenegraph/test_billboard.py`)
   - [x] the cut-out tree drew nothing: a face set with no texCoord had no
     texture coordinates, so every vertex read the image's corner. X3D's default
     (`composedgeometry.default_texcoords`) for IndexedFaceSet and the triangle
-    sets (`tests/unit/test_default_texcoords.py`)
+    sets (`tests/unit/scenegraph/test_default_texcoords.py`)
   - [x] test_binding5 bound the third Background: the capture clock started at
     0, so TimeSensors with `startTime 0` ran at load and bound it.
     `OPENGLCONTEXT_CAPTURE_START`; the regression starts worlds at 2000-01-01
@@ -182,17 +182,17 @@ worktrees `pyvrml97/.claude/worktrees/x3d-complete` and
     and VRML97/X3D do not: a texture node now says which row (0, 0) names
     (`_Texture.TOP_FIRST`, true for `ImageDataTexture`), the texture cache keys on
     it, and only cube map faces are always top row first
-    (`tests/unit/test_texture_row_order.py`); an `ImageDataTexture` is written to
+    (`tests/unit/scenegraph/test_texture_row_order.py`); an `ImageDataTexture` is written to
     X3D upside down to keep its coordinates' meaning
   - [x] a Box's bottom face was turned 180 degrees from X3D's rule
-    (`tests/unit/test_box_texture_faces.py`). X_ITE 16.4.3 turns both its top and
+    (`tests/unit/scenegraph/test_box_texture_faces.py`). X_ITE 16.4.3 turns both its top and
     bottom faces 180 degrees from the rule
   - [x] a `PBRMesh` is written to X3D as an empty `<PBRMesh/>`: its arrays are not
     fields, so the mesh is lost. 2026-10-09 (x3d-gaps): `PBRMesh.x3dEquivalent()`
     writes an `IndexedTriangleSet` (Coordinate, Normal, Tangent, Color or
     ColorRGBA, TextureCoordinate or a two-set MultiTextureCoordinate,
     FloatVertexAttribute), a `PointSet` or an `IndexedLineSet`; read back,
-    every corner has its values (`tests/unit/test_pbrmesh_x3d_writing.py`).
+    every corner has its values (`tests/unit/scenegraph/test_pbrmesh_x3d_writing.py`).
     Skin and morph targets are not written
 - [ ] X_ITE's rendering options (stream xrender, 2026-10-09; X_ITE 16.4.3's
   BrowserOptions, read from its MIT source)
@@ -230,11 +230,11 @@ worktrees `pyvrml97/.claude/worktrees/x3d-complete` and
     Multisampling are that one count. The window default stays unset;
     `oglc-x3d-regression` draws with 4 samples, X_ITE's default
     (`--multisampling`). The glass backdrop and the transparent phase read
-    a multisampled window (`tests/unit/test_multisampling.py`); the MRT pick
+    a multisampled window (`tests/unit/passes/test_multisampling.py`); the MRT pick
     target and bloom's target are one sample a pixel
   - [x] Phong specular as X_ITE draws it and 17.2.2.4 writes it: (N.H)^(128
     shininess) with no N.L clip, and 1 at shininess 0 (`_phong_inc.glsl`, both
-    passes; `tests/unit/test_pbr_phong.py`)
+    passes; `tests/unit/passes/test_pbr_phong.py`)
   - [x] primitive and texture quality: `ContextDefinition.primitiveQuality`
     and `textureQuality` (`OPENGLCONTEXT_PRIMITIVE_QUALITY`,
     `OPENGLCONTEXT_TEXTURE_QUALITY`), `passes/quality.py`. X_ITE's counts:
@@ -682,7 +682,7 @@ worktrees `pyvrml97/.claude/worktrees/x3d-complete` and
     `Shape.meshOrigin()`/`meshVolume()`; the gather places such a shape by
     `FlatPass.placedMatrix` (float64, one object while unmoved) with the
     mesh's own bounds. `meshArrays()` and bounds stay in the geometry's own
-    coordinates, single precision (`tests/unit/test_mesh_origin.py`)
+    coordinates, single precision (`tests/unit/scenegraph/test_mesh_origin.py`)
   - [x] VolumeRendering: the 13 nodes (2026-10-09, branch x3d-volume).
     `scenegraph.volumedata` draws VolumeData, SegmentedVolumeData and
     IsoSurfaceVolumeData with the blended geometry by marching rays through
@@ -2554,14 +2554,14 @@ PowerPoint exports, and X_ITE's render of them is its loading screen.
   `colorPerVertex FALSE` and no `colorIndex` indexed its colours by
   `coordIndex`; face i takes colour i (13.3.6), and a face left without a
   colour drops the colour array rather than raising under NumPy 2
-  (`tests/unit/test_ifscompiler.py`)
+  (`tests/unit/scenegraph/test_ifscompiler.py`)
 - [x] TextureTransform composed by the equation, Tc' = -C x S x R x C x T x Tc,
   rightmost first, as X_ITE reads it; the prose beside it in 18.4.10 scales
   before rotating, so the specification is ambiguous and X_ITE decides.
-  TextureTransform3D likewise (`tests/unit/test_shaderpass.py`);
+  TextureTransform3D likewise (`tests/unit/passes/test_shaderpass.py`);
   center_complex_pixeltexture 7.3% -> 0.8%
 - [x] a WALK document's viewer stands on the ground below it and falls under
-  gravity (`move/terrainfollow.py`, `tests/unit/test_terrain_follow.py`);
+  gravity (`move/terrainfollow.py`, `tests/unit/world/test_terrain_follow.py`);
   23.4.4 recommends it and X_ITE does it. Placed on the ground when its
   viewpoint is bound rather than after a timed fall, so a capture is
   deterministic. Figure28_1 33.6% -> 3.0%, Figure24_1 24.4% -> 0.9%,
@@ -2585,7 +2585,7 @@ PowerPoint exports, and X_ITE's render of them is its loading screen.
   `jump`; `jump` FALSE keeps the user's view, and there is none before the
   first bind. 38 documents (Savage's ships and boats) have only jump-false
   viewpoints: Sovremenny 96.8% -> 1.0%, the UssCole boats 74% -> 1.2%
-  (`tests/unit/test_x3d_default_view.py`)
+  (`tests/unit/x3d/test_x3d_default_view.py`)
 - [x] WALK gravity for the type spelled `WALK` only; X_ITE takes `'walk'`
   for no type (SanCarlosCathedral/originals/gen6)
 - [x] EXTERNPROTO URL with no `#name`: the file's first PROTO (4.9.3), in

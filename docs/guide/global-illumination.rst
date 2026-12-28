@@ -154,7 +154,7 @@ A ray that meets a surface needs that surface's outgoing radiance, which include
 that multiply with each bounce. The engine reads the answer instead from something an earlier frame computed, so each frame adds one bounce.
 The :math:`k`-th bounce arrives after :math:`k` frames at the least, and the sum converges as the geometric series of the albedo. A closed
 box whose walls glow with radiance :math:`g` and have albedo :math:`\rho` settles to :math:`g / (1 - \rho)`. A test holds the traced light
-within 0.89 to 1.07 of that value for albedos 0.4 and 0.6 (``tests/unit/test_vulkan_ray_gi.py``).
+within 0.89 to 1.07 of that value for albedos 0.4 and 0.6 (``tests/unit/backends/vulkan/test_vulkan_ray_gi.py``).
 
 The engine therefore asks a still view for 400 frames before it calls the bounce light settled. ``gi_cache_blend.py`` models one texel of
 the cache that reads its own light back, with the cache's blend weight (below). The model settles at the rate :math:`1 - w(1 - \rho)` a frame.
@@ -293,7 +293,7 @@ Targets and tests
 
 Four targets are readable (:ref:`frame-debug-targets`). ``gi.traced`` is the gather at half size. ``gi.filtered`` is that after the filter
 and the history. ``gi.corrected`` is the lit colour with the bounce light, at frame size. ``gi.diffuse`` is the ambient light left uncovered,
-at frame size. The tests are ``tests/unit/test_screen_space_gi_frame.py`` (GL, WebGPU and Vulkan), and the screen-pass cases of ``tests/unit/test_slang_screen_passes.py``.
+at frame size. The tests are ``tests/unit/passes/test_screen_space_gi_frame.py`` (GL, WebGPU and Vulkan), and the screen-pass cases of ``tests/unit/backends/test_slang_screen_passes.py``.
 
 .. figure:: ../images/frame/gi.traced.jpg
    :alt: The half-size gather of the screen-space bounce light, noisy where the search found few surfaces
@@ -344,8 +344,8 @@ shadow casters' rays. Turn ``lights.emissive`` on for a scene lit by glowing sur
      - ``rt_gi.slang`` (entries ``trace_compute``, ``cache_compute``, ``lights_compute``), ``rt_gi_links.slang``, ``rt_gi_guide.slang``,
        ``rt_gi_resolve.slang``, ``ssgi_apply.slang``; the hit is shaded by ``_rt_scene_hit.slang``; the uniform block is ``_gi_view.slang``
    * - Tests
-     - ``tests/unit/test_vulkan_ray_gi.py`` (28 cases, among them radiosity of boxes), ``tests/unit/test_vulkan_ray_gi_sponza.py`` (against the
-       reference trace), ``tests/unit/test_bounce_settling.py`` (the settle count without a device)
+     - ``tests/unit/backends/vulkan/test_vulkan_ray_gi.py`` (28 cases, among them radiosity of boxes), ``tests/unit/backends/vulkan/test_vulkan_ray_gi_sponza.py`` (against the
+       reference trace), ``tests/unit/passes/test_bounce_settling.py`` (the settle count without a device)
    * - Debug
      - the targets below, ``OpenGLContext.debug.passlog.PassLog.attach(device)``, ``gi.reference``, :ref:`frame-debug-targets`
 
@@ -421,7 +421,7 @@ A dispatch over the half-size target in which half the pixels trace leaves half 
 ``compact_trace_compute`` writes a target half as wide whose texel ``x`` of a row is the row's ``x``-th traced pixel, and ``expand_compute`` puts
 each in its place in ``ray-gi.traced`` and gives the pixels between them the cache's light where they are far and nothing where they are not
 (``RayBounce.COMPACT``; the reference trace, which traces every pixel, runs ``trace_compute`` over the whole target). The two passes give the samples
-the one pass gives, texel for texel (``tests/unit/test_vulkan_ray_gi_checkerboard.py``). Each ray's direction comes from a
+the one pass gives, texel for texel (``tests/unit/backends/vulkan/test_vulkan_ray_gi_checkerboard.py``). Each ray's direction comes from a
 per-pixel offset (gradient noise). The offset steps along a low-discrepancy additive sequence, advanced by the frame and the ray number. Its
 constants, 0.7548776662 and 0.5698402910, are the inverses of the plastic number 1.3247 and of its square:
 
@@ -722,7 +722,7 @@ recursively:
 
    \hat{L} = \sum_{b=0}^{B} \Bigl(\prod_{j<b} \rho_j\Bigr) L_{\text{direct}}(x_b)
 
-The tests measure the production picture against it: Sponza under a sun is within 5 per cent in the regions measured (``tests/unit/test_vulkan_ray_gi_sponza.py``). The bridge in three views is
+The tests measure the production picture against it: Sponza under a sun is within 5 per cent in the regions measured (``tests/unit/backends/vulkan/test_vulkan_ray_gi_sponza.py``). The bridge in three views is
 within a mean of 5 to 7 levels of 255. The environment's light alone is 18 to 30 levels off (``plans/RT-REALTIME-PARITY.md``, vk-gi2 and
 vk-bridge, 2026-12-07).
 

@@ -11,7 +11,7 @@ intact, `load_gltf_source` branches URL→`load_sample_url`→`load_gltf_url`
 single-file download helper is gone. Verified end-to-end against Khronos
 `BoxTextured/glTF/BoxTextured.gltf` (external `Box0.bin` geometry + PNG texture
 resolve). Tests:
-`tests/unit/test_gltf_view_cli.py::TestRemoteSourceRouting`. Documented in
+`tests/unit/gltf/test_gltf_view_cli.py::TestRemoteSourceRouting`. Documented in
 [docs/gltf.html](../docs/gltf.html) and [docs/viewer.html](../docs/viewer.html).
 Original plan below.
 

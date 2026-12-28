@@ -1,4 +1,4 @@
-"""What more than one test module takes from ``tests/unit/test_webgpu_lights.py``."""
+"""What more than one test module takes from ``tests/unit/backends/webgpu/test_webgpu_lights.py``."""
 
 import numpy as np
 

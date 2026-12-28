@@ -30,7 +30,7 @@ already unlinked as pytest tore its temporary directory down:
 faces_LF.jpg  faces_UP.jpg  faces_DN.jpg  faces_FR.jpg  faces_BK.jpg
 ```
 
-That is `tests/unit/test_viewer_environment.py::TestTheSkyTheViewerPutsUp::test_a_complete_face_set_becomes_the_skybox`, whose `_faces()` helper writes a
+That is `tests/unit/viewer/test_viewer_environment.py::TestTheSkyTheViewerPutsUp::test_a_complete_face_set_becomes_the_skybox`, whose `_faces()` helper writes a
 one-pixel JPEG per cube face into `tmp_path` and hands the prefix to
 `cube_background()`.
 
@@ -53,7 +53,7 @@ That state reproduces on every run of that one test file. Armed with a
 session-end thread dump, 25 of 25 runs of
 
 ```bash
-pytest -q tests/unit/test_viewer_environment.py
+pytest -q tests/unit/viewer/test_viewer_environment.py
 ```
 
 ended with six threads still alive, each inside `PIL.Image.preinit`, each
@@ -130,7 +130,7 @@ whose hangs are of this kind. The value stays at 300: the slowest test that
 runs to completion takes 24.4 s, and the subprocess script runner's own ceiling
 is 120 s.
 
-**Tests.** `tests/unit/test_background_loading.py`: the pool (bounded workers,
+**Tests.** `tests/unit/passes/test_background_loading.py`: the pool (bounded workers,
 preparation on the submitting thread and once only, a failure that does not
 take the worker down, waits that expire), plus the three rules —
 
@@ -140,7 +140,7 @@ take the worker down, waits that expire), plus the three rules —
 - every url field loads on the shared pool rather than a thread of its own;
 - a finished image load leaves no file open.
 
-`tests/unit/test_background_load_threads.py` keeps its subject — a load never
+`tests/unit/loading/test_background_load_threads.py` keeps its subject — a load never
 holds the interpreter open — against the pool's daemons.
 
 **Documentation.** `docs/structure.html` gains *Loading without stopping the

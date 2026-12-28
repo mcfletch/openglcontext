@@ -67,7 +67,7 @@ those apart is most of the design:
 
 ## Tests
 
-`tests/unit/test_particles.py` — 85 tests with no GL: emission and its caps,
+`tests/unit/scenegraph/test_particles.py` — 85 tests with no GL: emission and its caps,
 motion under gravity and drag, ageing, death, compaction keeping survivors'
 state, the fractional accumulator, the long-frame clamp, reproducibility from a
 seed, the instance-row layout, and that a full pool stepped thirty times

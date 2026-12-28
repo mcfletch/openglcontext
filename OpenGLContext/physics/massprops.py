@@ -9,7 +9,7 @@ the compound's origin.
 :func:`inertia_diagonal` is the diagonal X3D's ``RigidBody`` takes as its
 default inertia: the products of inertia a lopsided compound has are left
 out. The formulas other than the capsule's are those of omi_physics'
-``massprops`` (MIT, Mike C. Fletcher); ``tests/unit/test_physics_massprops.py``
+``massprops`` (MIT, Mike C. Fletcher); ``tests/unit/physics/test_physics_massprops.py``
 holds its answers, and integrates the capsule and the narrowing cylinder
 slice by slice.
 """

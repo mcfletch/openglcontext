@@ -38,7 +38,7 @@ a live context, so a vsync change there takes effect in the next window.
 
 ## The contract
 
-`tests/unit/test_backend_parity.py` states it once and holds every backend to
+`tests/unit/backends/test_backend_parity.py` states it once and holds every backend to
 it, the way `test_backend_context_lifecycle.py` already does for context loss.
 A backend that cannot do something says so by answering `False` from the method
 rather than by not having it, so a caller can tell "not supported here" from

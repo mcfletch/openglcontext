@@ -96,7 +96,7 @@ The OpenGLContext side, which connects the engine to the scenegraph:
   earlier value on the next frame, so the volume key has no effect.
 - Sound is driven from `FlatPass.beginFrame` - `Render` is overridden per
   profile, and a per-frame duty hooked into it runs in one profile only.
-  `tests/unit/test_audio_pass_wiring.py` checks every concrete pass by name.
+  `tests/unit/audio/test_audio_pass_wiring.py` checks every concrete pass by name.
 - A scene with nothing audible opens no device and starts no audio thread; both
   wait for the first frame drawn with an audible node in it.
 

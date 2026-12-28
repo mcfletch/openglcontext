@@ -55,7 +55,7 @@ through an attribute, and a local binding satisfies it.
 
 Seven runtime faults, each found by one of the two tools, each fixed Red/Green
 with a test in
-[tests/unit/test_legacy_error_paths.py](../tests/unit/test_legacy_error_paths.py):
+[tests/unit/loading/test_legacy_error_paths.py](../tests/unit/loading/test_legacy_error_paths.py):
 
 | Site | What happened |
 |---|---|
@@ -67,7 +67,7 @@ with a test in
 | `events/wxevents.py:59`, `scenegraph/boundingvolume.py:393`, `scenegraph/inline.py:76` | Loop variables named `wx`, `node` and `context`, each shadowing the module of that name for the rest of its function. |
 | `quaternion.py:82` | A mutable list as the identity quaternion's default argument. |
 
-Landed with them: [tests/unit/test_lint_gates.py](../tests/unit/test_lint_gates.py),
+Landed with them: [tests/unit/tooling/test_lint_gates.py](../tests/unit/tooling/test_lint_gates.py),
 which runs `ruff` over the package for the **rule families that are now clear**
 (`B006`, `F402`, the `%`-format and `.format` checks, `F821`, `F901`) and fails if
 one comes back. Each step below adds its rules to that list; the list reaching
@@ -177,7 +177,7 @@ typed; it is not honest before that.
 `.github/workflows/` runs `pages.yml` and `release.yml`. Add a job that runs, on
 every push:
 
-- `ruff check` for the rule families in `tests/unit/test_lint_gates.py`,
+- `ruff check` for the rule families in `tests/unit/tooling/test_lint_gates.py`,
 - `mypy` over the nine sub-packages that are clean of both today.
 
 Both already pass, so the job is green the day it lands and stays that way. It
@@ -198,6 +198,6 @@ grows as the steps above complete, which is what keeps the cleared work cleared.
 ## Verification
 
 Every step: the full unit suite green, `ruff` and `mypy` clean on the files
-touched, and the rule the step clears added to `tests/unit/test_lint_gates.py`
+touched, and the rule the step clears added to `tests/unit/tooling/test_lint_gates.py`
 in the same commit. A step that clears a rule family without adding it to the
 gate has not finished — the gate is the part that makes it stay cleared.

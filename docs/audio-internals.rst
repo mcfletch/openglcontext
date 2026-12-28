@@ -283,7 +283,7 @@ every sound and every acoustic triangle (``Acoustics.occlusions``).
 ``SoundGraph.seconds`` is how long the latest frame's update took.
 ``oglc-x3d-sound-stress`` (:ref:`audio-stress`) reports it, and the mixer's
 time for each block, for a document using every sound node;
-``tests/unit/test_x3d_sound_stress.py`` holds both to linear growth with the
+``tests/unit/x3d/test_x3d_sound_stress.py`` holds both to linear growth with the
 document's size, the shipped 537-node document to half a 60 Hz frame of
 update and a quarter of real time on the audio thread, and all 128 of its
 sounds heard at once to less than real time.
@@ -483,6 +483,6 @@ panning on each side of the listener, voice stealing under load, the gain
 ramp, the muffle's frequency response, the glTF round trip, both silent paths,
 and the level in dBFS at the device for a source at a given position. One test
 checks that mixing a full pool for twenty blocks allocates nothing
-measurable. OpenGLContext's ``tests/unit/test_audio_*.py`` test what
+measurable. OpenGLContext's ``tests/unit/audio/`` test what
 OpenGLContext adds: the nodes, the per-context engine, the render-pass wiring
 and the glTF import.

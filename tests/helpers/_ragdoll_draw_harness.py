@@ -1,7 +1,7 @@
 """Draw a knocked-down ragdoll figure once it has settled (a subprocess).
 
 ``python _ragdoll_draw_harness.py MODEL OUT_PNG`` loads the figure in
-``MODEL`` (``tests/unit/_character_assets.ragdoll_figure_glb``), knocks it
+``MODEL`` (``tests.helpers._character_assets.ragdoll_figure_glb``), knocks it
 down on a floor and steps until every bone is asleep, then draws a few
 frames in whichever window system ``OPENGLCONTEXT_BACKEND`` names, with
 skinning where ``OPENGLCONTEXT_GPU_SKINNING`` puts it. The last frame read

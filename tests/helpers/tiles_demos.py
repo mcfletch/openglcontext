@@ -3,7 +3,7 @@ import os
 import sys
 
 from OpenGLContext.testing.paths import tests_root
-from tests.unit.viewcapture import run_to_frame
+from tests.helpers.viewcapture import run_to_frame
 
 TESTS_DIR = str(tests_root(__file__))
 

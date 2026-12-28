@@ -5,7 +5,7 @@ from the plugin registry, so nothing a type checker reads declares the names in
 it -- and every scenegraph a caller builds goes through those names.
 ``basenodes.pyi`` declares them, and this is what writes it:
 ``scripts/write_basenodes_stub.py`` puts the text on disk and
-``tests/unit/test_basenodes_stub.py`` holds the file to the registry, so a node
+``tests/unit/tooling/test_basenodes_stub.py`` holds the file to the registry, so a node
 registered without a stub entry fails the suite rather than reaching a release
 as an unknown name.
 
@@ -35,7 +35,7 @@ HEADER = '''"""Every registered scenegraph node class, by name.
 from the plugin registry, so this declares what a type checker finds there.
 The runtime module is the authority on what is present; this file is generated
 from the registrations in ``OpenGLContext/__init__.py`` by
-``scripts/write_basenodes_stub.py``, and ``tests/unit/test_basenodes_stub.py``
+``scripts/write_basenodes_stub.py``, and ``tests/unit/tooling/test_basenodes_stub.py``
 holds it to them.
 
 A third party's node, registered by importing its own package, is not here and
@@ -147,7 +147,7 @@ def registrations(source: str) -> list[tuple[str, str]]:
     which could not have registered anything either since both are required,
     and a loop whose target unpacks a tuple, which nothing registers through.
     What catches a node that went missing for any reason is the comparison with
-    the running registry in ``tests/unit/test_basenodes_stub.py``, which reads
+    the running registry in ``tests/unit/tooling/test_basenodes_stub.py``, which reads
     what was registered rather than what was written.
     """
     return list(_calls(ast.parse(source).body, {}))

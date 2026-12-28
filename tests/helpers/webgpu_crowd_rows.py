@@ -1,4 +1,4 @@
-"""What more than one test module takes from ``tests/unit/test_webgpu_crowd_rows.py``."""
+"""What more than one test module takes from ``tests/unit/backends/webgpu/test_webgpu_crowd_rows.py``."""
 
 from OpenGLContext.character.crowd import Crowd
 from tests.helpers import _crowd_api_perf_harness as harness

@@ -1,4 +1,4 @@
-"""What more than one test module takes from ``tests/unit/test_webgpu_pick.py``."""
+"""What more than one test module takes from ``tests/unit/backends/webgpu/test_webgpu_pick.py``."""
 
 from OpenGLContext.events.mouseevents import MouseButtonEvent
 from OpenGLContext.testing.scenes import scene_context

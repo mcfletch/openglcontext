@@ -25,8 +25,8 @@ Two details worth knowing, both settled by test rather than by assertion:
 which is azimuthal and so cannot go on the elevation-only colour stops; Phase 4
 (the ambient contribution), read and kept but not applied; and the
 `KHR_animation_pointer` wiring in Phase 5. Tests:
-`tests/unit/test_gltf_environment_sky.py` (loader, 100% of the module) and
-`tests/unit/test_gltf_environment_sky_render.py` (rendered frames). Documented in
+`tests/unit/gltf/test_gltf_environment_sky.py` (loader, 100% of the module) and
+`tests/unit/gltf/test_gltf_environment_sky_render.py` (rendered frames). Documented in
 [docs/gltf.html](../docs/gltf.html#sky). Original plan below.
 
 ---

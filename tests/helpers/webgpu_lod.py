@@ -1,4 +1,4 @@
-"""What more than one test module takes from ``tests/unit/test_webgpu_lod.py``."""
+"""What more than one test module takes from ``tests/unit/backends/webgpu/test_webgpu_lod.py``."""
 
 
 SIZE = (48, 48)

@@ -1,7 +1,7 @@
 #! /usr/bin/env python3
 """Build GLUT contexts one way or another and report whether the process lived.
 
-Run as a subprocess by ``tests/unit/test_glut_initialisation.py``: freeglut ends
+Run as a subprocess by ``tests/unit/context/test_glut_initialisation.py``: freeglut ends
 the process rather than raising when it is unhappy, so "did it survive" is a
 question only another process can ask.
 

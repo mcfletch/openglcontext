@@ -796,7 +796,7 @@ changes from walking to running.
 
 Wrong values make a crowd *moonwalk*: the bodies slide along while their legs
 stride the other way. A still frame does not show this, because a stride looks
-the same forwards and backwards. ``tests/unit/test_character_wander.py``
+the same forwards and backwards. ``tests/unit/character/test_character_wander.py``
 checks the demo's numbers: the part of the mesh on the ground must not move
 across the ground. The test reads the posed mesh, not a foot bone, so it
 works on a quadruped as well as on a humanoid skeleton.

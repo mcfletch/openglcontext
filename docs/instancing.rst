@@ -459,8 +459,8 @@ filled again when a group's materials differ from what it holds). The
 instance matrices are in eye space (they include the camera), so the instance
 buffer is filled again whenever the camera or an instance moves; a frame
 whose packed instances are the bytes the buffer already holds fills nothing.
-``tests/unit/test_instanced_caching_gl.py`` counts GPU-object creations per
-frame and requires zero in steady state, and ``tests/unit/test_still_frames.py``
+``tests/unit/passes/test_instanced_caching_gl.py`` counts GPU-object creations per
+frame and requires zero in steady state, and ``tests/unit/passes/test_still_frames.py``
 requires no uploads in a still frame.
 
 Culling off-screen copies

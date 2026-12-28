@@ -14,7 +14,7 @@ A package outside the engine registers its own API there and needs nothing from 
 Code outside this package reaches a backend through
 :func:`OpenGLContext.render.backend.current`; it does not import the ``gl``, ``gles`` or
 ``webgpu`` package.  The WebGPU pass modules are the listed exception (``BACKEND_IMPORTERS``
-in ``tools/gl_surface.py``), and ``tests/unit/test_backend_boundary.py`` holds the rule.
+in ``tools/gl_surface.py``), and ``tests/unit/backends/test_backend_boundary.py`` holds the rule.
 """
 from __future__ import annotations
 

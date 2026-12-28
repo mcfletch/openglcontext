@@ -1,4 +1,4 @@
-"""What more than one test module takes from ``tests/unit/test_x3d_shaders.py``."""
+"""What more than one test module takes from ``tests/unit/x3d/test_x3d_shaders.py``."""
 
 from OpenGLContext.loaders.x3d import prototypes
 from vrml import x3d as vrml_x3d

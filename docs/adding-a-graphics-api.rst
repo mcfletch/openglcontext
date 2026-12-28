@@ -403,7 +403,7 @@ With the entry points installed:
    frames = context.drawingPass().frames      # 1
    context.releaseWindow()
 
-``tests/unit/test_adding_a_graphics_api_guide.py`` extracts these blocks from
+``tests/unit/backends/test_adding_a_graphics_api_guide.py`` extracts these blocks from
 this page and runs them against the registry, so the page and the code agree.
 The example has no event loop. A window system that is to run
 ``ContextMainLoop`` also provides ``pump``, ``running`` and ``mainLoop``
@@ -552,7 +552,7 @@ A graphics API's binding is imported in the backend package and nowhere else:
   ``render.backend.current()`` and ``render.api.for_api``, and imports no backend
   package of one API.
 
-``oglc-check`` rule OGC171 and ``tests/unit/test_backend_boundary.py`` hold the
+``oglc-check`` rule OGC171 and ``tests/unit/backends/test_backend_boundary.py`` hold the
 engine to this (:ref:`renderapi`). The rule names the packages ``OpenGL`` and
 ``wgpu``. A distribution outside the engine selects the rule for its own
 backend package in ``[tool.openglcontext-checks]`` with ``boundary`` and
@@ -680,15 +680,15 @@ supplies a fixture of the project's own.
 A case that needs an optional feature carries ``@requires('compute')``, with any
 name of ``capabilities.FEATURES``, and skips on a context without it.
 :ref:`renderapi-conformance` lists the cases of each class. The engine's own run
-is ``tests/unit/test_backend_conformance.py``, which also runs each case against
+is ``tests/unit/backends/test_backend_conformance.py``, which also runs each case against
 a backend with one behaviour changed to show the case fails.
 
 Before a release the project also runs:
 
 - A parity scene drawn on the new API and on ``gl`` with a stated tolerance for
-  each scene. ``tests/helpers/scenes/`` and ``tests/unit/test_webgpu_parity.py``
+  each scene. ``tests/helpers/scenes/`` and ``tests/unit/backends/webgpu/test_webgpu_parity.py``
   are the model.
-- ``tests/unit/test_backend_boundary.py`` for an API inside the engine.
+- ``tests/unit/backends/test_backend_boundary.py`` for an API inside the engine.
 - ``python tools/gl_surface.py``, which reports the API calls left outside the
   backends.
 - ``oglc-check`` with OGC171 selected, and ``tools/preflight.py openglcontext``.
@@ -721,7 +721,7 @@ To measure a backend:
   calls of the entry points it is given through every binding the made backends
   declare, and ``check_still_frame(draw, allocations=, uploads=, compiles=)``
   fails where a still frame is over its floors.
-  ``tests/unit/test_frame_cost_calls.py`` is the model: a still frame of 150
+  ``tests/unit/tooling/test_frame_cost_calls.py`` is the model: a still frame of 150
   spheres and a floor is held to 40 calls without shadows, 50 with two cascades
   of sun shadow and 140 with bloom.
 - Time a frame. ``tests/helpers/_layer_frame_harness.py API SCENE [FRAMES]`` prints the

@@ -96,7 +96,7 @@ beside the commands, with two limits: a texture reached through a texture table 
 ``frame.carried()`` holds the textures the frame reads before it writes them, which are the ones that keep something of the frame before: the finished
 colour the reflections shade with (``ColorHistory``), and which probes of the traced bounce light see each other. Any other texture there is a pass recorded ahead of the
 one that draws what it reads. ``frame.lives()`` gives the first and last step that uses each target.
-``tests/unit/test_frame_list_options.py`` holds both for five sets of options.
+``tests/unit/passes/test_frame_list_options.py`` holds both for five sets of options.
 
 A bind group is counted as in use when it is set, before the list is recorded (``Frame.hold``), so a device that rewrites a group in place leaves that one as it is.
 

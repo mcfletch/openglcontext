@@ -289,7 +289,7 @@ to `shadow_depth.vert`'s one requirement rather than the lit program's.
    `position_location` went. `shadergeometry` binds at the declared locations
    instead of looking names up in a program, so `PointSet`, `IndexedLineSet`,
    the NURBS surfaces, `IndexedPolygons` and the terrain each keep one VAO
-   rather than one per program. `tests/unit/test_vertex_semantics.py` holds
+   rather than one per program. `tests/unit/backends/test_vertex_semantics.py` holds
    every shader in the package to the table.
 2. ✅ **Landed.** `scenegraph/geometryarrays.py`: `GeometryArrays` describes what
    a geometry offers, keyed by semantic, and `bind_geometry` is the one function

@@ -159,7 +159,7 @@ is identical on the second visit to each context.
 
 ### Remediation — ✅ Fixed
 
-**Red.** `tests/unit/test_percontext_caches.py` — two live GLFW contexts, and
+**Red.** `tests/unit/scenegraph/test_percontext_caches.py` — two live GLFW contexts, and
 fifteen cases: each cache keeps its own entry, going back finds the one that was
 there, alternating does not recompile, losing one context leaves the other, a
 replaced pass is disposed of, and the key lives in one place. Twelve failed, four
@@ -234,7 +234,7 @@ stated once and a new backend inherits it rather than having to know.
 
 ### Remediation — ✅ Fixed
 
-**Red.** `tests/unit/test_backend_context_lifecycle.py` walks each backend's
+**Red.** `tests/unit/backends/test_backend_context_lifecycle.py` walks each backend's
 module with `ast` and asserts it releases the context it owned. All five failed,
 along with six cases for the contract itself.
 
@@ -314,7 +314,7 @@ The handle is read through `contextresources.context_key()` — the platform's o
 handle, which is what PyOpenGL keys on. A backend's window id is not it, and each
 backend's `_glHandle()` says so.
 
-`tests/unit/test_backend_context_lifecycle.py::TestTheContractIsStatedOnce`
+`tests/unit/backends/test_backend_context_lifecycle.py::TestTheContractIsStatedOnce`
 covers both halves, a handle of `None`, and the case where the C layer is absent.
 
 ---
@@ -369,7 +369,7 @@ path — no engine cache ever saw this context.
 
 A test is straightforward without any EGL at all: patch `_chooseConfig` to raise,
 construct, and assert `eglTerminate` was called with the display `_openDisplay`
-returned. `tests/unit/test_eglcontext.py` already stubs at this level.
+returned. `tests/unit/context/test_eglcontext.py` already stubs at this level.
 
 
 ### Remediation — ✅ Fixed
@@ -442,13 +442,13 @@ E  AssertionError: Event callback de-registration failed:
    ('s', 1, (False, False, True)) None
 ```
 
-It surfaced here as six errors in `tests/unit/test_eglcontext.py` under one
+It surfaced here as six errors in `tests/unit/context/test_eglcontext.py` under one
 particular ordering of five test files — the second `EGLContext` built in a
 process could not be built at all. For an application it is the second window.
 
 ### Remediation — ✅ Fixed
 
-**Red.** `tests/unit/test_event_callback_deregistration.py` — a helper that
+**Red.** `tests/unit/context/test_event_callback_deregistration.py` — a helper that
 leaves a tombstone the way a context does (one bound method, two keys,
 de-register one, collect), then the two things that must still work, plus an
 end-to-end case building two `EGLContext`s in sequence. All three failed.
@@ -619,7 +619,7 @@ more than the query it guarded (709 ns against 345).
 except Exception as err:                # pragma: no cover - defensive
 ```
 
-`tests/unit/test_contextresources.py:54`
+`tests/unit/context/test_contextresources.py:54`
 (`test_one_cache_raising_does_not_deny_the_rest_the_news`) registers a callback
 that raises `RuntimeError('the driver said no')` and asserts the text appears in
 the log. The branch is covered, and covered deliberately — the pragma now hides
@@ -734,7 +734,7 @@ pytest.skip(f"{script_path.name}: {lines[-1] if lines else 'extension missing'}"
 
 ### Remediation — ✅ Fixed
 
-**Red.** `tests/unit/test_all_scripts_reporting.py::TestTheSkipMessage`, four
+**Red.** `tests/unit/tooling/test_all_scripts_reporting.py::TestTheSkipMessage`, four
 cases over what a script printed. All four failed.
 
 **Green.** `skip_reason(script_name, stdout)` is a function rather than an
@@ -1025,9 +1025,9 @@ documented in both tables.
 
 | File | What it holds |
 |------|---------------|
-| `tests/unit/test_percontext_caches.py` | Two live contexts: each cache keeps its own entry, alternating does not recompile, losing one leaves the other, a replaced pass is disposed of, and every cache keys the same way |
-| `tests/unit/test_backend_context_lifecycle.py` | That every backend releases the context it owned, and that both halves of the contract tell the engine's caches and PyOpenGL |
-| `tests/unit/test_all_scripts_reporting.py` | The skip message a script's exit code produces, and that the shader-compile harness skips rather than fails on a machine with no context |
-| `tests/unit/test_eglcontext.py` | A failed construction releases what it took; degenerate resize sizes; that finishing a frame flushes; that `rgb=False` means a luminance buffer |
-| `tests/unit/test_contextresources.py` | Unregistering, and a `restore_callbacks` fixture that no longer deregisters the caches it finds |
-| `tests/unit/test_event_callback_deregistration.py` | That a dead weak reference is not a registered callback, that a live one is still replaced, and that a second context can be built after the first has gone |
+| `tests/unit/scenegraph/test_percontext_caches.py` | Two live contexts: each cache keeps its own entry, alternating does not recompile, losing one leaves the other, a replaced pass is disposed of, and every cache keys the same way |
+| `tests/unit/backends/test_backend_context_lifecycle.py` | That every backend releases the context it owned, and that both halves of the contract tell the engine's caches and PyOpenGL |
+| `tests/unit/tooling/test_all_scripts_reporting.py` | The skip message a script's exit code produces, and that the shader-compile harness skips rather than fails on a machine with no context |
+| `tests/unit/context/test_eglcontext.py` | A failed construction releases what it took; degenerate resize sizes; that finishing a frame flushes; that `rgb=False` means a luminance buffer |
+| `tests/unit/context/test_contextresources.py` | Unregistering, and a `restore_callbacks` fixture that no longer deregisters the caches it finds |
+| `tests/unit/context/test_event_callback_deregistration.py` | That a dead weak reference is not a registered callback, that a live one is still replaced, and that a second context can be built after the first has gone |

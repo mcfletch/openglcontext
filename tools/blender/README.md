@@ -110,7 +110,7 @@ writes a point light's watts as lumens over the whole sphere).
 
 | | |
 |---|---|
-| `oglc_hook/tag.py` | The rules: panel settings → the `OGLC_hook` block. No `bpy`, so it is ordinary testable code — `tests/unit/test_blender_hook_addon.py` drives it, and holds its vocabularies to the engine's; `test_blender_hook_addon_in_blender.py` runs the whole add-on in Blender. |
+| `oglc_hook/tag.py` | The rules: panel settings → the `OGLC_hook` block. No `bpy`, so it is ordinary testable code — `tests/unit/tooling/test_blender_hook_addon.py` drives it, and holds its vocabularies to the engine's; `test_blender_hook_addon_in_blender.py` runs the whole add-on in Blender. |
 | `oglc_hook/__init__.py` | The Blender half: the properties, the two panels, and the `gather_material_hook` / `gather_node_hook` exporter hooks. |
-| `demos/mirrors.py` | The mirror hall, built with the add-on. `tests/unit/test_mirrors_blender_demo.py` holds the shipped `.glb` to it. |
-| `demos/lakeside.py` | The demo world, built with the add-on. `tests/unit/test_lakeside_demo.py` loads the shipped `.glb`, and builds it again where Blender is installed. |
+| `demos/mirrors.py` | The mirror hall, built with the add-on. `tests/unit/tooling/test_mirrors_blender_demo.py` holds the shipped `.glb` to it. |
+| `demos/lakeside.py` | The demo world, built with the add-on. `tests/unit/tooling/test_lakeside_demo.py` loads the shipped `.glb`, and builds it again where Blender is installed. |

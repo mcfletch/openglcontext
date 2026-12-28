@@ -1,4 +1,4 @@
-"""What more than one test module takes from ``tests/unit/test_gbuffer.py``."""
+"""What more than one test module takes from ``tests/unit/passes/test_gbuffer.py``."""
 
 import numpy as np
 from OpenGL import GL

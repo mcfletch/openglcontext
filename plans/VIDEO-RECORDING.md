@@ -59,7 +59,7 @@ reads a texture from its first row and calls that the top of the picture. The
 capture blit therefore reverses its destination Y coordinates and turns the
 frame over as it copies, at no cost. `copy_frame()` is public because an
 application encoding through some other path needs exactly the same copy, and
-`tests/unit/test_video_recorder_gl.py` checks it by comparing the texture against
+`tests/unit/context/test_video_recorder_gl.py` checks it by comparing the texture against
 the framebuffer it came from — an orientation test that needs no decoder.
 
 ## A distinction that cost a debugging round

@@ -289,7 +289,7 @@ unparseable number where `renderoptions.env_number` reports it.
 ### Fix
 
 Delete both local helpers; import `renderoptions.env_flag` and
-`renderoptions.env_number`. One test in `tests/unit/test_viewer_options.py`
+`renderoptions.env_number`. One test in `tests/unit/viewer/test_viewer_options.py`
 asserting `OPENGLCONTEXT_PHYSICS=off` yields `physics is False`. This is a defect,
 not only a tidy-up — do it first and separately.
 
@@ -551,7 +551,7 @@ cannot drift; the same test proposed in finding 6 then covers both.
 does A* over the cells and string-pulls the result through the portals. Its module
 docstring is one of the best in the package — it explains why the mesh is
 generated rather than baked, and why the string pull matters. It has a unit test
-(`tests/unit/test_nav_mesh.py`).
+(`tests/unit/physics/test_nav_mesh.py`).
 
 It has no page under `docs/`, no line in `documentation.html`, no entry in
 `plans/PROJECT-PLAN.md`, no demo, and no mention in `README.md`. The word
@@ -689,7 +689,7 @@ outside the workspace, since the baselines are a sibling directory).
 Ten demos landed, one per documented feature that had none, each with a render
 in its page captioned with what it shows and the command to run it, and each
 carrying runnable sample code that was executed before it was pasted.
-`tests/unit/test_feature_demos.py` renders every one offscreen and checks its
+`tests/unit/tooling/test_feature_demos.py` renders every one offscreen and checks its
 page names it and shows it; the five that move are marked randomized so the
 visual suite does not diff a frame that is never the same twice.
 

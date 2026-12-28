@@ -1200,7 +1200,7 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         # Straight (non-premultiplied) alpha src-over: src*srcA + dst*(1-srcA).
         # The fragment shaders emit alpha as opacity, as the fixed-function
         # Material does (renderTransparent below uses the same factors).
-        # tests/unit/test_transparent_blend.py holds both profiles to it.
+        # tests/unit/passes/test_transparent_blend.py holds both profiles to it.
         pipeline.set_depth(TRANSPARENT_DEPTH)
         prog = shader.program
 

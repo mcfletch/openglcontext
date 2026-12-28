@@ -1,4 +1,4 @@
-"""What more than one test module takes from ``tests/unit/test_multiview_mixin.py``."""
+"""What more than one test module takes from ``tests/unit/editing/test_multiview_mixin.py``."""
 
 from OpenGLContext.events.inputstate import InputState
 from OpenGLContext.multiview.mixin import MultiViewMixin

@@ -1,7 +1,7 @@
 #! /usr/bin/env python
 """Time and error of two ways to gather the light that bounces once, on one room.
 
-The room is the test room of ``tests/unit/lightmap_scenes.py`` with flat colours: brick red walls, a wood
+The room is the test room of ``tests/helpers/lightmap_scenes.py`` with flat colours: brick red walls, a wood
 floor, a plaster ceiling and a sandstone table, and one point lamp. For a set of points on its surfaces the
 irradiance that arrives after one bounce off the lamp-lit surfaces is gathered two ways:
 
@@ -101,7 +101,7 @@ def path_traced(points, normals, rays, scene, rng):
 def room(clutter):
     """The test room with flat colours, and ``clutter`` small blocks merged into one shape standing on its floor; ``(children, receivers)``."""
     from OpenGLContext.scenegraph import surfaces
-    from tests.unit.lightmap_scenes import lit_room
+    from tests.helpers.lightmap_scenes import lit_room
 
     children, receivers = lit_room()
     for shape in receivers:
@@ -157,7 +157,7 @@ def sample_points(receivers, placed, rng, per_shape):
 def main() -> None:
     from OpenGLContext.passes import lightmapbake, lightmapcapture
     from OpenGLContext.testing.scenes import scene_context
-    from tests.unit.lightmap_scenes import DARK
+    from tests.helpers.lightmap_scenes import DARK
 
     rng = np.random.default_rng(7)
     for clutter in (0, 30, 150):

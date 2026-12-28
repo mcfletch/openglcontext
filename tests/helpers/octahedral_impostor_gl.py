@@ -1,11 +1,11 @@
-"""What more than one test module takes from ``tests/unit/test_octahedral_impostor_gl.py``."""
+"""What more than one test module takes from ``tests/unit/world/test_octahedral_impostor_gl.py``."""
 
 import json
 import os
 import pytest
 import sys
 
-from tests.unit.viewcapture import PROJECT_ROOT, run_child
+from tests.helpers.viewcapture import PROJECT_ROOT, run_child
 
 
 GRID = 8

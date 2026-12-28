@@ -37,12 +37,12 @@ second against a target of 60 (`RT-REALTIME-PARITY.md`).
 ## Landed on `rust-core`
 
 - `passes/webgpustore.py`: the array store and its NumPy loop (step 1), with the
-  pass drawing static pooled shapes from it; `tests/unit/test_webgpu_static_store.py`
+  pass drawing static pooled shapes from it; `tests/unit/backends/webgpu/test_webgpu_static_store.py`
   compares its pictures with the per-shape path's, shadows and traced options
   included.
 - `native/render_core`: a Rust crate (PyO3, `abi3`) holding `view_runs`, the
   store's view loop (step 2).  It equals the NumPy loop in
-  `tests/unit/test_render_core.py`, singular and mirrored matrices included, and
+  `tests/unit/backends/test_render_core.py`, singular and mirrored matrices included, and
   runs with the interpreter lock released.  For 400 shapes in 8 runs: 57 us
   native, 157 us NumPy.  Built with `cargo build --release` and imported as
   `opengl_render_core`; `OPENGLCONTEXT_NATIVE=off` uses NumPy.
@@ -58,7 +58,7 @@ frame's command buffer through `ash` over the device handles of `OpenGL.vk`.
   `OpenGL.vk`, skipping the binds the run before made.  A run's plan (pipeline,
   bind group, buffers) is made once per pass kind and kept; the Vulkan device
   turns it into handles once (`RunPlan.prepared`) and keeps the objects alive
-  with the frame.  `tests/unit/test_webgpu_static_store.py` draws the same scene
+  with the frame.  `tests/unit/backends/webgpu/test_webgpu_static_store.py` draws the same scene
   through the native and the Python recorder and requires identical pictures,
   with the validation layers silent.
 
@@ -296,7 +296,7 @@ glTF build into the render thread's profiles.
 Wrong textures in the town (2026-12-06): a tile's `shadow_proxy` node (`OGLC_shadowOnly`: one mesh of the tile's solid triangles, stone
 material) was drawn into the frame because the device pass did not read `Shape.shadowOnly`.  It covered the plaster, timber and roof
 shapes drawn from the store, and z-fought the window mullions under the temporal jitter.  A shadow-only draw is now a caster and no other
-list's member (`tests/unit/test_webgpu_shadow_only.py`).  The cause was found by drawing the store's runs and the unpooled meshes
+list's member (`tests/unit/backends/webgpu/test_webgpu_shadow_only.py`).  The cause was found by drawing the store's runs and the unpooled meshes
 separately in the town capture; a scene of hundreds of distinct multi-map materials through the store, with and without the texture
 table, with shapes replaced every frame, draws as the shapes drawn one at a time do.
 

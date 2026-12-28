@@ -123,7 +123,7 @@ rather than the engine's GL pass cache. A device-driven backend may also provide
 ``gpu_skeleton(mode, parents, joints)``; without it a crowd composes its skeletons on the
 processor. A third party registers an API with the ``openglcontext.renderapis``
 entry-point group, or by constructing ``plugins.RenderAPI`` at import
-(:ref:`rendering-apis-registering`); ``tests/unit/fake_render_api.py`` registers a
+(:ref:`rendering-apis-registering`); ``tests/helpers/fake_render_api.py`` registers a
 fourth API this way and makes a context with it, with no GPU.
 
 Errors where an API cannot run derive from ``render.device.APIUnavailable``
@@ -378,7 +378,7 @@ generation, display lists, bitmap and pixel fonts, the clip planes) is in
 ``backends/gl/compat``. Ruff's banned-api list names no
 graphics API, so its checks on ``os.environ``, ``urllib`` and the rest run on every module.
 ``python tools/gl_surface.py`` reports the calls those modules still make, by package,
-and ``--ignores`` writes the lines. ``tests/unit/test_backend_boundary.py`` fails when
+and ``--ignores`` writes the lines. ``tests/unit/backends/test_backend_boundary.py`` fails when
 a module off the list imports an API or a module on it no longer does, when the OGC171
 configuration stops covering a new module, when ``render/`` or ``backends/common``
 imports an API, when a backend imports another backend, when a module outside
@@ -444,7 +444,7 @@ activation, so each context is asked once and two contexts of one API keep separ
 a thread with no activation of its own has no table and the answer is worked out at each ask.
 
 :mod:`OpenGLContext.render.device` is the device interface, and the only one: no other
-module defines a class of the same name (``tests/unit/test_device_interface_duplicates.py``
+module defines a class of the same name (``tests/unit/backends/test_device_interface_duplicates.py``
 holds that). A ``Device`` makes buffers, textures, samplers and pipelines, records a ``Frame`` of
 render and compute passes, and submits it. Placed geometry for ray queries is in
 :mod:`OpenGLContext.render.rays`, and the lists of draws a pass gives in one call are in
@@ -1450,7 +1450,7 @@ what a window or command line carries by default. Such a run reads RGB pixels
 through :mod:`OpenGLContext.testing.esreadback`, which answers the suite's own
 ``GL_RGB`` reads as the RGBA reads ES allows.
 
-``tests/unit/test_es_parity.py`` draws each of its scenes on desktop GL and on
+``tests/unit/backends/test_es_parity.py`` draws each of its scenes on desktop GL and on
 ES and compares the pictures; an error the engine logs during either render
 fails it.
 
@@ -1461,7 +1461,7 @@ The conformance suite
 
 :mod:`OpenGLContext.testing.conformance` holds the cases an API's backend has to
 pass: one class for each protocol, run against a real context.
-``tests/unit/test_backend_conformance.py`` subclasses each class, and the
+``tests/unit/backends/test_backend_conformance.py`` subclasses each class, and the
 ``conformance`` fixture of :mod:`OpenGLContext.testing.plugin` runs every case once
 for each name in ``OpenGLContext.render.api.names()`` (``gl``, ``gles`` and ``webgpu``).
 An API the machine cannot make a context or device of skips, saying why, and a case
@@ -1528,11 +1528,11 @@ adapter for each test, or ``webgpu_device_shared``, one for each module for test
 read from it.  ``OPENGLCONTEXT_WEBGPU_ADAPTER`` names another adapter.  Both skip where the
 machine has none.
 
-``tests/unit/test_webgpu_glfw_real_window.py`` opens a real GLFW window and presents to it
+``tests/unit/backends/webgpu/test_webgpu_glfw_real_window.py`` opens a real GLFW window and presents to it
 through wgpu's surface.  It runs with ``OPENGLCONTEXT_REAL_WINDOW=1`` on a machine with a display
 server and a Vulkan driver that presents to it; the module's docstring lists the needs.
 
-``tests/unit/test_gles_without_desktop_gl.py`` draws and picks in an ES process
+``tests/unit/backends/test_gles_without_desktop_gl.py`` draws and picks in an ES process
 that refuses every import of desktop OpenGL, and ``@pytest.mark.no_desktop_gl``
 refuses them for one test (:ref:`testing-es-only`).
 
@@ -1657,7 +1657,7 @@ WebGPU on each backend
 wgpu reaches the GPU through Vulkan, Metal, Direct3D 12 and its own OpenGL backend, and an adapter is one of those backends on one
 device.  ``OPENGLCONTEXT_WEBGPU_ADAPTER`` or the definition's ``webgpuAdapter`` names the pairing (``hardware:vulkan``,
 ``software:vulkan``, ``hardware:opengl``, ``software:opengl``, ``hardware:metal``, ``hardware:d3d12``; :ref:`webgpu-window-system`).
-``tests/unit/test_webgpu_backends.py`` draws a sample of the parity scenes on each pairing the machine has and compares each
+``tests/unit/backends/webgpu/test_webgpu_backends.py`` draws a sample of the parity scenes on each pairing the machine has and compares each
 picture with desktop GL's; the sample is lit meshes, textures and maps, the three kinds of shadow, bloom, image-based light,
 weighted blended transparency, glass, instancing, a skinned mesh, text, a mirror, water, a zone, terrain, grass, the overlay
 and volumes.  A pairing that is absent skips with the adapters that are present.
@@ -1780,7 +1780,7 @@ and 6% of the pixels over 1.  Desktop GL is llvmpipe for those pictures wherever
 ``software:opengl``.  ``hardware:opengl`` is compared with the same GPU's own desktop GL and skips where desktop GL is a CPU rasteriser: a GPU's desktop GL
 differs from every other rasteriser by up to 175 of 255 on a few pixels of a minified texture or a zone's edge.
 
-The ``webgpu`` job of ``.github/workflows/test.yml`` runs ``tests/unit/test_webgpu_*.py``, which includes the matrix.  It has lavapipe, and wgpu's
+The ``webgpu`` job of ``.github/workflows/test.yml`` runs ``tests/unit/backends/webgpu``, which includes the matrix.  It has lavapipe, and wgpu's
 OpenGL backend on llvmpipe where its surfaceless EGL context works, so ``software:vulkan`` always runs, ``software:opengl`` where that adapter exists, and the others skip.  ``test_the_adapters_wgpu_offers_are_listed``
 prints the adapters wgpu found and, for each of the six pairings, ``runs`` or the adapters that were there instead, at the top of the log.
 
@@ -1818,7 +1818,7 @@ With a camera that moves every frame, the sun shadow scene waits 1.85 ms for the
 maps drawn that frame, and the points, lines and text scene costs 1.29 ms of CPU on GL against 1.07 ms on WebGPU.
 
 A still frame of the 150-sphere scene makes 25 GL calls without shadows, 32 with a sun's shadow and 111 with bloom;
-``tests/unit/test_frame_cost_calls.py`` holds each to a bound.
+``tests/unit/tooling/test_frame_cost_calls.py`` holds each to a bound.
 
 .. _webgpu-material-maps:
 
@@ -2037,7 +2037,7 @@ device's ``SkinPalette``: ``reserve`` gives a mesh a range for a pass to fill (`
 copies the filled ranges to the new buffer on the device (``Frame.copy_buffer``).  The inverse of the mesh node's world is the affine inverse of the 3 by 3 block, since a world matrix is built from translations, rotations and scales.
 Each call that dispatches records a frame of its own and hands it to ``Device.submit_with_next``, so the queue runs it before the frame that draws (the Vulkan device in the same submission as the frame that draws, the WebGPU device at once); these submissions are not counted among the frames in flight (``Device.submit(frame, counted=False)``), so the host does not wait for the previous picture before it records the next one; inside ``gpuskeleton.skeleton_batch(mode)`` (which a ``Population`` opens round the crowds it poses) the passes of every crowd are recorded into one frame that is submitted when the block ends, and a crowd that dispatches twice in one block (two groups of figures doing different things) starts a frame for the second.  A crowd that blends on the device in the block puts its blend and palettes off to the block's end, where the crowds of one rig layout and one palette run together: one skeleton holds their clips, rest poses and skins end to end, written again where the crowds or their descriptions change, and the figures' rows of ``figure_layers`` name the first joint of each one's rest pose.  A crowd's blend, worlds and palettes are one frame, and the tables only the host writes (layers, figure layers, masks, targets and mesh slots) are written again only where their contents differ from the last write.  The blend binds ten storage buffers to a stage; a device with a lower ``storage_stage_limit`` blends in numpy.
 ``OPENGLCONTEXT_GPU_SKELETON=0`` and ``OPENGLCONTEXT_GPU_BLEND=0`` apply as on GL.  The palettes and the blended pose match the numpy ones within 1e-5 for a 57-joint rig, a shallow rig,
-masked layers, two clips at unequal weights, linear and cubic-spline clips and a figure carrying something (``tests/unit/test_webgpu_skeleton.py``).
+masked layers, two clips at unequal weights, linear and cubic-spline clips and a figure carrying something (``tests/unit/backends/webgpu/test_webgpu_skeleton.py``).
 
 A crowd is drawn from a table (``DeviceCrowds.crowd_batches``).  Shapes that draw alike (``Static.crowd_key``, and the winding of their placement), in a number that
 instancing collapses, are made into one instanced draw from their matrices and material tails with no draw object for each shape, and into one ``_CasterBatch`` (mesh,
@@ -2114,7 +2114,7 @@ an instanced group, where GL draws a clipped shape alone.
 The scenes of ``FOG_SCENES`` (6), ``FOG_COORDINATE_SCENES`` (6), ``CLIP_SCENES`` (7: a group, a moved and scaled group, nested planes, a
 disabled plane, a metal, glass, a shadow), ``GRID_SCENES`` (5), ``BILLBOARD_SCENES`` (4) and ``STACK_SCENES`` (2) match desktop GL to 1 of
 255; a pick past a clipped ball finds the shape and depth GL does.  Seven scenes of lines, points and text in a LocalFog or cut by a ClipPlane
-(``tests/unit/webgpu_layer_scenes.py``) match: the points and the text to 1 of 255, the lines as coverage.
+(``tests/helpers/webgpu_layer_scenes.py``) match: the points and the text to 1 of 255, the lines as coverage.
 
 .. _webgpu-zones:
 
@@ -2159,7 +2159,7 @@ and classified against every zone together (``FrameZones.refresh``, ``zonelayers
 ``ZoneMirrors`` determines which mirrors draw a reflection for the camera (:ref:`webgpu-mirrors`).  A probe layer is not read in a frame drawn without the prefiltered probe.  An object that
 crosses more zones than the shader holds keeps the zones nearest the camera, as on GL, chosen again when the camera moves 32 metres; The audio, reverb and gravity settings are not render settings.
 
-The 14 scenes of ``tests/unit/webgpu_zone_scenes.py`` (a zone dimming the environment of a rough and of a metal surface, a blended edge, a zone not
+The 14 scenes of ``tests/helpers/webgpu_zone_scenes.py`` (a zone dimming the environment of a rough and of a metal surface, a blended edge, a zone not
 enabled, sphere, capsule, cylinder and ellipsoid zones, two zones layered by priority, a zone that names a light, one that switches the lights off,
 a node a zone shows and one it hides, a zone lit by an image-based light and a zone that captures its probe) match desktop GL to 1 of 255, except at
 the edge of a zone with no ``blend``, where up to 12 pixels (16 for a zone that is not enabled) differ at the edge of the floor.
@@ -2201,7 +2201,7 @@ A mirror's probe (:ref:`mirror-probes`) is not read by the WebGPU pass: the plan
 Water is a mirror whose plane is the sheet's mean level (:ref:`webgpu-water`).  A mirror seen in a drawing a capture makes (a generated texture, a zone probe) reflects the probe, as on GL, where the drawing is made with no planar reflection lookups
 (``generatedtextures``).
 
-The scenes of ``tests/unit/webgpu_mirror_scenes.py`` (a wall mirror, from the side, replacing its surface, dim, rough, too rough to reflect, a polished floor, a mirror at a quarter
+The scenes of ``tests/helpers/webgpu_mirror_scenes.py`` (a wall mirror, from the side, replacing its surface, dim, rough, too rough to reflect, a polished floor, a mirror at a quarter
 of the pixels, distortion, two mirrors in one plane, two facing each other, two in a corner, a ball before a mirror, shadows, fog, and a mirror a zone switches off or names) match desktop
 GL to 2 of 255.  Where a shape's silhouette stands in the atlas, one texel (of 6400) is covered by one rasteriser and not the other, and the mirror reads it over a few pixels: up to 12 pixels
 differ by up to 129.
@@ -2229,7 +2229,7 @@ the table once a frame, so that advancing ``wave_time`` uploads nothing but the 
   environment probe where nothing was mirrored; a camera under the surface gets no reflection.  A draw of water is never part of an instanced group.
 * The medium is the fog of ``submerge`` and ``medium_fog``, which the pass draws as it draws any ``Fog``.
 
-The 17 scenes of ``tests/unit/webgpu_water_scenes.py`` (still, breeze, choppy and flowing styles at three times, a style of the scene, a sheet at a level,
+The 17 scenes of ``tests/helpers/webgpu_water_scenes.py`` (still, breeze, choppy and flowing styles at three times, a style of the scene, a sheet at a level,
 water built with the wave in its vertices, a shore the sheet reflects, a lake to the horizon, a river, a bed under the sheet, the shadow of the wave, a
 camera under water and under slime, and the medium switched off) match desktop GL to 1 of 255 over most of the picture, up to 9 on at most 11 pixels at a crest, a reflected edge or a shadow's edge, with a mean difference of 0.09
 to 0.53: the swell and the ripple are sums of sines and cosines of arguments in the hundreds of radians, which the two compilers round differently.
@@ -2251,7 +2251,7 @@ viewer, scaled by the model-view's mean scale, with the texture coordinate moved
 (``octahedral_uv``, the arithmetic of ``scenegraph/octahedral.py``).  Impostors of one material may be one instanced draw.  An impostor casts no
 shadow, as on GL (``shadowmath.casts_shadow``).
 
-The 22 scenes of ``tests/unit/webgpu_lod_scenes.py`` (a distance and a coverage node near, in the middle, far and below every coverage, a centre, a row
+The 22 scenes of ``tests/helpers/webgpu_lod_scenes.py`` (a distance and a coverage node near, in the middle, far and below every coverage, a centre, a row
 of nodes, a node in a scaled group, the shadow of a far level, and cards turned about two axes, seen from below on a hemisphere and a sphere atlas, with a
 cut-out, lit, scaled, instanced, and as the last level of a chain) match desktop GL to 1 of 255.
 
@@ -2308,7 +2308,7 @@ is read for every fragment and a layer whose weight is 0.001 or less contributes
 under a condition of the fragment.  The ground casts into the shadow maps with its mesh alone, and with ``occlusion.method``,
 ``reflections.method='screen'`` or ``gi.method='screen'`` on it writes the G-buffer (``terrain_fragment_gbuffer``, :ref:`webgpu-screen-space`).
 
-Parity with desktop GL (``tests/unit/webgpu_layer_scenes.py``, ``test_webgpu_layers_parity.py``, 96 by 96 on llvmpipe and
+Parity with desktop GL (``tests/helpers/webgpu_layer_scenes.py``, ``test_webgpu_layers_parity.py``, 96 by 96 on llvmpipe and
 lavapipe): a close view of flat ground, where a texel of a detail layer is several pixels, is within 1 of 255 (mean 0.26).  Seen from
 a distance the detail layers are minified to a few texels a pixel and the two rasterisers choose the mip level of a pixel from
 slightly different derivatives, so ten scenes (one to four layers, a canopy, a placed ground, a tile of a streamed ground, exponential
@@ -2338,7 +2338,7 @@ command.  A shadow map's draw has no planes.  The render pass draws from the com
 (a card or clump node: the arrays it holds are replaced) or its ``generation`` moves (the near meshes); the slots are used again by the next frame.
 Only the near meshes cast shadows, and only where their shape does.
 
-Parity with desktop GL (``tests/unit/webgpu_layer_scenes.py``, 96 by 96 on llvmpipe and lavapipe): twelve scenes (cards, tree impostors, grass
+Parity with desktop GL (``tests/helpers/webgpu_layer_scenes.py``, 96 by 96 on llvmpipe and lavapipe): twelve scenes (cards, tree impostors, grass
 dissolving by distance, a disc, no cull, a narrow view, shade, fog, clumps, clumps that dither out, tree meshes, tree meshes casting shadows) are
 within 4 of 255 except at the texels of a cutout's edge, where a pixel is in on one picture and out on the other: up to 120 pixels of 9216 differ by more
 (up to 189 at the edge of a card), with a mean of 0.2 to 1.1.  On the Radeon 8060S (1280 by 720, completion waited for, three alternating runs under the bench
@@ -2359,7 +2359,7 @@ texture's frames and transform, and a fragment at or below the alpha cutoff is d
 frame's lights (``NodeFrame.lights``), a quad along its +z and a sprite facing the viewer.  An additive or alpha-blended system is depth tested and writes no depth and is ordered
 farthest first with the blended shapes; an opaque system writes depth.  A system's rows are written once a frame however many parts the frame draws.  The view's frustum planes, the packed lights, the clip matrix and the camera's matrices are made once for a frame (``NodeFrame.shared``) however many systems it draws, a system's block bytes are kept while its look, the size of the part and the count of lights stay as they were, and a system's sphere is measured when the system is stepped.  An emitter's pose (its world matrix and ``direction``) is worked out again when its path's matrix is another object or its ``direction`` differs, and its look when a field of it was set (``particledrawer.EmitterSaid``, over a ``changewatch.Stamp``); a field edited in place without being set is not seen.  The frame's layer nodes with the emitters gathered into swarms are kept while the nodes and their paths are the same objects and no emitter had a field set (``particledrawer.HeldSwarms``).  A system whose sphere has a radius under ``FAR_PIXELS`` (150) pixels on screen is stepped every ``FAR_INTERVAL``-th (third) frame, as :ref:`stepping` says for GL.  Emitters of one look that the frame draws (four or more) are one ``Swarm`` there: one pool, one step, one upload and one draw, as :ref:`particle-swarms` says. A swarm of this pass is given the pass's changes (``swarms_of(pass, changes=...)``) and counts the signals of its members and of the nodes above them with a stamp: the arrays it emits from (the members' places, rates and velocities) are made again when a signal was counted, or any emitter was restarted, fired or burst, and are otherwise kept without reading the members' matrices or counts.
 
-Parity with desktop GL (``tests/unit/webgpu_layer_scenes.py``, 96 by 96 on llvmpipe and lavapipe): fifteen engine and X3D scenes (additive, alpha-blended and ramped sprites, a
+Parity with desktop GL (``tests/helpers/webgpu_layer_scenes.py``, 96 by 96 on llvmpipe and lavapipe): fifteen engine and X3D scenes (additive, alpha-blended and ramped sprites, a
 system in a transform, textured sprites, sprites before a box, quads, translucent sprites, quads under a point light, a texture and a moved texture, points, wide lines) are
 within 6 of 255 (a mean under 0.2), and nine are within 1.  Lines one pixel wide, which the two rasterisers light differently along a diagonal, are compared as coverage.  On the Radeon 8060S (1280 by 720, 20,000 additive
 sprites, five alternating runs under the bench lock, median of the run medians): 3.00 ms on GL and 2.88 ms on WebGPU.  The ``ClipPlane`` nodes that reach a system (up to 8, ``NodeFrame.clips``) clip it as they do on GL: the block holds them in eye space, the vertex stage gives each vertex its distance from each plane,
@@ -2380,7 +2380,7 @@ font is the shader font's atlas read as a device texture (``DeviceFont``), the p
 no GL makes its renderer through ``OverlayRenderer.createFor``.  The pass gives the renderer the frame and the target (``DevicePass.overlay_frame``, ``overlay_target``) while it asks the context to draw
 the overlay, after the bloom composite.  A renderer that fails to build leaves the frame without an overlay.
 
-Parity with desktop GL (``tests/unit/webgpu_layer_scenes.py``, 256 by 192): a HUD of read-outs, a meter and a text block over a lit world, the same over an empty one, and a panel of a label, a focused
+Parity with desktop GL (``tests/helpers/webgpu_layer_scenes.py``, 256 by 192): a HUD of read-outs, a meter and a text block over a lit world, the same over an empty one, and a panel of a label, a focused
 button, a toggle and a slider over a modal scrim are within 2 of 255 (a mean of 0.02 to 0.4).  On the Radeon 8060S (1280 by 720, a HUD and a panel of 42 widgets, five alternating runs under the bench lock, median of
 the run medians): 3.15 ms on GL and 3.09 ms on WebGPU, with 2.37 and 2.24 ms of processor time.  A ``Text`` node is drawn in the fonts of :ref:`webgpu-text`.
 
@@ -2400,9 +2400,9 @@ view, at the map's size.  The splats are blended with the transparent shapes, fa
 the tone curve and of the sRGB encoding, as the GL vertex stage applies it).  A node whose ``pointerEvents`` is true is picked on its cores: a pick frame draws them (opacity of one half) into the id and depth
 targets with the node's place in the table of paths as the id (``splat_pick_fragment``, ``NodeDraw.pick``), and the pick's depth buffer keeps the nearest.
 
-Parity with desktop GL (``tests/unit/webgpu_layer_scenes.py``, 96 by 96): seven scenes (a cloud, view-dependent colour, linear light, a transform, a box in front, an orthographic view, shadows on a floor)
+Parity with desktop GL (``tests/helpers/webgpu_layer_scenes.py``, 96 by 96): seven scenes (a cloud, view-dependent colour, linear light, a transform, a box in front, an orthographic view, shadows on a floor)
 are within 5 of 255, with a mean of 0.5 to 1.0 from the 8-bit rounding of each of the blends; three scenes in bloom (the default curve, the hill curve, linear light) are within 1, with a mean of 0.2, and the picks of a
-cloud, of a cloud behind a box and of a cloud without pointer events match GL (``tests/unit/test_webgpu_splats.py``).  On the Radeon 8060S (1280 by 720, view-dependent colour, three alternating runs under the bench lock, median of the
+cloud, of a cloud behind a box and of a cloud without pointer events match GL (``tests/unit/backends/webgpu/test_webgpu_splats.py``).  On the Radeon 8060S (1280 by 720, view-dependent colour, three alternating runs under the bench lock, median of the
 run medians): 30,000 splats 7.01 ms on GL and 5.52 ms on WebGPU (four alternating pairs, medians), 200,000 splats 40.8 ms and 36.7 ms.
 
 .. _webgpu-volumes:
@@ -2429,7 +2429,7 @@ that GL draws is drawn here by the same equations, palettes and transfer tables.
   as the pixel's depth (``volume_pick_fragment``), the ray stopping at the opaque depth the colour pass holds, and a ray that never reaches half passes through.  A volume whose ``pickable`` is false is not drawn into the targets.
 * The layer nodes of a scene are drawn in each part of a layer stack and in each drawing of a generated texture (``PartState.restrict`` keeps them), a ``RenderedTexture``'s own ``scene`` among them.
 
-Parity with desktop GL (``tests/unit/webgpu_volume_scenes.py``, 96 by 96 on llvmpipe and lavapipe): 51 scenes (the three nodes and the ten styles in each arrangement the plan has: a transfer function of 1, 2 and 3 dimensions, boundary, edge and silhouette
+Parity with desktop GL (``tests/helpers/webgpu_volume_scenes.py``, 96 by 96 on llvmpipe and lavapipe): 51 scenes (the three nodes and the ten styles in each arrangement the plan has: a transfer function of 1, 2 and 3 dimensions, boundary, edge and silhouette
 enhancement, cartoons of 1 to 4 steps with and without normals, tone mapping, shading by a directional, point and spot light and a scoped light, composed and blended styles with each weight function, maximum, minimum, mean and local maximum projections, segments with one off, isosurfaces
 of one, several and a stepped set of values, with gradients and with no style; and an opaque box in front of, around and behind a volume, a camera inside, a plane, a moved and turned volume, two volumes, a volume among blended shapes, fog, an orthographic and a tilted view, 4 voxels a side,
 a volume 2 km from the camera, a volume in a rendered texture and bloom) are within 2 of 255 with a mean under 0.45, except the bloom of a tone-mapped volume, whose halo is within 4 on 2% of the picture because the composite inverts a steep part of the tone curve.  The picks of eight scenes (25 points each) answer the same node and a depth within 1e-4.
@@ -2454,7 +2454,7 @@ APIs: ``texture`` (the default), ``solid`` and ``bitmap``.  An ``outline`` or ``
 * ``bitmap``: white glyph quads of the shader font's atlas in pixels of the part's viewport, from the pixel the node's origin projects to (``textpages.anchor_of``), upright at the atlas's own
   size, with no depth test, blended in order with the transparent shapes (``textpages.BitmapText``).  A node behind the eye draws nothing.  The overlay's program and vertex layout are used.
 
-Parity with desktop GL (``tests/unit/webgpu_layer_scenes.py``, 192 by 128): nine scenes (solid text, extruded and turned, in two lines, in a mirrored group, in the screen style; bitmap text, behind a box, of a larger size; an outline font)
+Parity with desktop GL (``tests/helpers/webgpu_layer_scenes.py``, 192 by 128): nine scenes (solid text, extruded and turned, in two lines, in a mirrored group, in the screen style; bitmap text, behind a box, of a larger size; an outline font)
 match: the solid and outline scenes within 1 of 255 (a mean under 0.02) and the bitmap scenes identical but for the box edge.
 
 .. _webgpu-view-chrome:
@@ -2501,8 +2501,8 @@ which also writes the bloom's bright pass (:ref:`vulkan-post-passes`).
   late, with the scale its frame was drawn at. An adapter with none leaves the scale at ``quality.renderScale`` and the pass logs it once.
 * ``context.framesToConverge()`` and settled captures work as on GL.
 
-Tests: ``tests/unit/test_webgpu_resolve.py`` (the resolve on a device, against a supersampled edge) and
-``tests/unit/test_webgpu_temporal_frame.py`` (a context frame, and the bounds of ``test_taau_quality.py``).
+Tests: ``tests/unit/backends/webgpu/test_webgpu_resolve.py`` (the resolve on a device, against a supersampled edge) and
+``tests/unit/backends/webgpu/test_webgpu_temporal_frame.py`` (a context frame, and the bounds of ``test_taau_quality.py``).
 
 
 .. _webgpu-motion:
@@ -2554,7 +2554,7 @@ camera's motion alone; the same spheres drawn one at a time give 2.84 (GL: 2.75 
 same crowd the processor poses, to 0.002.
 A ball drawn as ``wireframe`` and moved half a metre a frame for 12 frames resolves to a mean difference of 0.33 levels from the unresolved frame
 with the motion and 0.85 without. A skinned bar as lines or points has motion over the bent part and 1e-4 or less at the held foot.
-Tests: ``tests/unit/test_webgpu_motion_frame.py`` and ``tests/unit/test_webgpu_motion.py``.
+Tests: ``tests/unit/backends/webgpu/test_webgpu_motion_frame.py`` and ``tests/unit/backends/webgpu/test_webgpu_motion.py``.
 
 
 .. _webgpu-screen-space:
@@ -2615,7 +2615,7 @@ Reflections, bounce light and occlusion together
     a pixel by how alike their surface is once for the two signals. Where the frame has bounce light too, screen-space or ray traced,
     ``screen_apply_bounced.slang`` applies it between them in the same draw. The colour each leaves and the image-based light it leaves
     uncovered pass to the next as values. The picture is the one the draws make apart, to the rounding of the half-float textures between
-    them (``tests/unit/test_webgpu_screen_apply.py``), and the frame has none of those textures: three of the frame's size for the bounce
+    them (``tests/unit/backends/webgpu/test_webgpu_screen_apply.py``), and the frame has none of those textures: three of the frame's size for the bounce
     light. ``screencorrections.FUSE`` set false gives each option a draw of its own, as a frame with only some of them has.
 
 Bounce light
@@ -2641,12 +2641,12 @@ Bounce light
   with the frame's colour and the six attachments (``fragment_lit_gbuffer``), and the draws are walked once for it and once, for their depth,
   ahead of it.
 
-Tests: ``tests/unit/test_webgpu_gbuffer.py`` (the sphere of ``test_gbuffer.py``, instanced and skinned draws, a planar reflector, document materials),
-``tests/unit/test_layer_gbuffer.py`` (the meadow's terrain and plants in the G-buffer, and the darkening occlusion makes of it against the GL pass's),
-``tests/unit/test_webgpu_ambient_occlusion.py`` and ``tests/unit/test_webgpu_screen_space_reflections.py`` (the synthetic
-frames of the GL tests, and the pyramid at odd sizes), ``tests/unit/test_ambient_occlusion_frame.py``,
-``tests/unit/test_screen_space_reflections_frame.py`` and ``tests/unit/test_screen_space_gi_frame.py`` (context frames on GL, WebGPU and Vulkan),
-``tests/unit/test_webgpu_dynamic_resolution.py`` and ``tests/unit/test_webgpu_lighting_options.py``.
+Tests: ``tests/unit/backends/webgpu/test_webgpu_gbuffer.py`` (the sphere of ``test_gbuffer.py``, instanced and skinned draws, a planar reflector, document materials),
+``tests/unit/passes/test_layer_gbuffer.py`` (the meadow's terrain and plants in the G-buffer, and the darkening occlusion makes of it against the GL pass's),
+``tests/unit/backends/webgpu/test_webgpu_ambient_occlusion.py`` and ``tests/unit/backends/webgpu/test_webgpu_screen_space_reflections.py`` (the synthetic
+frames of the GL tests, and the pyramid at odd sizes), ``tests/unit/passes/test_ambient_occlusion_frame.py``,
+``tests/unit/passes/test_screen_space_reflections_frame.py`` and ``tests/unit/passes/test_screen_space_gi_frame.py`` (context frames on GL, WebGPU and Vulkan),
+``tests/unit/backends/webgpu/test_webgpu_dynamic_resolution.py`` and ``tests/unit/backends/webgpu/test_webgpu_lighting_options.py``.
 
 
 .. _webgpu-gaps:
@@ -2698,7 +2698,7 @@ A scene read from a VRML97 or X3D document is lit by X3D's rules, as on GL
   (the winding of its corners as the eye sees them against the geometry's ``solid`` and ``ccw``) is put beyond
   the far plane.  The edges are shaded as the filled triangles are, lit and fogged, one pixel wide.  GL rasterises
   a line by the diamond-exit rule and Vulkan as a rectangle, so a diagonal edge lights different pixels: the
-  pictures agree to within a pixel (``tests/unit/test_webgpu_parity.py`` compares coverage), and points
+  pictures agree to within a pixel (``tests/unit/backends/webgpu/test_webgpu_parity.py`` compares coverage), and points
   are the same pixels.  These draws are not instanced and read no tangents; a shadow map and a pick still
   draw the triangles.
 * A light whose ``global`` is false (X3D's default for a ``DirectionalLight``) lights only the descendants of
@@ -3202,13 +3202,13 @@ none stay offscreen, as the suite needs them to.
   context is released there rather than with its Python object, so a reference that outlives the window system cannot
   put the release of the surface after the display has closed.
 
-Tested without a display, against real wgpu objects: ``tests/unit/test_webgpu_surface.py`` runs ``WgpuSurface`` and ``Presenter`` over the context of ``rendercanvas``'s offscreen
+Tested without a display, against real wgpu objects: ``tests/unit/backends/webgpu/test_webgpu_surface.py`` runs ``WgpuSurface`` and ``Presenter`` over the context of ``rendercanvas``'s offscreen
 canvas (``rendercanvas.offscreen``, which wgpu-py 0.33 documents as the way to get a context; the surface takes it as its ``context``).  It makes real device textures, configures them
 at a size and format, acquires and presents them, and reads back the bitmap the canvas downloads: the formats and present modes the context offers (and the guaranteed set where it will not say), the
 vsync flag the context reads when it configures, a frame arriving texel for texel, a resize to a larger and a smaller size, a minimised window, a lost surface, an occluded one, the free present mode, an
-sRGB-only surface, and closing.  The presenter is also tested against a surface made of an offscreen texture (``tests/unit/test_webgpu_present.py``), and the window system against a stand-in for the GLFW module
+sRGB-only surface, and closing.  The presenter is also tested against a surface made of an offscreen texture (``tests/unit/backends/webgpu/test_webgpu_present.py``), and the window system against a stand-in for the GLFW module
 (the hints that make a window with no GL context, the sizes, the callbacks bound, the swap, release, a failed open).
-``tests/unit/test_webgpu_presentable.py`` and the refusal cases of ``test_webgpu_window.py`` answer wgpu's adapter request from a table: which adapters can present, the error, that no
+``tests/unit/backends/webgpu/test_webgpu_presentable.py`` and the refusal cases of ``test_webgpu_window.py`` answer wgpu's adapter request from a table: which adapters can present, the error, that no
 surface is made for a refused adapter, and the environment of the request.  ``test_webgpu_glfw_real_window.py`` opens a window with each of ``software``, ``hardware``, ``vulkan`` and ``opengl`` in a
 child process and fails on any end but a presented frame or a ``DeviceUnavailable``.  It also runs four cycles of open, main loop, ``terminateGLFW`` in a child process, with a frame that stalls past
 the compositor's ping and presents again, and fails on any end but return code 0; ``test_releasing_*`` and ``test_the_main_loop_ending_*`` in ``test_webgpu_window.py`` hold the release order and what the release leaves referenced, without a display.

@@ -132,7 +132,7 @@ def quat_xyzw_to_vrml(q: "Sequence[float] | np.ndarray") -> tuple[float, float, 
 # A pose is one rotation per joint, and a blend is the same few operations
 # repeated over every one of them. These take ``(N, 4)`` and answer for all N
 # rows, taking the same branches per row that the helpers above take per call,
-# so the two agree row for row -- see tests/unit/test_quaternion_arrays.py.
+# so the two agree row for row -- see tests/unit/scenegraph/test_quaternion_arrays.py.
 
 #: Below this the slerp denominator underflows and a normalised lerp is used
 #: instead; the same threshold the one-at-a-time slerp turns at.

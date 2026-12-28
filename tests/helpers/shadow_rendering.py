@@ -1,4 +1,4 @@
-"""What more than one test module takes from ``tests/unit/test_shadow_rendering.py``."""
+"""What more than one test module takes from ``tests/unit/passes/test_shadow_rendering.py``."""
 
 import numpy as np
 import os
@@ -6,7 +6,7 @@ import sys
 
 from OpenGLContext import renderoptions
 from OpenGLContext.testing.paths import tests_root
-from tests.unit.viewcapture import run_to_frame
+from tests.helpers.viewcapture import run_to_frame
 
 
 TESTS_DIR = str(tests_root(__file__))

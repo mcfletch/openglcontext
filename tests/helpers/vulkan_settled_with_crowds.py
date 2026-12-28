@@ -1,4 +1,4 @@
-"""What more than one test module takes from ``tests/unit/test_vulkan_settled_with_crowds.py``."""
+"""What more than one test module takes from ``tests/unit/backends/vulkan/test_vulkan_settled_with_crowds.py``."""
 
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial

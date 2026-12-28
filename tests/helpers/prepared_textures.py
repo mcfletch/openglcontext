@@ -1,4 +1,4 @@
-"""What more than one test module takes from ``tests/unit/test_prepared_textures.py``."""
+"""What more than one test module takes from ``tests/unit/scenegraph/test_prepared_textures.py``."""
 
 import io
 import numpy as np

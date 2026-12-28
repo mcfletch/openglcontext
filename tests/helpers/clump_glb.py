@@ -1,4 +1,4 @@
-"""What more than one test module takes from ``tests/unit/test_clump_glb.py``."""
+"""What more than one test module takes from ``tests/unit/scenegraph/test_clump_glb.py``."""
 
 import io
 import json

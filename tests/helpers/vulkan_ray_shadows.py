@@ -1,4 +1,4 @@
-"""What more than one test module takes from ``tests/unit/test_vulkan_ray_shadows.py``."""
+"""What more than one test module takes from ``tests/unit/backends/vulkan/test_vulkan_ray_shadows.py``."""
 
 import math
 

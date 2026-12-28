@@ -33,7 +33,7 @@ That difference is the fix's test, and it is the invariant worth holding:
 **batching changes nothing about the picture.** `tests/helpers/_skinning_harness.py`'s
 `shadows` job renders a shadowed field of posed figures batched and then
 per-shape, and the two frames have to agree —
-`tests/unit/test_character_gpu_skinning.py::TestShadowsFollowThePose`. Before
+`tests/unit/character/test_character_gpu_skinning.py::TestShadowsFollowThePose`. Before
 the fix 9.5% of the frame differed; after it, none of it does.
 
 The gathering of a batch's joint bases moved out of `PBRPass` into
@@ -56,7 +56,7 @@ member at half, snapping it to the full pose.
 Nothing in the engine produced that before, because nothing dialled a layer's
 weight per figure across a crowd. `_plain` now reads every member's, so one
 figure mid-fade puts the whole group on the blend path —
-`tests/unit/test_character_crowd.py::TestManyFiguresAgree::test_figures_whose_layers_are_at_different_weights_agree`.
+`tests/unit/character/test_character_crowd.py::TestManyFiguresAgree::test_figures_whose_layers_are_at_different_weights_agree`.
 
 ## What makes a crowd a crowd
 

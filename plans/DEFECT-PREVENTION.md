@@ -33,7 +33,7 @@ summarised in [Tooling](#tooling-measured-on-this-tree).
   an allowlist entry is the wrong rule.
 - Adopt without a flag day. Each rule starts as a report with a recorded
   baseline count per project, and joins the failing gate once a project is
-  clean of it. openglcontext's `tests/unit/test_lint_gates.py` already works
+  clean of it. openglcontext's `tests/unit/tooling/test_lint_gates.py` already works
   this way for ruff rules.
 
 ## Evidence: the classes by size
@@ -141,7 +141,7 @@ Four layers. Each catches what the one before cannot.
 ### 1. Ruff, with more of its own rules
 
 Enable, per project, through the existing ratchet
-(`tests/unit/test_lint_gates.py` in openglcontext, and the same list in each
+(`tests/unit/tooling/test_lint_gates.py` in openglcontext, and the same list in each
 project's `pyproject.toml` once clean):
 
 | Rule | Class it serves | openglcontext hits today |
@@ -348,7 +348,7 @@ rule. Test conventions become fixtures and helpers in
 | Tests that cannot fail | OGC221 to OGC223; a skip budget per project (the number of skips with their reasons, failing when it rises) | `testing/display.py` as the one availability check |
 | Untested or ungated code | a workspace test that every project is in `verify-everything.py`, `preflight.toml` and CI, and every declared tool configuration is run by a gate; diff coverage on changed lines | `tools/preflight.py` |
 | Dependency floors and packaging | a preflight environment resolved at the declared minimums (`uv pip install --resolution lowest-direct`) running each suite; `vermin` for stdlib APIs newer than `requires-python`; the artifact check against the tree | `scripts/check_release_artifact.py`, `test_what_the_wheel_ships.py` |
-| Documentation missing or pointing nowhere | extend `tests/unit/test_documentation_references.py` to every project, to `.rst` pages, shader comments and `CLAUDE.md`; completeness tests: every public module in the directory map and `structure.rst`, every console script, environment variable and extension documented, a changelog entry for every version bump | generated pages where the code is the source of truth (`renderoptions.ENVIRONMENT`) |
+| Documentation missing or pointing nowhere | extend `tests/unit/tooling/test_documentation_references.py` to every project, to `.rst` pages, shader comments and `CLAUDE.md`; completeness tests: every public module in the directory map and `structure.rst`, every console script, environment variable and extension documented, a changelog entry for every version bump | generated pages where the code is the source of truth (`renderoptions.ENVIRONMENT`) |
 | Documentation contradicting the code | doctests collected (`--doctest-modules`); README code blocks run; option, default and environment tables generated from or tested against the code; otherwise the written rule that documentation ships with the change | |
 | Prose that breaks the writing rules | the `ai-isms` scanner in preflight as a report; it reads text, not structure, so it reports rather than fails, except for the one lexical form that is unambiguous (a review finding code in a docstring or comment) | `.claude/skills/ai-isms` |
 | Numeric robustness | property tests (hypothesis) over zero, negative, huge and non-finite inputs for each numeric entry point; `np.seterr(all='raise')` for the test session | `documentvalues.bounded`; local origins for far-from-origin geometry |
@@ -788,11 +788,11 @@ calls one as asserting.
 
 | Convention | Module | Applied in | Defects found and fixed |
 |---|---|---|---|
-| `check_memo_inputs` | `testing/memo.py` | `tests/unit/test_memo_inputs.py`: batching memo, mirror generation, LOD memo, zone placement | `LOD.hysteresis` unwatched by `level_generation` (lod_demo's toggle did nothing while still); a `PBRMesh`'s own `material` unwatched by `mirror_generation`; `shape_material` ignored the mesh's material under an `Appearance` with no material |
-| `check_scaling` | `testing/scaling.py` | `tests/unit/test_scaling.py`: zones, mirror planner, ground cover | `ZoneTable.classify_many` grew as objects times zones (16 to 18 times at 4x); Z-ordered chunks and a tree query per chunk make it linear (20,000 objects over 57 zones: 0.66 s to 0.04 s) |
-| `check_failing_layer` | `testing/layers.py` | `tests/unit/test_failing_layers.py`: reflections, bloom start and composite, zone captures | none: each is isolated |
-| `check_still_frame` | `testing/stillframe.py` | `tests/unit/test_still_frames.py`: six scenes | instance buffers, group material arrays and bitmap text were uploaded every still frame |
-| `check_mirrored_render` | `testing/mirrored.py` | `tests/unit/test_mirrored_geometry.py`: every registered geometry, both renderers | Box, Sphere, Cone, Cylinder, Gear, Teapot, NurbsSurface and TrimmedSurface drew inside out under a negative scale; bitmap text in the core profile was drawn at a fixed spot rather than at the node |
+| `check_memo_inputs` | `testing/memo.py` | `tests/unit/scenegraph/test_memo_inputs.py`: batching memo, mirror generation, LOD memo, zone placement | `LOD.hysteresis` unwatched by `level_generation` (lod_demo's toggle did nothing while still); a `PBRMesh`'s own `material` unwatched by `mirror_generation`; `shape_material` ignored the mesh's material under an `Appearance` with no material |
+| `check_scaling` | `testing/scaling.py` | `tests/unit/passes/test_scaling.py`: zones, mirror planner, ground cover | `ZoneTable.classify_many` grew as objects times zones (16 to 18 times at 4x); Z-ordered chunks and a tree query per chunk make it linear (20,000 objects over 57 zones: 0.66 s to 0.04 s) |
+| `check_failing_layer` | `testing/layers.py` | `tests/unit/passes/test_failing_layers.py`: reflections, bloom start and composite, zone captures | none: each is isolated |
+| `check_still_frame` | `testing/stillframe.py` | `tests/unit/passes/test_still_frames.py`: six scenes | instance buffers, group material arrays and bitmap text were uploaded every still frame |
+| `check_mirrored_render` | `testing/mirrored.py` | `tests/unit/scenegraph/test_mirrored_geometry.py`: every registered geometry, both renderers | Box, Sphere, Cone, Cylinder, Gear, Teapot, NurbsSurface and TrimmedSurface drew inside out under a negative scale; bitmap text in the core profile was drawn at a fixed spot rather than at the node |
 | `numpy_errors` ini setting | `testing/plugin.py` | openglcontext's suite runs with `raise` | `polygonsort` divided by `w = 0` for a triangle reaching the eye plane; its `project` raised for most point counts and scaled y by the width |
 | open audit (`open_audit` ini setting) | `testing/openaudit.py` | openglcontext's suite runs with `fail` | 22 readers of document- and application-named files opened them directly; the glTF loader opens through the resolver since 954b0a7 (97c94fa), and the other 21 are listed in `open_audit_sanctioned` and leave it as item 4 routes them through the resolver's checked paths |
 
@@ -865,9 +865,9 @@ openglcontext and pyopengl. What is pending:
 - Uncommitted viewer edits in openglcontext that no agent made
   (`viewer/sceneviewer.py`, `viewer/environment.py`, `docs/embedding.rst`,
   `docs/viewer.rst`, `docs/structure.rst`, `docs/_static/oglc.css`,
-  `tests/unit/test_viewer_for_backend.py`, a `pyproject.toml` hunk): they move
+  `tests/unit/viewer/test_viewer_for_backend.py`, a `pyproject.toml` hunk): they move
   the viewer's render settings into `resolveDefinition`, and
-  `tests/unit/test_viewer_component.py` fails with them in the tree.
+  `tests/unit/viewer/test_viewer_component.py` fails with them in the tree.
 - A twig-bb full-suite run once reported one failure whose name was cut off;
   31 reruns passed. Suspected: its wall-clock tests with millisecond budgets,
   which twig-bb does not mark `serial`.

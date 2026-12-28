@@ -1035,7 +1035,7 @@ degenerate triangles. Component count preserved unless pair contraction was aske
 for.
 
 **On-screen pop.** Extend the existing metric in
-`tests/unit/test_lod_transitions.py`, which already measures the fraction of an
+`tests/unit/backends/test_lod_transitions.py`, which already measures the fraction of an
 object's *own* pixels that change across a switch and already has a
 holes-in-the-interior check. The gates: at the distance the error budget chooses
 the switch, the pop is under budget; with geomorph on, the largest single-frame

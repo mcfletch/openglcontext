@@ -88,7 +88,7 @@ before it.  Two stills of one tree match to a mean of 0.02 to 0.08 levels, the c
 ## The other passes, and the mirror views
 
 - The pass of a mirror view that draws the surfaces its depth prepass drew holds the depth read-only, as the lit pass does, with the draws ahead of
-  the last of them in a pass before it and the rest in a pass after (`encode_mirror_view`).  It is covered by `tests/unit/test_vulkan_mirror_depth.py`
+  the last of them in a pass before it and the rest in a pass after (`encode_mirror_view`).  It is covered by `tests/unit/backends/vulkan/test_vulkan_mirror_depth.py`
   and the mirror and reflection suites; its time on the town's mirror frames is not measured.
 - Left as they were: making the bloom's glow from the picture the frame is drawn as, where it is upscaled, takes the bright pass from 0.34 to 0.11 ms and
   adds 0.1 ms to the composite, which then reads the 4K picture cold (30.4 and 30.0 ms of passes against 30.3).  A rough-dielectric rule for the specular light of the
@@ -345,7 +345,7 @@ branch's commit before it (`b87bafbe` for the ones measured beside each other).
 - The bounce light's checkerboard drew the half-size target with half its pixels tracing, so half the lanes of each wave waited while the others traced.
   `compact_trace_fragment` draws the traced pixels of a row side by side into a target half as wide, and `expand_fragment` puts them in their places and gives
   the pixels between them the cache's light where they are far (`WebGPURayGI.COMPACT`).  The samples are the one draw's, texel for texel
-  (`tests/unit/test_vulkan_ray_gi_checkerboard.py`).  The bounce light also builds the first level of the depth pyramid alone: it reads the frame before's
+  (`tests/unit/backends/vulkan/test_vulkan_ray_gi_checkerboard.py`).  The bounce light also builds the first level of the depth pyramid alone: it reads the frame before's
   first level and nothing of this frame's above it, and the other eight reduce passes were recorded for nothing (0.36 ms of CPU, 0.05 ms of GPU).
 - The fog's inject pass dispatched the 8 by 8 columns of a slice as its first two axes and the slices as the third, so the 64 cells of a column ran far
   apart and each read its column's 16 depths and traced its rays cold.  The slices are now the first axis.
@@ -629,7 +629,7 @@ under it; it reads the four texels there.  A miss reads the environment along th
 | n4: rays along the swell, derivative solve | 6.00 | 31.6% | 11.6 | 0.82 | 0.87 | 1.86 | 2.48 |
 | n6: rays with waves of 8 or more, derivative solve (committed) | 6.14 | 34.4% | 11.7 | 0.77 | 0.84 | 0.48 | 4.49 |
 
-The probes are lavapipe renders low over a striped wall and a panel (tests/unit/test_vulkan_ray_water.py), the half size against each pixel's own ray.
+The probes are lavapipe renders low over a striped wall and a panel (tests/unit/backends/vulkan/test_vulkan_ray_water.py), the half size against each pixel's own ray.
 By band of the quay's water, far to near (rows 644 to 1078 in fifths), mean levels:
 
 | variant | far | | middle | | near |
@@ -1086,7 +1086,7 @@ off the bottom level structures' memory.  The rest of the way is not found yet.
 - Bottom level structures that are built once are built with `ALLOW_COMPACTION`, their compacted sizes are asked for in the uploads of the
   frame after the build, and `RayScene.compact()` copies each into a structure of that size once the answer has run.  The top level
   structure, the block and column caches and the joined structures' lists are renamed to the copies, and the top level structure is built
-  again in place (`tests/unit/test_vulkan_ray_queries.py`).
+  again in place (`tests/unit/backends/vulkan/test_vulkan_ray_queries.py`).
 
 ### Passes
 
@@ -1157,7 +1157,7 @@ known.
 The compaction code was read for lifetime.  A structure that was copied is held by `timeline.keep` until the submission that copies it
 retires, and by `TopLevel.build`'s hold on the list it replaced; the uploads that record the copy begin with a barrier after every earlier
 submission, so the frames in flight that traced the source have finished reading it; the top level, the block, column and joined caches are
-renamed to the copies before the next frame records.  `TestCompaction` in `tests/unit/test_vulkan_audit.py` holds this: the source lives
+renamed to the copies before the next frame records.  `TestCompaction` in `tests/unit/backends/vulkan/test_vulkan_audit.py` holds this: the source lives
 until the copying submission has run, and a source released earlier raises `LifetimeError`.
 
 Stress, 20:57 to 22:26 UTC (service idle, no job from 20:44 to the end, the job list unchanged at 107), with the GPU lock held
@@ -1311,7 +1311,7 @@ under it; it reads the four texels there.  A miss reads the environment along th
 | n4: rays along the swell, derivative solve | 6.00 | 31.6% | 11.6 | 0.82 | 0.87 | 1.86 | 2.48 |
 | n6: rays with waves of 8 or more, derivative solve (committed) | 6.14 | 34.4% | 11.7 | 0.77 | 0.84 | 0.48 | 4.49 |
 
-The probes are lavapipe renders low over a striped wall and a panel (tests/unit/test_vulkan_ray_water.py), the half size against each pixel's own ray.
+The probes are lavapipe renders low over a striped wall and a panel (tests/unit/backends/vulkan/test_vulkan_ray_water.py), the half size against each pixel's own ray.
 By band of the quay's water, far to near (rows 644 to 1078 in fifths), mean levels:
 
 | variant | far | | middle | | near |
@@ -1768,7 +1768,7 @@ off the bottom level structures' memory.  The rest of the way is not found yet.
 - Bottom level structures that are built once are built with `ALLOW_COMPACTION`, their compacted sizes are asked for in the uploads of the
   frame after the build, and `RayScene.compact()` copies each into a structure of that size once the answer has run.  The top level
   structure, the block and column caches and the joined structures' lists are renamed to the copies, and the top level structure is built
-  again in place (`tests/unit/test_vulkan_ray_queries.py`).
+  again in place (`tests/unit/backends/vulkan/test_vulkan_ray_queries.py`).
 
 ### Passes
 
@@ -1833,7 +1833,7 @@ One settled still of the garden on the branch ended in `VK_ERROR_DEVICE_LOST`: `
 address 0x8001101000`, a read by the scalar data cache, preceded by `The CS has been cancelled because the context is lost. This context is
 innocent.`  RADV prints that line for a context that did not cause the reset; other sessions' processes draw on this GPU without the lock
 (a `proxy.py` was running when the runs were checked).  The same still afterwards ran 4 times with the validation layer (no messages), 4 times without it, and every walk and
-still above ran clean; the structure lifetimes are checked in `tests/unit/test_vulkan_ray_queries.py` under `OPENGLCONTEXT_VULKAN_AUDIT=1`
+still above ran clean; the structure lifetimes are checked in `tests/unit/backends/vulkan/test_vulkan_ray_queries.py` under `OPENGLCONTEXT_VULKAN_AUDIT=1`
 and `=serial`.  The loss is not reproduced and is not attributed to the branch's code.
 
 ### Tried and left out
