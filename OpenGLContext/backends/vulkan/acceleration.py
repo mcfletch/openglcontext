@@ -75,6 +75,8 @@ class Structure:
         self.device = device
         #: What the build reads, which the structure keeps while it can be built again: its instances and the bottom levels they name.
         self.inputs: tuple[Any, ...] = tuple(inputs)
+        #: The bottom levels the instances of a top level name by their addresses: a bind group that names it keeps them.
+        self.below: list[Structure] = []
         structure = self._create(kind, sizes.accelerationStructureSize)
         #: The structure's own scratch memory, which each build or refit of it uses in turn; None once a structure built once has been built.
         self.scratch: Any = device.create_buffer(
@@ -114,7 +116,7 @@ class Structure:
     def compacted(self, size: int) -> Structure:
         """A bottom level structure of the same triangles in ``size`` bytes, the size :class:`Compaction` found; it holds nothing until :func:`compact_levels` copies this one into it."""
         made = Structure.__new__(Structure)
-        made.device, made.parts, made.count, made.inputs, made.scratch = self.device, self.parts, self.count, (), None
+        made.device, made.parts, made.count, made.inputs, made.scratch, made.below = self.device, self.parts, self.count, (), None, []
         structure = made._create(vk.VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, size)
         if self.device.audit is not None:
             self.device.audit.alias(structure, made)
@@ -330,15 +332,18 @@ class TopLevel:
                 instances=vk.VkAccelerationStructureGeometryInstancesDataKHR(
                     data=vk.VkDeviceOrHostAddressConstKHR(deviceAddress=self.inputs.address))))
         self.structure = Structure(device, vk.VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR, geometry, capacity, [self.inputs], build=False)
-        #: The bottom levels the instances name, which the structure holds as long as they are what it was built from.
-        self.below: list[Structure] = []
+
+    @property
+    def below(self) -> list[Structure]:
+        """The bottom levels the instances name."""
+        return self.structure.below
 
     def build(self, records: np.ndarray, below: list[Structure]) -> None:
         """Write the instances ``records`` of the bottom levels ``below`` and record the build of the structure over them."""
         if len(records):
             self.inputs.write(records.tobytes())
         self.structure.device.timeline.keep(self.below)
-        self.below = below
+        self.structure.below = below
         self.structure.hold(below)
         self.structure.rebuild(len(records))
 

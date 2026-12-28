@@ -15,7 +15,7 @@ from OpenGLContext.backends.vulkan.device import VulkanDevice  # noqa: E402 afte
 from OpenGLContext.backends.vulkan.shaders import translator_found  # noqa: E402 after the skip
 from OpenGLContext.render.device import (  # noqa: E402 after the skip
     BindingKind, BindingLayout, BufferUsage, DeviceUnavailable, PipelineDescription, ShaderStages, SourceProgram,
-    TextureFormat, TextureUsage, VertexAttribute, VertexFormat, VertexLayout,
+    TextureFormat, TextureTableBinding, TextureUsage, VertexAttribute, VertexFormat, VertexLayout,
 )
 from OpenGLContext.render.rays import (  # noqa: E402 after the skip
     AccelerationBinding, JoinedRayGeometry, PosedRayGeometry, RayBlock, RayColumns, RayGeometry, RayPlacement,
@@ -551,3 +551,53 @@ def test_posed_geometry_and_geometry_gone_before_its_size_came_back_are_left_whe
     device.wait_idle()
     kept = scene._below[figure]
     assert scene.compact() == 0 and scene._below[figure] is kept
+
+
+def test_what_names_a_structure_the_scene_outgrew_keeps_the_geometry_it_was_built_over(device):
+    """A bind group made before the scene grew names the first structure, whose instances name the geometry by its address."""
+    scene = device.create_ray_scene()
+    passing = grid()
+    scene.set([RayPlacement(passing, moved(0.5, 0.5))])
+    looked(device, scene)
+    scene._fresh.clear()  # the bottom levels to be compacted, which the scene lets go of once their sizes are known
+    named, geometry = scene.structure, weakref.ref(scene._below[passing])
+    scene.set([RayPlacement(SQUARE, moved(0.01 * number, 0.5), data=number) for number in range(200)])
+    assert scene.structure is not named
+    del passing
+    looked(device, scene)
+    device.wait_idle()
+    gc.collect()
+    assert geometry() is not None
+    del named
+    gc.collect()
+    assert geometry() is None
+
+
+def test_a_copy_of_a_group_made_for_its_texture_table_keeps_the_structure_it_names_when_the_scene_outgrows_it(device):
+    if not device.texture_table_size:
+        pytest.skip('%s indexes no table of textures' % (device.description,))
+    scene = device.create_ray_scene()
+    scene.set([RayPlacement(SQUARE, moved(0.5, 0.5))])
+    pipeline = device.create_pipeline(PipelineDescription(
+        program=SourceProgram.of(LOOKING, vertex='place', fragment='paint'),
+        vertex_layouts=(VertexLayout(12, (VertexAttribute(VertexFormat.FLOAT32X3, 0, 0),)),),
+        bind_groups=((BindingLayout(0, BindingKind.ACCELERATION_STRUCTURE, ShaderStages.FRAGMENT),
+                      BindingLayout(1, BindingKind.TEXTURE_TABLE, ShaderStages.FRAGMENT, count=4)),),
+        color_formats=(TextureFormat.RGBA8_UNORM,)))
+    first, second = (device.create_texture(1, 1, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST)
+                     for _ in range(2))
+    group = device.create_bind_group(pipeline, 0, [AccelerationBinding(0, scene), TextureTableBinding(1, (first,))])
+    frame = device.begin_frame()
+    frame.hold(group)
+    copy = device.update_texture_table(group, 1, {0: second})
+    assert copy is not group
+    device.submit(frame)
+    structure = weakref.ref(scene.structure)
+    scene.set([RayPlacement(SQUARE, moved(0.01 * number, 0.5)) for number in range(200)])
+    del group, frame
+    device.wait_idle()
+    gc.collect()
+    assert structure() is not None
+    del copy
+    gc.collect()
+    assert structure() is None

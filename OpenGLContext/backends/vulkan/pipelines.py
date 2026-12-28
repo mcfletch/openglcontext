@@ -413,6 +413,7 @@ class VulkanPipelines(Device):
         else:
             made = _VulkanBindGroup(entries)
             made.layout, made.counts = group.layout, group.counts
+            made.structures = list(group.structures)
             made.set = target = self.descriptor_set(group.layout, made)
             copies = [vk.VkCopyDescriptorSet(srcSet=group.set, srcBinding=number, dstSet=target, dstBinding=number,
                                              descriptorCount=count)
