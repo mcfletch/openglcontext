@@ -218,6 +218,14 @@ class TestRenderView:
         R.render_view(self._spec(), None, 'm.glb', 'o.png', (800, 600), 8, 0.5, 'offscreen', 'vulkan')
         assert rec['env']['OPENGLCONTEXT_API'] == 'vulkan' and rec['env']['OPENGLCONTEXT_BACKEND'] == 'vulkan'
 
+    @pytest.mark.parametrize('asked, drawn, ok', [
+        (None, 'gl', True), ('vulkan', 'vulkan', True), ('vulkan', 'gl', False), (None, 'vulkan', False)])
+    def test_a_view_drawn_on_another_api_has_failed(self, monkeypatch, asked, drawn, ok):
+        self._patch(monkeypatch, {}, stdout='CAPTURE_STATS load_seconds=1.0 fps=42 api=%s\n' % drawn)
+        found, stats = R.render_view(self._spec(), None, 'm.glb', 'o.png', (800, 600), 8, 0.5, 'offscreen', asked)
+        assert found is ok
+        assert stats.get('error') == (None if ok else 'drawn on %s, not on %s' % (drawn, asked or 'gl'))
+
     def test_a_view_on_a_software_rasteriser_draws_the_probe_and_the_refraction(self, monkeypatch):
         """``auto`` draws the analytic sky and blended glass on a CPU rasteriser, which no baseline shows."""
         rec = {}

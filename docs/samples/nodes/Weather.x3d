@@ -4,6 +4,7 @@
     <component name="OpenGLContext" level="1"/>
     <meta name="title" content="Weather"/>
     <meta name="description" content="Wet ground with puddles and rain under a sodium lamp, on a renderer with the weather option on: the road is dark and glossy, water stands where it faces up, and a lit sign that is not wettable stays dry."/>
+    <meta name="sample:api" content="vulkan webgpu"/>
   </head>
   <Scene>
     <NavigationInfo headlight="false"/>

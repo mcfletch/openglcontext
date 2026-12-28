@@ -38,7 +38,7 @@ from OpenGLContext import atomicfiles, renderoptions
 __all__ = [
     'BACKENDS', 'DEFAULT_TOLERANCE', 'DIFF_THRESHOLD', 'source_root', 'gl_renderer',
     'provenance', 'capture_environment', 'parse_size', 'add_arguments',
-    'module_command', 'run_drawing', 'compare', 'is_regression', 'Allowance', 'ReportCounts', 'render_failure', 'write_failure',
+    'module_command', 'run_drawing', 'compare', 'is_regression', 'Allowance', 'ReportCounts', 'render_failure', 'api_failure', 'write_failure',
     'promote', 'build_report',
     'exit_status',
 ]
@@ -345,6 +345,14 @@ def render_failure(returncode: int, stderr: Optional[str], written: bool) -> Opt
     if not written:
         return last[0] if last else 'no render'
     return None
+
+
+def api_failure(asked: str, drawn: Optional[str]) -> Optional[str]:
+    """Why a render does not count for the graphics API `asked`: its drawing process reported
+    drawing on another, `drawn`. None where they agree, or where the process reported none"""
+    if not drawn or drawn == asked:
+        return None
+    return 'drawn on %s, not on %s' % (drawn, asked)
 
 
 def write_failure(out_dir: str, slug: str, record: dict[str, Any]) -> None:

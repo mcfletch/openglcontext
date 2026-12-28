@@ -1106,9 +1106,9 @@ The script suite and the graphics API
 
 Every run compares with the same reference images, so a failure on one API that
 passes on another is a difference between the two APIs' pictures.
-``oglc-gltf-regression`` and ``oglc-x3d-regression`` name ``gl`` where
-``OPENGLCONTEXT_API`` names none, unless ``--api`` or ``--rays`` says
-otherwise. ``hidden_window`` and the ``gl_context`` fixtures make GL contexts.
+``oglc-gltf-regression`` and ``oglc-x3d-regression`` draw on ``gl``, whatever
+``OPENGLCONTEXT_API`` names, unless ``--api`` or ``--rays`` says
+otherwise, and fail a render whose process reports drawing on another API. ``hidden_window`` and the ``gl_context`` fixtures make GL contexts.
 A context a test builds itself takes the engine's default, so a test about GL
 says ``api='gl'`` or asks for the ``desktop_gl`` fixture.
 Where the variable names an API, the suite skips the scripts that cannot run on

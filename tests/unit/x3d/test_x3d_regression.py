@@ -106,6 +106,13 @@ class TestTheRendersOutcome:
         assert not ok
         assert report['error'] == 'exit status 1: ValueError: no'
 
+    def test_a_document_drawn_on_another_api_failed(self):
+        reported = R.REPORT_MARK + json.dumps({'api': 'gl'})
+        ok, report = R.render_outcome(0, reported, '', True, 'vulkan')
+        assert not ok
+        assert report['error'] == 'drawn on gl, not on vulkan'
+        assert R.render_outcome(0, reported, '', True, 'gl')[0]
+
     def test_no_image_is_a_failure_whatever_the_status(self):
         ok, report = R.render_outcome(0, '', '', False)
         assert not ok
@@ -159,7 +166,7 @@ def test_a_run_renders_records_blesses_and_reports(monkeypatch, tmp_path):
     root = write_corpus(str(tmp_path / 'corpus'), {'Geometry/Box/a.x3d': '', 'Geometry/Box/b.x3d': ''})
 
     def fake_render(scene, out, size, frames, timeout=R.RENDER_TIMEOUT, backend='glfw',
-                multisampling=4):
+                multisampling=4, api='gl'):
         Image.new('RGB', size, (200, 0, 0)).save(out)
         return True, {'problems': ['warning: something'], 'viewpoint': None}
 
@@ -185,7 +192,7 @@ def test_a_run_renders_records_blesses_and_reports(monkeypatch, tmp_path):
     assert os.path.exists(report)
 
     def different(scene, out, size, frames, timeout=R.RENDER_TIMEOUT, backend='glfw',
-                multisampling=4):
+                multisampling=4, api='gl'):
         Image.new('RGB', size, (0, 0, 200)).save(out)
         return True, {'problems': [], 'viewpoint': None}
 
@@ -197,7 +204,7 @@ def test_a_failed_render_fails_the_run(monkeypatch, tmp_path, capsys):
     root = write_corpus(str(tmp_path / 'corpus'), {'Geometry/Box/a.x3d': ''})
 
     def crashed(scene, out, size, frames, timeout=R.RENDER_TIMEOUT, backend='glfw',
-                multisampling=4):
+                multisampling=4, api='gl'):
         return False, {'error': 'killed by SIGSEGV', 'returncode': -11}
 
     monkeypatch.setattr(R, 'render_scene', crashed)
@@ -256,7 +263,7 @@ def test_bless_promotes_what_was_drawn_and_reviewed(monkeypatch, tmp_path, capsy
     drawn = []
 
     def counting(scene, out, size, frames, timeout=R.RENDER_TIMEOUT, backend='glfw',
-                multisampling=4):
+                multisampling=4, api='gl'):
         drawn.append(scene.name)
         return _fake_render(scene, out, size, frames)
     monkeypatch.setattr(R, 'render_scene', counting)
@@ -336,7 +343,7 @@ def test_no_corpus_says_how_to_fetch_one(tmp_path, capsys):
 
 
 def _fake_render(scene, out, size, frames, timeout=R.RENDER_TIMEOUT, backend='glfw',
-                multisampling=4):
+                multisampling=4, api='gl'):
     Image.new('RGB', size, (200, 0, 0)).save(out)
     return True, {'problems': [], 'viewpoint': None}
 
@@ -504,7 +511,7 @@ class TestTheSamples:
         )
         drawn = {}
 
-        def fake_render(scene, out, size, frames, timeout=R.RENDER_TIMEOUT, backend='glfw', multisampling=4):
+        def fake_render(scene, out, size, frames, timeout=R.RENDER_TIMEOUT, backend='glfw', multisampling=4, api='gl'):
             drawn[scene.name] = frames
             Image.new('RGB', size, (200, 0, 0)).save(out)
             return True, {'problems': [], 'viewpoint': None}
@@ -528,3 +535,83 @@ class TestTheSamples:
             os.path.join('reference_images', 'x3d_samples'))
         assert R.default_baseline_root().endswith(
             os.path.join('reference_images', 'x3d_baseline'))
+
+    def test_a_sample_that_names_its_apis_is_drawn_on_those_alone(self, tmp_path):
+        directory = write_samples(
+            str(tmp_path), {'Box': '', 'Weather': '<meta name="sample:api" content="vulkan webgpu"/>'})
+        assert [s.name for s in R.find_samples(directory, api='gl')] == ['Samples/Box']
+        assert [s.name for s in R.find_samples(directory, api='vulkan')] == ['Samples/Box', 'Samples/Weather']
+
+    def test_the_weather_sample_is_drawn_where_weather_is(self):
+        drawn = {api: {s.name for s in R.find_samples(R.default_samples_root(), api=api)} for api in R.APIS}
+        assert drawn['vulkan'] - drawn['gl'] == {'Samples/Weather'}
+
+
+class TestOnVulkan:
+    """``--api vulkan`` draws with Vulkan, against baselines of its own"""
+
+    def test_the_drawing_process_is_told_the_api(self):
+        found = R._render_environment('out.png', 4, api='vulkan')
+        assert found['OPENGLCONTEXT_API'] == 'vulkan'
+        assert found['OPENGLCONTEXT_BACKEND'] == 'vulkan'
+        assert found['OPENGLCONTEXT_WEATHER'] == '1'
+
+    def test_desktop_gl_is_the_default(self):
+        assert R.build_parser().parse_args([]).api == 'gl'
+        found = R._render_environment('out.png', 4)
+        assert found['OPENGLCONTEXT_API'] == 'gl'
+        assert 'OPENGLCONTEXT_WEATHER' not in found
+
+    def test_its_renders_and_baselines_are_apart_from_desktop_gls(self):
+        for samples in (False, True):
+            assert R.default_out_dir(samples, 'vulkan') != R.default_out_dir(samples)
+            assert R.default_report_path(samples, 'vulkan') != R.default_report_path(samples)
+        assert R.baseline_root_for('root', 'gl') == 'root'
+        assert R.baseline_root_for('root', 'vulkan') == os.path.join('root', 'vulkan')
+
+    def test_a_run_is_compared_with_vulkans_baselines_beside_desktop_gls(self, monkeypatch, tmp_path, capsys):
+        root = write_corpus(str(tmp_path / 'corpus'), {'Geometry/Box/a.x3d': ''})
+        asked = []
+
+        def drawing(scene, out, size, frames, timeout=R.RENDER_TIMEOUT, backend='glfw', multisampling=4, api='gl'):
+            asked.append(api)
+            return _fake_render(scene, out, size, frames)
+        monkeypatch.setattr(R, 'render_scene', drawing)
+        monkeypatch.setattr(R.renderregression, 'gl_renderer',
+                            lambda *_backend: {'gl_renderer': 'a GL driver', 'gl_version': '0'})
+        monkeypatch.setattr(R.renderregression, 'vulkan_device', lambda: {'vulkan_device': 'a Vulkan device'})
+        baselines, out_dir = tmp_path / 'b', tmp_path / 'renders'
+        slug = 'ConformanceNist.Geometry.Box.a'
+        arguments = ['--corpus', root, '--baseline-root', str(baselines), '--out-dir', str(out_dir),
+                     '--report', str(tmp_path / 'r.html'), '--size', '32x24', '--reference', 'web3d']
+        assert R.main(arguments + ['--first-run']) == 0
+        assert R.main(arguments + ['--bless']) == 0
+        assert R.main(arguments + ['--bless', '--api', 'vulkan']) == 1, 'a GL render is no Vulkan baseline'
+        assert 'drawn on gl' in capsys.readouterr().out
+
+        vulkan = arguments + ['--api', 'vulkan']
+        assert R.main(vulkan + ['--first-run']) == 0
+        assert asked == ['gl', 'vulkan']
+        assert 'desktop GL 0.00% differ' in capsys.readouterr().out
+        record = json.loads((out_dir / (slug + '.json')).read_text())
+        assert record['api'] == 'vulkan'
+        assert record['vulkan_device'] == 'a Vulkan device'
+        assert 'gl_renderer' not in record
+        assert R.main(vulkan + ['--bless']) == 0
+        assert (baselines / 'vulkan' / (slug + '.png')).exists()
+        assert json.loads((baselines / (slug + '.json')).read_text())['api'] == 'gl'
+        assert R.main(vulkan) == 0
+
+    def test_a_document_is_drawn_by_vulkan(self, tmp_path):
+        from OpenGLContext.testing import glcontext  # noqa: PLC0415 kept with its use
+        reason = glcontext.vulkan_unavailable()
+        if reason:
+            pytest.skip(reason)
+        directory = R.default_samples_root()
+        scene = R.find_samples(directory, ['Weather'], api='vulkan')[0]
+        out = str(tmp_path / 'weather.png')
+        ok, report = R.render_scene(scene, out, size=(160, 120), frames=3, api='vulkan')
+        assert ok, report
+        assert report['api'] == 'vulkan'
+        sky = np.asarray(Image.open(out).convert('RGB')).astype(int)[:20, 105:]
+        assert sky.max() > 20, 'rain falls past a black sky, which is black where the weather is not drawn'

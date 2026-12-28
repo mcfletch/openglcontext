@@ -11,6 +11,8 @@ document:
 ``sample:frames``
     the frames drawn, on the capture clock, before the reference render is
     read; the moment a circuit of sensors and interpolators has reached.
+``sample:api``
+    the graphics APIs that draw its node, separated by spaces, where not every one does,
 ``sample:interactive``
     ``true`` where the sample is for a reader to operate (click it, drag it),
     which is when a page also embeds a live view.

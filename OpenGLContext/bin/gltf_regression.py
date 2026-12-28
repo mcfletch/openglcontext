@@ -374,7 +374,8 @@ def render_view(spec: gltf_demos.SceneSpec, camera: int | None, model: str, out:
         return False, {'error': 'timed out after %d seconds' % timeout}
     stats = _parse_capture_stats(proc.stdout)
     stats['returncode'] = proc.returncode
-    error = renderregression.render_failure(proc.returncode, proc.stderr, os.path.exists(out))
+    error = renderregression.render_failure(proc.returncode, proc.stderr, os.path.exists(out)) \
+        or renderregression.api_failure(api or 'gl', stats.get('api'))
     if error is not None:
         stats['error'] = error
     return error is None, stats

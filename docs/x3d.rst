@@ -2128,7 +2128,12 @@ count, and 0 draws without.
    oglc-x3d-regression                  # exit 1 if a render differs from its baseline or fails
    oglc-x3d-regression --bless          # the renders reviewed in the report become baselines
    oglc-x3d-regression --only Geometry/Box --jobs 8
+   oglc-x3d-regression --api vulkan     # drawn on Vulkan, against Vulkan's baselines
 
+- Documents are drawn on desktop OpenGL unless ``--api vulkan`` is given. Vulkan has baselines of its own, in the
+  ``vulkan`` folder of the baseline directory, which ``--bless --api vulkan`` writes, and the report shows desktop
+  OpenGL's baseline beside each of its renders with how much the two differ. ``OPENGLCONTEXT_API`` does not change
+  what the command draws on. A render whose process reports drawing on another API has failed.
 - The archives are ConformanceNist and Vrml2Sourcebook unless ``--archive``
   names others; the corpus is kept in pyvrml97's corpus directory
   (``PYVRML97_X3D_CORPUS``, else the user's cache) unless ``--corpus``
@@ -2203,6 +2208,8 @@ count, and 0 draws without.
    * - ``--backend glfw|offscreen|egl|wgl``
      - the window system the documents are drawn on: a hidden GLFW window
        (``glfw``), or none, for a machine with no display
+   * - ``--api gl|vulkan``
+     - the graphics API drawn on (``gl``), and whose baselines the renders are compared with
    * - ``--reference x_ite|web3d``
      - the reference each render is shown beside (``x_ite``)
    * - ``--reference-root DIR``
@@ -2212,7 +2219,7 @@ count, and 0 draws without.
        ``OPENGLCONTEXT_X3D_BASELINE``)
    * - ``--out-dir DIR``
      - the renders, records and differences
-       (``tests/x3d_regression/renders``)
+       (``tests/x3d_regression/renders``, or ``renders-vulkan`` with ``--api vulkan``)
    * - ``--report HTML``
      - where the report is written
    * - ``--tolerance PCT``, ``--diff-threshold N``
@@ -2241,6 +2248,9 @@ A sample says what it shows in the ``head`` of its document:
    read. A sample driven by a TimeSensor starting at 0 with a cycle of 4
    seconds is at a quarter of its cycle after 59 frames (the clock runs at 60
    frames a second).
+``sample:api``
+   the graphics APIs that draw the node, separated by spaces, where not every one does:
+   ``Weather``'s is ``vulkan webgpu``. ``oglc-x3d-regression --samples`` leaves the sample out on the others.
 ``sample:interactive``
    ``true`` where the sample is for a reader to operate, such as a click or a
    drag.

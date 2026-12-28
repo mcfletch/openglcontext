@@ -19,12 +19,14 @@ fails no run.
     oglc-x3d-regression --bless --bless-within 0.5   # those within 0.5% of their reference
     oglc-x3d-regression --only Geometry/Box --jobs 8
     oglc-x3d-regression --samples        # the node samples in docs/samples/nodes, against their own baselines
+    oglc-x3d-regression --api vulkan     # drawn on Vulkan, against Vulkan's baselines
 
 Each document is drawn in a process of its own, and ``--jobs`` runs that
 many at a time. ``--samples`` draws the documents of a directory of node samples
 instead of the corpus; each names the frames it is drawn for in a
 ``sample:frames`` ``meta`` of its ``head``, and there is no X_ITE or Web3D render
-beside it. Only the XML encoding is drawn: the corpus tests in pyvrml97
+beside it. A sample of a node only some graphics APIs draw names them in a
+``sample:api`` ``meta`` and is drawn on those alone. Only the XML encoding is drawn: the corpus tests in pyvrml97
 hold the other encodings to the same scene graph. Scripts are not run, so a
 scene a Script builds is drawn as the document leaves it.
 """
@@ -47,8 +49,12 @@ from OpenGLContext.video.clock import CAPTURE_FPS
 __all__ = [
     'Scene', 'find_scenes', 'upstream_render', 'render_scene', 'parse_render_report',
     'build_report', 'run', 'main', 'capture_time', 'WORLD_START', 'CAPTURE_FPS',
-    'find_samples', 'SAMPLE_FRAMES',
+    'find_samples', 'SAMPLE_FRAMES', 'SAMPLE_API', 'APIS', 'baseline_root_for',
 ]
+
+#: The graphics APIs documents are drawn on. Each has baselines of its own: desktop GL's are the
+#: baseline directory's, and Vulkan's are in its ``vulkan`` folder.
+APIS = ('gl', 'vulkan')
 
 #: The size of the renders Web3D publishes, so each sits beside its own.
 DEFAULT_SIZE = (792, 465)
@@ -81,6 +87,9 @@ def capture_time(frames: int) -> float:
 
 #: The ``head`` ``meta`` a node sample names the frames it is drawn for in.
 SAMPLE_FRAMES = 'sample:frames'
+#: The ``head`` ``meta`` a node sample names the graphics APIs that draw its node in, separated by
+#: spaces; every API draws a sample without one.
+SAMPLE_API = 'sample:api'
 #: The size of a node sample's render.
 SAMPLE_SIZE = (640, 480)
 #: Begins the line the drawing process reports on.
@@ -131,6 +140,12 @@ def default_baseline_root(samples: bool = False) -> str:
                         'x3d_samples' if samples else 'x3d_baseline')
 
 
+def baseline_root_for(root: str, api: str) -> str:
+    """The baselines a run drawn on `api` is compared with: `root` for desktop GL, and
+    its ``vulkan`` folder for Vulkan"""
+    return root if api == 'gl' else os.path.join(root, api)
+
+
 def default_samples_root() -> str:
     """Where the node samples are: ``docs/samples/nodes``"""
     root = renderregression.source_root() or renderregression.PACKAGE_PARENT
@@ -144,16 +159,22 @@ def default_reference_root() -> str:
     return os.path.join(root, 'tests', 'reference_images', 'x3d_xite')
 
 
-def default_report_path(samples: bool = False) -> str:
+def default_report_path(samples: bool = False, api: str = 'gl') -> str:
     root = renderregression.source_root() or renderregression.PACKAGE_PARENT
     return os.path.join(root, 'tests', 'x3d_regression',
-                        'x3d_samples_report.html' if samples else 'x3d_regression_report.html')
+                        ('x3d_samples_report%s.html' if samples else 'x3d_regression_report%s.html')
+                        % _api_suffix(api))
 
 
-def default_out_dir(samples: bool = False) -> str:
-    """The renders, records and differences of the latest run of each document"""
+def _api_suffix(api: str) -> str:
+    """What the names of the files of a run on `api` end with: nothing for desktop GL"""
+    return '' if api == 'gl' else '-' + api
+
+
+def default_out_dir(samples: bool = False, api: str = 'gl') -> str:
+    """The renders, records and differences of the latest run of each document on `api`"""
     return os.path.join(os.path.dirname(default_report_path()),
-                        'sample-renders' if samples else 'renders')
+                        ('sample-renders' if samples else 'renders') + _api_suffix(api))
 
 
 def find_scenes(root: str, archives: Sequence[str],
@@ -176,9 +197,9 @@ def find_scenes(root: str, archives: Sequence[str],
     return sorted(found, key=lambda scene: scene.name)
 
 
-def find_samples(directory: str, only: Optional[Sequence[str]] = None) -> list[Scene]:
-    """The node samples (``<Node>.x3d``) in `directory`, by node; with `only`,
-    those whose name contains one of its strings. The content root of each is
+def find_samples(directory: str, only: Optional[Sequence[str]] = None, api: str = 'gl') -> list[Scene]:
+    """The node samples (``<Node>.x3d``) in `directory` that are drawn on `api`, by node; with
+    `only`, those whose name contains one of its strings. The content root of each is
     `directory`."""
     from vrml.x3d import files  # noqa: PLC0415 only when looking
     found = []
@@ -186,7 +207,10 @@ def find_samples(directory: str, only: Optional[Sequence[str]] = None) -> list[S
         if not name.endswith('.x3d'):
             continue
         path = os.path.join(directory, name)
-        wanted = {item.name: item.content for item in files.load(path).meta}.get(SAMPLE_FRAMES)
+        meta = {item.name: item.content for item in files.load(path).meta}
+        if api not in (meta.get(SAMPLE_API) or api).split():
+            continue
+        wanted = meta.get(SAMPLE_FRAMES)
         scene = Scene('Samples/%s' % name[:-len('.x3d')], path, directory,
                       frames=int(wanted) if wanted else None, sample=True)
         if not only or any(part in scene.name for part in only):
@@ -221,16 +245,17 @@ def parse_render_report(stdout: Optional[str]) -> dict[str, Any]:
 
 
 def render_outcome(returncode: int, stdout: Optional[str], stderr: Optional[str],
-                   written: bool) -> tuple[bool, dict[str, Any]]:
+                   written: bool, api: str = 'gl') -> tuple[bool, dict[str, Any]]:
     """Whether a drawing process succeeded, and what it reported
 
-    It succeeded where it wrote its image and exited with status 0. The
-    report is its :data:`REPORT_MARK` line with its ``returncode``, and an
+    It succeeded where it wrote its image, exited with status 0 and did not
+    report drawing on an API other than `api`. The report is its :data:`REPORT_MARK` line with its ``returncode``, and an
     ``error`` where it failed (:func:`~OpenGLContext.testing.renderregression.render_failure`).
     """
     report = parse_render_report(stdout)
     report['returncode'] = returncode
-    error = renderregression.render_failure(returncode, stderr, written)
+    error = (renderregression.render_failure(returncode, stderr, written)
+             or renderregression.api_failure(api, report.get('api')))
     if error is not None:
         report['error'] = error
     return error is None, report
@@ -238,27 +263,35 @@ def render_outcome(returncode: int, stdout: Optional[str], stderr: Optional[str]
 
 def render_scene(scene: Scene, out: str, size: tuple[int, int], frames: int,
                  timeout: float = RENDER_TIMEOUT,
-                 backend: str = 'glfw', multisampling: int = 4) -> tuple[bool, dict[str, Any]]:
-    """Draw `scene` to the PNG `out` in a process of its own on window system `backend` with `multisampling`
-    samples a pixel; whether it succeeded (:func:`render_outcome`), and what
+                 backend: str = 'glfw', multisampling: int = 4,
+                 api: str = 'gl') -> tuple[bool, dict[str, Any]]:
+    """Draw `scene` on `api` to the PNG `out` in a process of its own on window system `backend` with
+    `multisampling` samples a pixel; whether it succeeded (:func:`render_outcome`), and what
     the process reported"""
     if os.path.exists(out):
         os.remove(out)
-    env = _render_environment(out, frames, backend, multisampling)
+    env = _render_environment(out, frames, backend, multisampling, api)
     command = [sys.executable, '-m', 'OpenGLContext.bin.x3d_regression', '--render', scene.path,
                '--root', scene.root, '--size', '%dx%d' % size]
     try:
         proc = renderregression.run_drawing(command, timeout=timeout, env=env, cwd=os.path.dirname(scene.path))
     except subprocess.TimeoutExpired:
         return False, {'error': 'timed out after %.0f seconds' % timeout}
-    return render_outcome(proc.returncode, proc.stdout, proc.stderr, os.path.exists(out))
+    return render_outcome(proc.returncode, proc.stdout, proc.stderr, os.path.exists(out), api)
 
 
-def _render_environment(out: str, frames: int, backend: str = 'glfw', multisampling: int = 4) -> dict[str, str]:
+def _render_environment(out: str, frames: int, backend: str = 'glfw', multisampling: int = 4,
+                        api: str = 'gl') -> dict[str, str]:
     """The drawing process's environment: a clean one on `backend`, drawing
-    at `multisampling` samples a pixel and capturing `frames`
-    frames to `out`"""
-    return renderregression.capture_environment(
+    on `api` at `multisampling` samples a pixel and capturing `frames`
+    frames to `out`
+
+    Vulkan has a window system of its own, which opens no window, and is drawn with the weather
+    option on, so a document's ``Weather`` node is drawn. Desktop GL does not draw one.
+    """
+    settings = {} if api == 'gl' else {
+        'OPENGLCONTEXT_API': api, 'OPENGLCONTEXT_BACKEND': api, 'OPENGLCONTEXT_WEATHER': '1'}
+    env = renderregression.capture_environment(
         backend, OPENGLCONTEXT_MULTISAMPLING=str(int(multisampling)),
         OPENGLCONTEXT_RENDERER='pbr', OPENGLCONTEXT_BLOOM='0',
         OPENGLCONTEXT_AUDIO='0', OPENGLCONTEXT_SEED='4242',
@@ -266,6 +299,8 @@ def _render_environment(out: str, frames: int, backend: str = 'glfw', multisampl
         OPENGLCONTEXT_AUTO_EXIT_FRAMES=str(frames),
         OPENGLCONTEXT_AUTO_EXIT_CAPTURE_DIR=os.path.dirname(os.path.abspath(out)),
         OPENGLCONTEXT_AUTO_EXIT_CAPTURE_NAME=os.path.splitext(os.path.basename(out))[0])
+    env.update(settings)
+    return env
 
 
 def draw_document(path: str, root: str, size: tuple[int, int]) -> None:
@@ -278,7 +313,7 @@ def draw_document(path: str, root: str, size: tuple[int, int]) -> None:
     not move, until the document's own loads -- the scene, and the textures
     and Inlines its nodes fetch -- have arrived, or the context's load wait
     (:mod:`OpenGLContext.events.loadwait`) has run out. Prints the read's
-    problems, the bound viewpoint and whether the wait ran out as one
+    problems, the bound viewpoint, the graphics API drawn on and whether the wait ran out as one
     :data:`REPORT_MARK` line.
     """
     from OpenGLContext import testingcontext  # noqa: PLC0415 only in the drawing process
@@ -306,6 +341,7 @@ def draw_document(path: str, root: str, size: tuple[int, int]) -> None:
                                        'DEF': str(getattr(view, 'DEF', '') or '')}
             report['loads_waited'] = bool(getattr(self, 'loadWait', None)
                                           and self.loadWait.waited)
+            report['api'] = getattr(getattr(self, 'backend', None), 'api', None)
             print(REPORT_MARK + json.dumps(report), flush=True)
             super()._autoExitCapture()
 
@@ -363,8 +399,8 @@ def _view_metadata(scene: Scene, report: dict[str, Any], args: argparse.Namespac
         'size': list(args.size),
         'git': provenance['git'],
         'rendered_at': provenance['rendered_at'],
-        'gl_renderer': provenance['gl_renderer'],
-        'gl_version': provenance['gl_version'],
+        'api': args.api,
+        **{key: provenance[key] for key in ('gl_renderer', 'gl_version', 'vulkan_device') if key in provenance},
     }
 
 
@@ -391,7 +427,7 @@ def render_scenes(scenes: Sequence[Scene], out_dir: str, baseline_root: str,
         new_path = os.path.join(out_dir, scene.slug + '.png')
         ok, report = render_scene(scene, new_path, args.size, scene.frames or args.frames,
                                   backend=args.backend,
-                                  multisampling=args.multisampling)
+                                  multisampling=args.multisampling, api=args.api)
         record = _view_metadata(scene, report, args, provenance)
         if not ok:
             record.update(error=report.get('error', 'no render'),
@@ -412,16 +448,19 @@ def render_scenes(scenes: Sequence[Scene], out_dir: str, baseline_root: str,
 def build_report(out_dir: str, baseline_root: str, report_path: str, tolerance: float,
                  diff_threshold: int, drawn: Optional[Sequence[str]] = None,
                  title: str = 'X3D Example Regression -- our reference vs new',
-                 say: Optional[Callable[[str], None]] = None
+                 say: Optional[Callable[[str], None]] = None,
+                 beside: Optional[tuple[str, str]] = None
                  ) -> renderregression.ReportCounts:
     """The HTML report of the renders in `out_dir`, with each document's reference
-    as the upstream column; the rows that fail, among `drawn` where given"""
+    as the upstream column; the rows that fail, among `drawn` where given. `beside` is
+    ``(label, directory)`` of other baselines shown and compared beside each render and never
+    counted: desktop GL's, in a Vulkan run"""
     return renderregression.build_report(
         out_dir, baseline_root, report_path, tolerance, diff_threshold,
         title=title,
         upstream=lambda meta, _slug: meta.get('upstream'),
         describe=_describe, drawn=drawn,
-        upstream_label=lambda meta: str(meta.get('reference') or 'Upstream'), say=say)
+        upstream_label=lambda meta: str(meta.get('reference') or 'Upstream'), say=say, beside=beside)
 
 
 def _describe(meta: dict[str, Any]) -> str:
@@ -441,17 +480,18 @@ def run(args: argparse.Namespace) -> int:
         archives = corpus.with_references(args.archive or DEFAULT_ARCHIVES)
         for name, count in corpus.fetch(archives, root, resources=True).items():
             print('%s: %d documents' % (name, count))
-    baseline_root = args.baseline_root or default_baseline_root(samples)
-    out_dir = args.out_dir or default_out_dir(samples)
-    report = args.report or default_report_path(samples)
+    gl_root = args.baseline_root or default_baseline_root(samples)
+    baseline_root = baseline_root_for(gl_root, args.api)
+    out_dir = args.out_dir or default_out_dir(samples, args.api)
+    report = args.report or default_report_path(samples, args.api)
     if samples and tuple(args.size) == DEFAULT_SIZE:
         args.size = SAMPLE_SIZE
     if args.bless is not None:
-        return bless(out_dir, baseline_root, args.bless, args.bless_within)
+        return bless(out_dir, baseline_root, args.bless, args.bless_within, args.api)
     drawn = None
     if not args.report_only:
         if samples:
-            scenes = find_samples(root, args.only)
+            scenes = find_samples(root, args.only, args.api)
         else:
             scenes = find_scenes(root, args.archive or DEFAULT_ARCHIVES, args.only)
         if not scenes:
@@ -459,18 +499,21 @@ def run(args: argparse.Namespace) -> int:
                   'No X3D documents in %s; --fetch downloads the corpus' % root)
             return 2
         provenance = renderregression.provenance(
-            lambda: renderregression.gl_renderer(args.backend))
+            renderregression.vulkan_device if args.api == 'vulkan'
+            else lambda: renderregression.gl_renderer(args.backend))
         print('%s %s (%d documents)' % ('Samples:    ' if samples else 'Corpus:     ', root, len(scenes)))
         print('Baselines:  %s' % baseline_root)
         print('Renders:    %s' % out_dir)
         print('Provenance: git %s, %s, %s' % (
-            provenance['git'], provenance['rendered_at'], provenance['gl_renderer']))
+            provenance['git'], provenance['rendered_at'],
+            provenance.get('vulkan_device') or provenance.get('gl_renderer')))
         drawn = render_scenes(scenes, out_dir, baseline_root, args, provenance)
     os.makedirs(out_dir, exist_ok=True)
     counts = build_report(out_dir, baseline_root, report, args.tolerance,
                           args.diff_threshold, drawn,
                           title='Node Sample Regression -- our reference vs new' if samples
-                          else 'X3D Example Regression -- our reference vs new', say=print)
+                          else 'X3D Example Regression -- our reference vs new', say=print,
+                          beside=('desktop GL', gl_root) if baseline_root != gl_root else None)
     return renderregression.exit_status(counts, report, baseline_root, getattr(args, 'first_run', False))
 
 def close_to_reference(record: dict[str, Any], within: float) -> bool:
@@ -481,19 +524,27 @@ def close_to_reference(record: dict[str, Any], within: float) -> bool:
 
 
 def bless(out_dir: str, baseline_root: str, parts: Sequence[str],
-          within: Optional[float] = None) -> int:
-    """Make the renders in `out_dir` baselines: every one, or those whose
+          within: Optional[float] = None, api: str = 'gl') -> int:
+    """Make the renders in `out_dir` drawn on `api` baselines: every one, or those whose
     document's name contains one of `parts`, and of those only the ones
     differing from their reference by less than `within` percent where it is
-    given; 1 where there were none"""
-    def chosen(_slug: str, record: dict[str, Any]) -> bool:
+    given; 1 where there were none. A render drawn on another API is left."""
+    others: list[str] = []
+
+    def chosen(slug: str, record: dict[str, Any]) -> bool:
         if parts and not any(part in record.get('scene', '') for part in parts):
+            return False
+        drawn = record.get('api', 'gl')
+        if drawn != api:
+            others.append('%s (drawn on %s)' % (slug, drawn))
             return False
         return within is None or close_to_reference(record, within)
 
     promoted = renderregression.promote(out_dir, baseline_root, chosen)
     for slug in promoted:
         print('  BLESS %s' % slug)
+    if others:
+        print('Left %d render(s) not drawn on %s: %s' % (len(others), api, ', '.join(others)))
     if not promoted:
         print('Nothing to bless in %s: draw the documents first' % out_dir)
         return 1
@@ -522,6 +573,9 @@ def build_parser(prog: str = 'oglc-x3d-regression') -> argparse.ArgumentParser:
         baselines='tests/reference_images/x3d_baseline or $OPENGLCONTEXT_X3D_BASELINE',
         renders='tests/x3d_regression/renders', size=DEFAULT_SIZE, frames=DEFAULT_FRAMES,
         frames_help='frames drawn once the loads have arrived')
+    parser.add_argument('--api', choices=APIS, default='gl',
+                        help='the graphics API drawn on (default %(default)s); vulkan has baselines of its '
+                             "own, in the baselines' vulkan folder, and --bless with it writes those")
     parser.add_argument('--jobs', type=int, default=default_jobs(), metavar='N',
                         help='documents drawn at a time (default: the processor count, '
                         'at most %d)' % MAX_DEFAULT_JOBS)
