@@ -35,7 +35,7 @@ import os
 import subprocess
 import sys
 from collections import defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -160,6 +160,17 @@ def summary(report: Mapping[str, Any]) -> str:
     return '\n'.join(lines) + '\n'
 
 
+def measured_as(files: Iterable[str]) -> Callable[[str], str]:
+    """From a path of a report to the name it has among ``files``, those of the data, whichever checkout the run was in."""
+    by_name: dict[str, list[str]] = defaultdict(list)
+    for each in files:
+        by_name[os.path.basename(each)].append(each)
+
+    def named(path: str) -> str:
+        return next((each for each in by_name[os.path.basename(path)] if each == path or each.endswith(os.sep + path)), path)
+    return named
+
+
 def lines_by_test(directory: Path) -> dict[str, int]:
     """The lines inside functions that each test of a ``--by-test`` run ran, as a set of bits; ``''`` holds those run outside a test.
 
@@ -170,12 +181,13 @@ def lines_by_test(directory: Path) -> dict[str, int]:
     data.read()
     report = json.loads((directory / 'coverage.json').read_text(encoding='utf-8'))['files']
     held: dict[str, int] = defaultdict(int)
+    named = measured_as(data.measured_files())
     first = 0
     for path, measured in report.items():
         inside = [line for name, each in measured.get('functions', {}).items() if name for line in each['executed_lines']]
         if not inside:
             continue
-        found = data.contexts_by_lineno(str(ROOT / path) if not os.path.isabs(path) else path)
+        found = data.contexts_by_lineno(named(path))
         for line in inside:
             for test in found.get(line, ()):
                 held[test] |= 1 << (first + line)
@@ -243,7 +255,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument('--by-test', action='store_true', help='record which test ran each line (slower)')
     parser.add_argument('--reach', type=Path, metavar='DIRECTORY',
                         help='choose the tests the canary tier takes first from a --by-test run, and write them to the cost table')
-    parser.add_argument('--reach-seconds', type=float, default=45.0, help='what they may cost together (default %(default)s)')
+    parser.add_argument('--reach-seconds', type=float, default=12.0, help='what they may cost together (default %(default)s)')
     parser.add_argument('--dearest', type=float, default=1.0, help='what one may cost (default %(default)s)')
     parser.add_argument('--costs', type=Path, default=ROOT / 'tests' / 'test-costs.json', help='the cost table (default: %(default)s)')
     parser.add_argument('pytest', nargs='*', help='the arguments of pytest, after --')

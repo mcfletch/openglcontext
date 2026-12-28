@@ -146,3 +146,11 @@ def test_the_summary_names_the_packages_and_the_modules_no_function_of_which_ran
 def test_a_script_that_measures_itself_is_not_started_under_a_second_measurement(monkeypatch, command):
     monkeypatch.setenv('COVERAGE_PROCESS_START', '/tmp/coverage.rc')
     assert command() == [sys.executable, 'a.py', '--fast']
+
+
+def test_a_file_of_a_report_is_found_in_the_data_of_another_checkout():
+    named = coverage_pass.measured_as(['/work/other/engine/a/part.py', '/work/other/engine/part.py', '/tmp/loose.py'])
+    assert named('engine/part.py') == '/work/other/engine/part.py'
+    assert named('engine/a/part.py') == '/work/other/engine/a/part.py'
+    assert named('/tmp/loose.py') == '/tmp/loose.py'
+    assert named('engine/gone.py') == 'engine/gone.py'

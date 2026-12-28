@@ -6,7 +6,9 @@ import logging
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
-from OpenGLContext.arrays import arange
+from numpy import column_stack, linspace
+
+from OpenGLContext.arrays import arange, array, zeros
 
 from OpenGLContext.scenegraph.basenodes import (
     IndexedLineSet, Shape, sceneGraph, Coordinate, Color, PointSet,
@@ -19,8 +21,9 @@ class LorentzContext(BaseContext):
 
     def OnInit(self) -> None:
         """Generate scenegraph and lorentz equation on load"""
+        self.curve = array(lorentz(100000), 'f')
         count = 10000
-        points = lorentz(count)
+        points = self.curve[:count]
         line = arange(0.0, 1.0, 1.0 / float(count))
         line2 = line[::-1]
         coord = Coordinate(
@@ -70,14 +73,12 @@ class LorentzContext(BaseContext):
         timer.addEventHandler("fraction", function=self.OnTime)
 
     def OnTime(self, event: Any) -> None:
-        count = int(event.fraction() * 100000)
-        points = lorentz(count)
-        count = len(points)
-        line = arange(0.0, 1.0, 1.0 / float(count + 1))[:count]
-        line2 = line[::-1]
-        self.ps.coord.point = points
-        self.ps.color.color = zip(line, line2, [0] * len(line))
-        self.ils.coordIndex = range(len(points))
+        """Draw as much of the curve as the cycle has reached"""
+        count = int(event.fraction() * len(self.curve))
+        line = linspace(0.0, 1.0, count + 1)[:count]
+        self.ps.coord.point = self.curve[:count]
+        self.ps.color.color = column_stack([line, line[::-1], zeros(count)])
+        self.ils.coordIndex = arange(count)
         self.triggerRedraw(True)
 
     def OnSwitch(self, event: Any) -> None:

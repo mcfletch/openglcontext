@@ -525,7 +525,7 @@ seconds they cost. It is chosen from a run that recorded which test ran each lin
 .. code-block:: bash
 
    python scripts/coverage_pass.py --label by-test --by-test -- tests/unit -m "not serial" -n 10 --dist loadgroup
-   python scripts/coverage_pass.py --reach coverage-reports/<the run> --reach-seconds 45
+   python scripts/coverage_pass.py --reach coverage-reports/<the run> --reach-seconds 12
 
 A process that is killed writes no data, and coverage of the shaders and of the native core is not measured. The pictures a run on
 software rendering skips (*Continuous integration*, below) leave the lines only they reach out of its figures.
