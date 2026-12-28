@@ -727,8 +727,8 @@ class FlatPass( ClusteredLightsMixin, _FlatEffectsMixin, VolumePassMixin, Tempor
         if self.framePlan.gbuffer:
             gbuffer.set_writing(self.pipeline, False)
         bPath = self.currentBackground()
-        ibl.follow_background(None if bPath is None else bPath[-1],
-                              gradients=self.x3dLighting())
+        gradients = self.x3dLighting()
+        ibl.follow_background(self.environmentBackground(gradients), gradients=gradients)
         if bPath is not None:
             # Set up matrix for background rendering
             self.matrix = background_matrix(vp.quaternion.matrix(dtype='f'), bPath)

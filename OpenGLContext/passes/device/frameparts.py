@@ -77,7 +77,8 @@ class PartState:
         self.cameras = layers.LayerCameras()
 
     def restrict(self, walked: Any, part: Part) -> Any:
-        """``walked`` with the lights, backgrounds, fogs, viewpoints and the like of the layer ``part`` draws.
+        """``walked`` with the lights, backgrounds, fogs, viewpoints and the like of the layer ``part`` draws, and the
+        image-based lights of every layer.
 
         A scene with no ``LayerSet`` has none to choose by, and the part reads every one of them.
         """
@@ -96,10 +97,12 @@ class PartState:
         by_layer = bool(walked.layer_sets)
         found.lights = of(walked.lights) if by_layer else walked.lights
         found.backgrounds = of(walked.backgrounds) if by_layer else walked.backgrounds
+        found.every_background = walked.every_background or walked.backgrounds
         found.fogs = of(walked.fogs) if by_layer else walked.fogs
         found.viewpoints = of(walked.viewpoints) if by_layer else walked.viewpoints
         found.navigations = of(walked.navigations) if by_layer else walked.navigations
-        found.image_lights = of(walked.image_lights) if by_layer else walked.image_lights
+        # One environment lights every layer of the frame.
+        found.image_lights = walked.image_lights
         found.projectors = of(walked.projectors) if by_layer else walked.projectors
         found.layer_sets, found.viewports, found.placed = walked.layer_sets, walked.viewports, walked.placed
         found.billboards, found.local_fogs = walked.billboards, of(walked.local_fogs) if by_layer else walked.local_fogs

@@ -49,15 +49,19 @@ class DeviceBackground:
 
     @staticmethod
     def follow_background(walked: Any, x3d_lit: bool) -> None:
-        """Register the bound background's panorama as the environment, as the GL pass does.
+        """Register the panorama of the background that lights the frame as the environment, as the GL pass does.
 
         With ``x3d_lit``, a Background's sky and ground colours are an environment too
-        (:func:`~OpenGLContext.passes.ibl.follow_background`).
+        (:func:`~OpenGLContext.passes.ibl.follow_background`).  A layer stack is lit by one background
+        (:func:`~OpenGLContext.multiview.layers.environment_background`), whichever layer ``walked`` is of.
         """
+        from OpenGLContext.multiview import layers
         from OpenGLContext.passes import ibl
 
-        bound = binding.current_path([p for _n, p in walked.backgrounds])
-        ibl.follow_background(None if bound is None else bound[-1], gradients=x3d_lit)
+        every = walked.every_background or walked.backgrounds
+        ibl.follow_background(layers.environment_background(
+            walked.layer_sets[0][-1] if walked.layer_sets else None, [path for _node, path in every],
+            lambda background: ibl.background_panorama(background, x3d_lit) is not None), gradients=x3d_lit)
 
     def background_draws(self, device: Device, walked: Any, model_view: np.ndarray,
                          exposure: float) -> list[Draw]:

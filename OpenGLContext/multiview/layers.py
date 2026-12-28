@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import math
 import weakref
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from typing import Any, NamedTuple, Optional
 
@@ -30,6 +30,7 @@ from vrml.x3d import binding
 from vrml.x3d import nodes as x3d
 
 from OpenGLContext.multiview.views import Rect
+from OpenGLContext.scenegraph.bindable import current_path
 
 __all__ = [
     'LayerCameras', 'LayerPart', 'LayerPlan', 'Membership', 'PathLayers', 'PickedPart',
@@ -82,6 +83,22 @@ def drawn_layers(layer_set: Any) -> list[LayerPlan]:
         viewport = node.viewport if isinstance(node.viewport, x3d.X3DViewportNode) else None
         found.append(LayerPlan(number, node, bool(node.pickable), viewport))
     return found
+
+
+def environment_background(layer_set: Any, paths: Sequence[Any], supplies: Callable[[Any], bool]) -> Any:
+    """The bound background whose sky lights the whole frame, or None
+
+    ``paths`` are those of every layer's backgrounds, and ``supplies`` whether a background has a sky to light by.
+    The background is that of the last layer drawn that has one; the bound one where the scene has no ``LayerSet``.
+    """
+    if layer_set is None:
+        bound = current_path(paths)
+        return None if bound is None else bound[-1]
+    for plan in reversed(drawn_layers(layer_set)):
+        bound = current_path([path for path in paths if layer_of(path) is plan.node])
+        if bound is not None and supplies(bound[-1]):
+            return bound[-1]
+    return None
 
 
 def active_number(layer_set: Any, drawn: Sequence[LayerPlan]) -> Optional[int]:

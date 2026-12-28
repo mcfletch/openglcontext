@@ -195,6 +195,17 @@ def environment_owner() -> Any:
     return None if owner is None else owner()
 
 
+def background_panorama(background: Any, gradients: bool = False) -> Any:
+    """The panorama ``background`` lights a scene by, or None.
+
+    It is the background's ``panorama``, or with ``gradients`` its ``gradientPanorama``.
+    """
+    panorama = getattr(background, 'panorama', None)
+    if panorama is None and gradients:
+        panorama = getattr(background, 'gradientPanorama', None)
+    return panorama
+
+
 def follow_background(background: Any, gradients: bool = False) -> None:
     """Make the registered panorama the bound background's.
 
@@ -208,9 +219,7 @@ def follow_background(background: Any, gradients: bool = False) -> None:
     background with none.
     """
     env = _EQUIRECT_ENV
-    panorama = getattr(background, 'panorama', None)
-    if panorama is None and gradients:
-        panorama = getattr(background, 'gradientPanorama', None)
+    panorama = background_panorama(background, gradients)
     owner = None if env.owner is None else env.owner()
     if panorama is not None:
         if owner is not background or env.array is not panorama:

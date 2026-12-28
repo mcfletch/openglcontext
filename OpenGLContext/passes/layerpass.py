@@ -43,6 +43,7 @@ from vrml.vrml97 import nodetypes
 from vrml.x3d import nodes as x3dnodes
 
 from OpenGLContext.multiview import layers
+from OpenGLContext.passes import ibl
 from OpenGLContext.passes.pickids import OBJECT_ID_ATTACHMENT
 from OpenGLContext.render.state import ColorMask
 from OpenGLContext.scenegraph import billboard, layout
@@ -165,6 +166,16 @@ class LayeringPassMixin:
         if chosen is None:
             chosen = memo[1][key] = [path for path in found if layers.layer_of(path) is layer]
         return chosen
+
+    def environmentBackground(self, gradients: bool) -> Any:
+        """The background whose sky lights every layer of the frame, or None
+        (:func:`~OpenGLContext.multiview.layers.environment_background`)
+
+        With ``gradients``, a Background's sky and ground colours light it too.
+        """
+        return layers.environment_background(
+            self.layerSet(), self.paths.get(nodetypes.Background, ()),
+            lambda background: ibl.background_panorama(background, gradients) is not None)
 
     # -- the frames -------------------------------------------------------
     def layerCameras(self) -> layers.LayerCameras:

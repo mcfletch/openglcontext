@@ -1316,10 +1316,12 @@ bottom first, each number once; a number naming no layer, and a layer whose
   bottom layer is cleared to black where it binds no background; a layer
   above it with no background clears nothing, so what is beneath shows
   through. Shadows are cast and received in the layer navigation drives.
-- The frame has one environment (image-based) light on every graphics API, made
-  from the last layer drawn that supplies one. Where two layers bind
+- The frame has one environment (image-based) light on every graphics API: the
+  scene's ``EnvironmentLight`` in whichever layer it is, or the sky of the last
+  layer drawn that binds a background with one. Where two layers bind
   backgrounds with skies of their own, both layers are drawn with their own sky
-  behind them and both are lit by the upper layer's.
+  behind them and both are lit by the upper layer's. A black background has no
+  sky to light by, so the layers are lit by the one beneath.
 - A pick is resolved through the topmost layer whose geometry is under the
   pointer, with that layer's camera, so a ``TouchSensor`` on a panel and one
   in the world beneath both work, in the core and compatibility profiles.

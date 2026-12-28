@@ -220,26 +220,32 @@ def test_following_the_same_background_again_keeps_the_probe_built():
 def test_the_pass_draws_the_bound_background_and_the_environment_follows_it():
     from types import SimpleNamespace
 
+    from vrml.vrml97 import nodetypes
+
     from OpenGLContext.passes._flat import FlatPass
 
     sky = HDRBackground(image=_panorama())
+    ibl.follow_background(sky)
+    assert ibl.get_equirect_env() is not None
     drawn = []
-    plain = SimpleNamespace(RenderShader=lambda mode, clear: drawn.append('plain'))
-    path = _Path(plain)
+
+    class Plain(HDRBackground):
+        def RenderShader(self, mode=None, clear=True):
+            drawn.append('plain')
+
+    plain = Plain()
+    path = _Path([plain])
     flat = FlatPass.__new__(FlatPass)
     flat.currentBackground = lambda: path
+    flat.paths = {nodetypes.Background: [path]}
     flat.shaderBackgroundRender(SimpleNamespace(quaternion=SimpleNamespace(
         matrix=lambda dtype: np.identity(4, 'f'))), None)
     assert drawn == ['plain'] and ibl.get_equirect_env() is None
     del sky
 
 
-class _Path:
-    def __init__(self, node):
-        self.node = node
-
-    def __getitem__(self, index):
-        return self.node
+class _Path(list):
+    """A path to a node, in the world's coordinates."""
 
     def transformMatrix(self, **_):
         return np.identity(4, 'f')

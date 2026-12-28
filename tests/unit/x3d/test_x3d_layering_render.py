@@ -321,3 +321,50 @@ class TestPicking:
         touch = self.click(scene, 32, 32, 'WORLD', picking)
         assert 'touchTime' in touch.__dict__
         assert 'touchTime' not in scene.getDEF('HUD').__dict__
+
+
+def sky(red, green, blue):
+    return '<Background skyColor="%g %g %g"/>' % (red, green, blue)
+
+
+#: A white dielectric ball seen from (0, 0, 6), which the environment alone lights.
+BALL = ('<NavigationInfo headlight="false"/><Viewpoint position="0 0 6"/>'
+        '<Shape><Appearance><PhysicalMaterial metallic="0"/></Appearance><Sphere/></Shape>')
+
+
+def inset(body):
+    """A layer over the top right of the view, holding the ball."""
+    return '<Layer><Viewport containerField="viewport" clipBoundary="0.6 1 0.6 1"/>%s%s</Layer>' % (BALL, body)
+
+
+@pytest.mark.parametrize('api', ['gl', 'vulkan'])
+class TestTheEnvironment:
+    """The frame has one environment: the scene's image-based light, else the sky of the last layer drawn that has one."""
+
+    @pytest.fixture(autouse=True)
+    def available(self, api):
+        from OpenGLContext.testing.glcontext import gl_available, vulkan_unavailable  # noqa: PLC0415 GL
+        reason = vulkan_unavailable() if api == 'vulkan' else (None if gl_available() else 'no OpenGL')
+        if reason:
+            pytest.skip(reason)
+
+    def balls(self, api, below, above, order='0 1'):
+        """The colours of the ball of the scene and of the ball of the inset, once the frame has settled."""
+        from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
+        scene = document('%s%s<LayerSet order="%s">%s</LayerSet>' % (BALL, below, order, inset(above)))
+        with scene_context(scene, size=(100, 100), api=api, ibl='full') as context:
+            for _frame in range(4):
+                image = drawn_image(context)
+        return at(image, 50, 50), at(image, 80, 80)
+
+    def test_a_layer_with_a_black_background_leaves_the_sky_beneath_to_light_the_frame(self, api):
+        scene, layer = self.balls(api, sky(0, 0, 0.8), sky(0, 0, 0))
+        assert scene == layer == pytest.approx((0, 0, 204), abs=3)
+
+    def test_both_layers_are_lit_by_the_upper_layers_sky(self, api):
+        scene, layer = self.balls(api, sky(0, 0, 0.8), sky(0.8, 0, 0))
+        assert scene == layer == pytest.approx((204, 0, 0), abs=3)
+
+    def test_a_layer_with_no_background_is_lit_by_the_sky_beneath(self, api):
+        scene, layer = self.balls(api, sky(0, 0, 0.8), '')
+        assert scene == layer == pytest.approx((0, 0, 204), abs=3)

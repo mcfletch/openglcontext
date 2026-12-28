@@ -1394,6 +1394,9 @@ class Walked:
     shapes: list[tuple[Any, Any]] = field(default_factory=list)
     lights: list[tuple[Any, Any]] = field(default_factory=list)
     backgrounds: list[tuple[Any, Any]] = field(default_factory=list)
+    #: The backgrounds of every layer, one of which lights the frame, where ``backgrounds`` are those of one layer;
+    #: empty where they are the scene's.
+    every_background: list[tuple[Any, Any]] = field(default_factory=list)
     fogs: list[tuple[Any, Any]] = field(default_factory=list)
     #: The paths of the Viewpoints and NavigationInfos, which bind as the GL pass binds them.
     viewpoints: list[Any] = field(default_factory=list)
