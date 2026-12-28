@@ -10,16 +10,10 @@ end of the list, how a band is laid out in the room it has — so none of it
 needs a window.
 """
 
-import pytest
 
 from OpenGLContext.ui.gallery import Carousel, Picture
 from OpenGLContext.ui.geometry import Rect
 from OpenGLContext.ui.metrics import FontMetrics
-
-
-@pytest.fixture
-def metrics():
-    return FontMetrics(char_width=8, char_height=16, line_gap=2)
 
 
 def carousel(count=5, **named):

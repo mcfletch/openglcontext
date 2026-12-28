@@ -14,11 +14,6 @@ from OpenGLContext.ui.overlay import OverlayStackMixin
 from OpenGLContext.events.inputstate import InputState
 
 
-@pytest.fixture
-def metrics():
-    return FontMetrics(char_width=8, char_height=16, line_gap=2)
-
-
 class Platform:
     submerged = False
 

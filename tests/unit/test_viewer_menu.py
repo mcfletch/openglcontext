@@ -9,16 +9,10 @@ and see the band change, pick an entry and see what would be opened.
 import pytest
 
 from OpenGLContext.ui.gallery import Carousel
-from OpenGLContext.ui.metrics import FontMetrics
 from OpenGLContext.ui.panel import Panel
 from OpenGLContext.ui.widgets import Button, Select, TextField
 from OpenGLContext.viewer import menu
 from OpenGLContext.viewer.library import Entry, Library, MODELS, WORLDS
-
-
-@pytest.fixture
-def metrics():
-    return FontMetrics(char_width=8, char_height=16, line_gap=2)
 
 
 @pytest.fixture

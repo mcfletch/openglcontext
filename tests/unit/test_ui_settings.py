@@ -13,11 +13,6 @@ from OpenGLContext.ui.widgets import Slider, Toggle
 from OpenGLContext.events.inputstate import InputState
 
 
-@pytest.fixture
-def metrics():
-    return FontMetrics(char_width=8, char_height=16, line_gap=2)
-
-
 class World:
     def __init__(self, definition):
         self.contextDefinition = definition

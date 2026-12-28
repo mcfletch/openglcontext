@@ -24,22 +24,7 @@ from OpenGLContext.stalltrace import (
     install, read_episodes, stack_of,
 )
 from OpenGLContext.looptrace import LoopTrace
-
-
-class FakeClock:
-    def __init__(self, now=0.0):
-        self.now = now
-
-    def __call__(self):
-        return self.now
-
-    def advance(self, seconds):
-        self.now += seconds
-
-
-@pytest.fixture
-def clock():
-    return FakeClock()
+from tests.helpers.doubles import FakeClock
 
 
 # -- what a stack looks like ------------------------------------------------

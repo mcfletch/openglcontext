@@ -18,11 +18,6 @@ from OpenGLContext.ui.panel import Panel
 from OpenGLContext.ui.skin import DEFAULT_SKIN
 
 
-@pytest.fixture
-def metrics():
-    return FontMetrics(char_width=8, char_height=16, line_gap=2)
-
-
 class Settings(node.Node):
     """A stand-in for a real settings node -- ordinary typed fields."""
 

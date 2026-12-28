@@ -12,11 +12,6 @@ from OpenGLContext.ui.scroll import _offsetTree
 from OpenGLContext.ui.skin import DEFAULT_SKIN
 
 
-@pytest.fixture
-def metrics():
-    return FontMetrics(char_width=8, char_height=16, line_gap=2)
-
-
 def box(width, height, **named):
     """A fixed-size child, so the arithmetic under test is the box's."""
     return Label(width=width, height=height, **named)

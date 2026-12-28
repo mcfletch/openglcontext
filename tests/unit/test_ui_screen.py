@@ -24,11 +24,6 @@ from OpenGLContext.events.inputstate import InputState
 from OpenGLContext.ui.widgets import Button, RIPPLE_SECONDS
 
 
-@pytest.fixture
-def metrics():
-    return FontMetrics(char_width=8, char_height=16, line_gap=2)
-
-
 class Window:
     """Only the parts of a context the screen layers touch."""
 

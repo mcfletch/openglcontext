@@ -3,14 +3,8 @@
 import pytest
 
 from OpenGLContext.ui import dialogs
-from OpenGLContext.ui.metrics import FontMetrics
 from OpenGLContext.ui.panel import Panel
 from OpenGLContext.ui.widgets import Label, PRIMARY
-
-
-@pytest.fixture
-def metrics():
-    return FontMetrics(char_width=8, char_height=16, line_gap=2)
 
 
 class TestPreferredWidth:

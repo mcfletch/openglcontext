@@ -21,11 +21,6 @@ from OpenGLContext.ui.scroll import ScrollViewport
 from OpenGLContext.ui.tooltip import Tooltip, TOOLTIP_PAUSE
 
 
-@pytest.fixture
-def metrics():
-    return FontMetrics(char_width=8, char_height=16, line_gap=2)
-
-
 def dialog(**named):
     button = Button(text='Ok', name='ok', accelerator='o')
     named.setdefault('children', [Column(children=[Label(text='hi'), button])])

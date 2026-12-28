@@ -13,17 +13,11 @@ from OpenGLContext.ui.debugoverlay import (
     install_default_providers, loop_provider, physics_provider, platform_provider, render_provider,
     simulation_provider,
 )
-from OpenGLContext.ui.metrics import FontMetrics
 from OpenGLContext.audio import scene as audioscene
 from OpenGLContext.contextdefinition import ContextDefinition
 from OpenGLContext.framecounter import FrameCounter
 from OpenGLContext.looptrace import LoopTrace
 from OpenGLContext.passes.renderstats import RenderStats
-
-
-@pytest.fixture
-def metrics():
-    return FontMetrics(char_width=8, char_height=16, line_gap=2)
 
 
 @pytest.fixture

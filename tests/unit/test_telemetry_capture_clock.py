@@ -13,12 +13,7 @@ from OpenGLContext.events import systemtime
 from OpenGLContext.telemetry.record import RecordingClock
 from OpenGLContext.video.clock import FixedStepClock
 
-
-@pytest.fixture(autouse=True)
-def restore_the_wall_clock():
-    original = systemtime.timeSource()
-    yield
-    systemtime.setTimeSource(original)
+pytestmark = pytest.mark.usefixtures('restore_the_wall_clock')
 
 
 def test_a_recording_on_its_own_drives_the_world():

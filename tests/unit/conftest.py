@@ -222,3 +222,39 @@ def pytest_sessionfinish(session: pytest.Session) -> None:
         print('\n%d pyjoltphysics World(s) outlived the tests; a test holds its physics '
               'service and does not close it' % len(leaked))
         session.exitstatus = pytest.ExitCode.TESTS_FAILED
+
+
+@pytest.fixture
+def metrics():
+    """The overlay's text measured on an 8 by 16 cell with a line gap of 2, so a layout is a sum a test can write."""
+    from OpenGLContext.ui.metrics import FontMetrics  # noqa: PLC0415 kept with its use
+
+    return FontMetrics(char_width=8, char_height=16, line_gap=2)
+
+
+@pytest.fixture
+def clock():
+    """A :class:`~tests.helpers.doubles.FakeClock` at zero."""
+    from tests.helpers.doubles import FakeClock  # noqa: PLC0415 kept with its use
+
+    return FakeClock()
+
+
+@pytest.fixture
+def restore_the_wall_clock():
+    """Put the engine's time source back after the test, whatever the test set it to."""
+    from OpenGLContext.events import systemtime  # noqa: PLC0415 kept with its use
+
+    original = systemtime.timeSource()
+    yield
+    systemtime.setTimeSource(original)
+
+
+@pytest.fixture
+def terrain_clock():
+    """A :class:`~tests.unit._terrain_host.Clock`: the time the terrain walking hosts read, with the hosts it makes closed afterwards."""
+    from tests.unit._terrain_host import Clock  # noqa: PLC0415 kept with its use
+
+    made = Clock()
+    yield made
+    made.restore()

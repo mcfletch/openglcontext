@@ -24,11 +24,6 @@ from OpenGLContext.ui.screen import ScreenMixin
 from OpenGLContext.ui.scroll import ScrollViewport
 
 
-@pytest.fixture
-def metrics():
-    return FontMetrics(char_width=8, char_height=16, line_gap=2)
-
-
 class TestChoosingAFontSize:
     def test_a_1080p_window_gets_the_reference_size(self):
         assert uimetrics.font_size_for(1080) == uimetrics.REFERENCE_FONT_SIZE

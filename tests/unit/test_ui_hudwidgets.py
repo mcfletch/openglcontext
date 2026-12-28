@@ -18,11 +18,6 @@ from OpenGLContext.ui.layout import Column
 from OpenGLContext.ui.skin import NineSlice
 
 
-@pytest.fixture
-def metrics():
-    return FontMetrics(char_width=8, char_height=16, line_gap=2)
-
-
 def colour(value):
     """A colour field as plain floats, so two of them can be compared."""
     return tuple(float(component) for component in value)
