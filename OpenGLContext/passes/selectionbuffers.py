@@ -24,12 +24,14 @@ from typing import Optional
 from OpenGLContext.render import resources, targets
 from OpenGLContext.render.capabilities import RenderCapabilities
 from OpenGLContext.render.device import (
-    ColorOps, DepthOps, FilterMode, LoadOp, MipmapMode, Renderbuffer, SamplerDescription, TargetIncomplete,
+    ColorOps, DepthOps, FilterMode, LoadOp, MipmapMode, Renderbuffer, SamplerDescription,
     TextureFormat, TextureTarget,
 )
 from OpenGLContext.render.resources import TextureObject
 from OpenGLContext.render.targets import RenderPass, RenderTarget
 import logging
+from OpenGLContext.render.backend import current_gl
+from OpenGLContext.strictfailures import release_or_log
 
 log = logging.getLogger(__name__)
 
@@ -60,6 +62,8 @@ class _Holder:
         self.depth_texture: Optional[TextureObject] = None
         self._pass: Optional[RenderPass] = None
         self._initialized = False
+        #: The last size the driver would not make, which is not asked for again until :meth:`release`.
+        self._refused: Optional[tuple[int, int]] = None
 
     @property
     def fbo(self) -> Optional[int]:
@@ -105,6 +109,7 @@ class _Holder:
     def release(self) -> None:
         """Give back the GL names; the next use allocates them again."""
         self._cleanup()
+        self._refused = None
 
     def _cleanup(self) -> None:
         """Clean up OpenGL resources."""
@@ -112,16 +117,10 @@ class _Holder:
         target, self.target = self.target, None
         owned = [self.color_texture, self.depth_renderbuffer, self.depth_texture, *self._extra()]
         if target is not None:
-            try:
-                target.delete()
-            except Exception:
-                pass
+            release_or_log('a selection target', target.delete)
         for item in owned:
             if item is not None:
-                try:
-                    item.delete()
-                except Exception:
-                    pass
+                release_or_log('a selection attachment', item.delete)
         self.color_texture = self.depth_renderbuffer = self.depth_texture = None
         self._forget()
         self._initialized = False
@@ -173,6 +172,9 @@ class SelectionFBO(_Holder):
         if self._initialized and width <= self.current_width and height <= self.current_height:
             return True
 
+        if self._refused == (width, height):
+            return False
+
         # Clean up existing resources
         self._cleanup()
 
@@ -181,13 +183,10 @@ class SelectionFBO(_Holder):
             self.target = targets.create_target(
                 [TextureTarget(self.color_texture)], self._depth_attachment(width, height), 'selection')
             self.target.check()
-        except TargetIncomplete as e:
-            log.warning("Selection FBO incomplete: %s", e)
-            self._cleanup()
-            return False
-        except Exception as e:
+        except (current_gl().api_error, RuntimeError) as e:
             log.warning("Failed to create selection FBO: %s", e)
             self._cleanup()
+            self._refused = (width, height)
             return False
         self.current_width = width
         self.current_height = height
@@ -291,6 +290,9 @@ class SelectionBufferFBO(_Holder):
         if self._initialized and width == self.width and height == self.height:
             return True
 
+        if self._refused == (width, height):
+            return False
+
         # Need to recreate at new size
         self._cleanup()
 
@@ -302,13 +304,10 @@ class SelectionBufferFBO(_Holder):
                 [TextureTarget(self.color_texture), TextureTarget(self.id_texture)],
                 self._depth_attachment(width, height), 'selection buffer')
             self.target.check()
-        except TargetIncomplete as e:
-            log.warning("Selection buffer FBO incomplete: %s", e)
-            self._cleanup()
-            return False
-        except Exception as e:
+        except (current_gl().api_error, RuntimeError) as e:
             log.warning("Failed to create selection buffer FBO: %s", e)
             self._cleanup()
+            self._refused = (width, height)
             return False
         self.width = width
         self.height = height

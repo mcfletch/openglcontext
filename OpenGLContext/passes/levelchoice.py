@@ -23,6 +23,7 @@ import numpy as np
 
 from OpenGLContext import nativecore
 from OpenGLContext.scenegraph import lod
+from OpenGLContext.strictfailures import reraise_if_strict
 
 __all__ = ['WARM_PATIENCE', 'LevelChoice']
 
@@ -81,6 +82,7 @@ class LevelChoice:
             try:
                 placed.append((path[-1], path.transformMatrix()))
             except Exception as err:  # noqa: BLE001 one node's failure must not take the frame with it
+                reraise_if_strict()
                 self._failed_to_place(path[-1], err)
         if not placed:
             return False
@@ -126,6 +128,7 @@ class LevelChoice:
                 else:
                     changed = node.show(lod.finest([node.levelAt(*numbers) for numbers in asked])) or changed
             except Exception as err:  # noqa: BLE001 one node's failure must not take the frame with it
+                reraise_if_strict()
                 self._failed_to_place(node, err)
         return changed
 
@@ -136,6 +139,7 @@ class LevelChoice:
             try:
                 changed = node.partition(world, viewers) or changed
             except Exception as err:  # noqa: BLE001 one node's failure must not take the frame with it
+                reraise_if_strict()
                 self._failed_to_place(node, err)
         return changed
 
@@ -282,6 +286,7 @@ class LevelColumns:
         try:
             return cls(nodes, [kind for kind in kinds if kind is not None], generation)
         except Exception as err:  # noqa: BLE001 a node that says what a column cannot hold is chosen for alone
+            reraise_if_strict()
             log.warning('the levels of LOD nodes are chosen for one at a time: %s', err)
             return None
 

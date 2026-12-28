@@ -23,6 +23,7 @@ import numpy as np
 from OpenGLContext.render import resources
 from OpenGLContext.render.capabilities import RenderCapabilities
 from OpenGLContext.render.device import BufferHint, BufferUsage, TextureFormat, TextureKind
+from OpenGLContext.strictfailures import release_or_log
 
 __all__ = ['DRAW_RECORD_UNIT', 'DrawRecordBuffer', 'MOST_DRAWS', 'RECORD_TEXELS', 'draw_runs_supported', 'form_runs',
            'pack_draw_records', 'run_arguments', 'run_key', 'run_keys', 'runs_of', 'make_run_key', 'UNKEYED']
@@ -202,7 +203,4 @@ class DrawRecordBuffer:
     def release(self) -> None:
         """Delete the buffer and its texture. Needs the owning context current."""
         for held in (self._texture, self._buffer):
-            try:
-                held.delete()
-            except Exception as err:  # noqa: BLE001 a release goes on to the object after a failed one
-                log.debug('Deleting the draw record buffer failed: %s', err)
+            release_or_log('the draw record buffer', held.delete)

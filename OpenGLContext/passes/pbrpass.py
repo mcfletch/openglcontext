@@ -77,6 +77,8 @@ from OpenGLContext.passes.ibl import IBL_UNITS, _IBL_SAMPLER
 from OpenGLContext.passes.zonelayers import MAX_ZONE_LAYERS, ZonePack
 from OpenGLContext.scenegraph.skinning import PREVIOUS_PALETTE_UNIT, SKIN_PALETTE_UNIT, palette_supported
 from OpenGLContext.scenegraph.winding import apply_winding_cull
+from OpenGLContext.render.backend import current_gl
+from OpenGLContext.strictfailures import release_or_log
 
 log = logging.getLogger(__name__)
 
@@ -717,15 +719,10 @@ class PBRShaderProgram(ShapeDrawMixin, SceneShaderProgram):
             self._apply_variant(self._base)     # `program` is the one the base compiled
         for variant in self._variants.values():
             if variant is not None and variant.program:
-                try:
-                    programs.delete_program(int(variant.program))
-                except Exception:
-                    log.debug('deleting program %s failed', variant.program, exc_info=True)
+                release_or_log('a PBR program', programs.delete_program, int(variant.program))
         for future, _parts in self._pending.values():
-            try:
-                programs.delete_program(int(future.result()))
-            except Exception:
-                log.debug('deleting a program compiled on another thread failed', exc_info=True)
+            release_or_log('a program compiled on another thread',
+                           lambda pending: programs.delete_program(int(pending.result())), future)
         self._pending.clear()
         self._variants.clear()
         self._base = self._selected = None
@@ -1084,7 +1081,7 @@ class PBRShaderProgram(ShapeDrawMixin, SceneShaderProgram):
                 else:
                     return None
             program = _compile_shadow_frag(*arguments, **options)
-        except Exception as err:
+        except (current_gl().api_error, RuntimeError) as err:
             self._refused(key, err)
             return None
         return self._install(key, program, parts)
@@ -1097,7 +1094,7 @@ class PBRShaderProgram(ShapeDrawMixin, SceneShaderProgram):
         del self._pending[key]
         try:
             program = future.result()
-        except Exception as err:
+        except (current_gl().api_error, RuntimeError) as err:
             self._refused(key, err)
             return None
         return self._install(key, program, parts)
@@ -1243,7 +1240,7 @@ class PBRShaderProgram(ShapeDrawMixin, SceneShaderProgram):
             self._base = self._selected = self._current_variant(self._features_of(fixed, parts))
             log.info("PBR shader program compiled successfully")
             return True
-        except Exception as err:
+        except (current_gl().api_error, RuntimeError) as err:
             log.error("Failed to compile PBR shader: %s", err)
             self._compiled = True
             self._clear_programs()  # null every handle; leave _ok False
@@ -1253,7 +1250,7 @@ class PBRShaderProgram(ShapeDrawMixin, SceneShaderProgram):
         """``build()``'s program, or None where it does not compile, which is logged"""
         try:
             return cast('Optional[int]', build())
-        except Exception as err:
+        except (current_gl().api_error, RuntimeError) as err:
             log.error("Failed to compile the %s shader: %s", label, err)
             return None
 
@@ -1452,7 +1449,7 @@ class PBRShaderProgram(ShapeDrawMixin, SceneShaderProgram):
                     self.MAX_SHADOW_LIGHTS, self.shadow_cube_array, views=views,
                     strategy=strategy, extra_defines=self._light_defines()),
             }
-        except Exception as err:
+        except (current_gl().api_error, RuntimeError) as err:
             log.error("Failed to compile the PBR programs for %d views: %s", views, err)
             return {}
 
@@ -2292,10 +2289,7 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
         """Release the instanced groups' material buffer and motion buffer, then the rest."""
         buffer, self._instance_material_ubo = self._instance_material_ubo, None
         if buffer is not None:
-            try:
-                buffer.delete()
-            except Exception:
-                log.debug('deleting the instance material buffer failed', exc_info=True)
+            release_or_log('the instance material buffer', buffer.delete)
         motion, self._instance_motion = self._instance_motion, None
         if motion is not None:
             motion.release()

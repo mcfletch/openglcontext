@@ -31,6 +31,7 @@ from OpenGLContext.render.device import (
 from OpenGLContext.render.resources import TextureObject
 from OpenGLContext.render.targets import RenderTarget
 from OpenGLContext.scenegraph.textureprojector import is_projector, projector_matrix
+from OpenGLContext.strictfailures import release_or_log
 
 log = logging.getLogger(__name__)
 
@@ -113,14 +114,9 @@ class ProjectorImages:
 
     def release(self) -> None:
         """Let go of the GL objects"""
-        try:
-            if self._targets is not None:
-                for target in self._targets:
-                    target.delete()
-            if self.texture is not None:
-                self.texture.delete()
-        except Exception as err:     # pragma: no cover - teardown after the context
-            log.debug('projector images teardown: %s', err)
+        for held in (*(self._targets or ()), self.texture):
+            if held is not None:
+                release_or_log('a projector image', held.delete)
         self.texture = None
         self._targets = None
         self._held = [None] * MAX_PROJECTORS

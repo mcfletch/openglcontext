@@ -32,6 +32,7 @@ from dataclasses import dataclass, field
 from typing import Any, Optional
 
 import numpy as np
+from OpenGLContext.strictfailures import reraise_if_strict
 
 __all__ = ['FRAMES_BEFORE', 'FRAMES_PER_PROBE', 'SIZE', 'ProbeRequest', 'bake_mirror_probes', 'capture_exposure', 'serve']
 
@@ -157,7 +158,8 @@ def _serve_one(flat: Any, request: ProbeRequest, frames: Sequence[Any], lighting
             request.faces = np.concatenate(request._radiance)
             request.depth = request._depth
             request._radiance = []
-    except Exception:
+    except Exception:  # noqa: BLE001 one probe that cannot be captured is marked failed
+        reraise_if_strict()
         log.exception('the mirror probe at %r was not captured', request.centre)
         request.failed = True
     return True
@@ -182,7 +184,8 @@ def _serve_together(flat: Any, waiting: list[ProbeRequest], frames: Sequence[Any
         try:
             faces = flat.zoneStage.drawCubeBatch([request.centre for request in same], size, frames, lighting,
                                        [request._depth for request in same], range(first, stop))
-        except Exception:
+        except Exception:  # noqa: BLE001 each probe of the batch is then captured by itself
+            reraise_if_strict()
             log.exception('%d mirror probes were not captured together', len(same))
             faces = None
         if faces is None:

@@ -36,6 +36,7 @@ from OpenGLContext import renderoptions
 from OpenGLContext.passes import drawruns, materialpool, shapestate
 from OpenGLContext.render import backend as render_backend
 from OpenGLContext.render.device import CullMode, FrontFace, IndexFormat, PrimitiveTopology, TextureKind
+from OpenGLContext.strictfailures import reraise_if_strict
 
 __all__ = ['DEFER', 'DRAW_KEY', 'DrawState', 'Fit', 'Look', 'Piece', 'Planned', 'ShapeDraw', 'ShapeDrawMixin',
            'draw_of', 'frame_allows', 'levels_of', 'plan_run', 'records_enabled', 'state_of']
@@ -256,6 +257,7 @@ class ShapeDraw:
                 try:
                     self._own = maker(shape, mode, self)
                 except Exception:  # noqa: BLE001 Shape.Render draws the shape and reports what it raises
+                    reraise_if_strict()
                     return None
         return self._own
 

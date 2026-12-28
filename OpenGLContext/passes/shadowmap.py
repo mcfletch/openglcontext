@@ -30,6 +30,8 @@ from OpenGLContext.render.device import (
 )
 from OpenGLContext.render.resources import TextureObject
 from OpenGLContext.render.targets import RenderPass, RenderTarget
+from OpenGLContext.render.backend import current_gl
+from OpenGLContext.strictfailures import release_or_log
 
 log = logging.getLogger(__name__)
 
@@ -60,6 +62,8 @@ class _ShadowMaps:
         self.depth_texture: Optional[TextureObject] = None
         self._initialized = False
         self._pass: Optional[RenderPass] = None
+        #: The last dimensions the driver would not make, which are not asked for again.
+        self._refused: Optional[tuple[int, ...]] = None
 
     @property
     def texture(self) -> Optional[int]:
@@ -112,15 +116,9 @@ class _ShadowMaps:
         self.unbind()
         target, self.target = self.target, None
         if target is not None:
-            try:
-                target.delete()
-            except Exception:
-                pass
+            release_or_log('a shadow map target', target.delete)
         if self.depth_texture is not None:
-            try:
-                self.depth_texture.delete()
-            except Exception:
-                pass
+            release_or_log('a shadow map texture', self.depth_texture.delete)
             self.depth_texture = None
         self._initialized = False
 
@@ -147,6 +145,8 @@ class ShadowMapArray(_ShadowMaps):
         """
         if self._initialized and size == self.size and layers == self.layers:
             return self._names()
+        if self._refused == (int(size), int(layers)):
+            return None
         self.cleanup()
         self.size, self.layers = int(size), int(layers)
         try:
@@ -156,7 +156,8 @@ class ShadowMapArray(_ShadowMaps):
             depth = _depth_texture(self.size, layers=self.layers)
             depth.set_sampling(_shadow_sampling(WrapMode.CLAMP_TO_BORDER, (1.0, 1.0, 1.0, 1.0)))
             return self._made(depth)
-        except Exception as err:
+        except (current_gl().api_error, RuntimeError) as err:
+            self._refused = (int(size), int(layers))
             log.warning("Failed to create CSM array FBO: %s", err)
             self.cleanup()
             return None
@@ -211,6 +212,8 @@ class ShadowMapCubeArray(_ShadowMaps):
         """The target and depth texture, made if they are not there yet; None where the driver would not make them."""
         if self._initialized and size == self.size and num_cubes == self.num_cubes:
             return self._names()
+        if self._refused == (int(size), int(num_cubes)):
+            return None
         self.cleanup()
         self.size, self.num_cubes = int(size), int(num_cubes)
         try:
@@ -218,7 +221,8 @@ class ShadowMapCubeArray(_ShadowMaps):
             depth = _depth_texture(self.size, layers=6 * self.num_cubes, cube=True, array=True)
             depth.set_sampling(_shadow_sampling())
             return self._made(depth)
-        except Exception as err:
+        except (current_gl().api_error, RuntimeError) as err:
+            self._refused = (int(size), int(num_cubes))
             log.warning("Failed to create cube-array shadow FBO: %s", err)
             self.cleanup()
             return None
@@ -251,6 +255,8 @@ class ShadowMapCube(_ShadowMaps):
         """The target and depth texture, made if they are not there yet; None where the driver would not make them."""
         if self._initialized and size == self.size:
             return self._names()
+        if self._refused == (int(size),):
+            return None
         self.cleanup()
         self.size = int(size)
         try:
@@ -260,7 +266,8 @@ class ShadowMapCube(_ShadowMaps):
             depth = _depth_texture(self.size, layers=6, cube=True)
             depth.set_sampling(_shadow_sampling())
             return self._made(depth)
-        except Exception as err:
+        except (current_gl().api_error, RuntimeError) as err:
+            self._refused = (int(size),)
             log.warning("Failed to create cube shadow FBO: %s", err)
             self.cleanup()
             return None

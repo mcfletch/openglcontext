@@ -19,6 +19,7 @@ from OpenGLContext.render.device import (
 )
 from OpenGLContext.render.resources import TextureObject, VertexArrayObject
 from OpenGLContext.render.targets import RenderTarget
+from OpenGLContext.strictfailures import release_or_log
 
 log = logging.getLogger(__name__)
 
@@ -103,16 +104,10 @@ class HiZ:
         self._block.release()
         program, self._program = self._program, None
         if program is not None:
-            try:
-                programs.delete_program(program)
-            except Exception:
-                log.debug('deleting the hierarchical depth program failed', exc_info=True)
+            release_or_log('the hierarchical depth program', programs.delete_program, program)
         vao, self._vao = self._vao, None
         if vao is not None:
-            try:
-                vao.delete()
-            except Exception:
-                log.debug('deleting the hierarchical depth vertex array failed', exc_info=True)
+            release_or_log('the hierarchical depth vertex array', vao.delete)
 
     def _release_texture(self) -> None:
         held, self._targets = self._targets, []
@@ -120,7 +115,4 @@ class HiZ:
         self._size = None
         for each in (*held, texture):
             if each is not None:
-                try:
-                    each.delete()
-                except Exception:
-                    log.debug('deleting a hierarchical depth object failed', exc_info=True)
+                release_or_log('a hierarchical depth object', each.delete)

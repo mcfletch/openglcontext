@@ -23,7 +23,8 @@ other than ``reports`` times, or where the layer asked for more than
                             context=context)
 
 A report is a log record at ``ERROR`` or above carrying the exception raised;
-a frame asked for is a call of ``context.triggerRedraw``.
+a frame asked for is a call of ``context.triggerRedraw``.  The frames are
+drawn as an application draws them (:mod:`OpenGLContext.strictfailures`).
 """
 from __future__ import annotations
 
@@ -32,6 +33,8 @@ import logging
 from dataclasses import dataclass
 from collections.abc import Callable, Iterator
 from typing import Any, Optional
+
+from OpenGLContext import strictfailures
 
 __all__ = ['LayerFailure', 'LayerRun', 'LayerNotIsolated', 'check_failing_layer',
            'drive_failing_layer']
@@ -129,7 +132,7 @@ def drive_failing_layer(frame: Callable[[], object], owner: Any, name: str, *,
     setattr(owner, name, failing)
     drawn = 0
     try:
-        with _reports() as reports:
+        with _reports() as reports, strictfailures.tolerating():
             for _ in range(frames):
                 frame()
                 drawn += 1

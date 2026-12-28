@@ -688,7 +688,7 @@ class Shadows:
                         skinned = wants
                     draw_instanced_mesh(*placed[:2], [0] * len(placed[1]), joint_bases=placed[2],
                                         copies=0 if layers is None else 6)
-                except Exception as err:
+                except Exception as err:  # noqa: BLE001 one node's failure must not take the frame with it
                     # What the failed draw left on the program is not known, so the next group sets it all again.
                     armed = False
                     self.owner.renderFailed('instanced shadow depth', group, err)
@@ -894,7 +894,7 @@ class Shadows:
                         clip(shader, record[4], record[2])
                     try:
                         record[5].Render(mode=self.owner)
-                    except Exception as err:
+                    except Exception as err:  # noqa: BLE001 one node's failure must not take the frame with it
                         self.owner.renderFailed('shadow depth', record[5], err)
         finally:
             end_clip = getattr(self.owner, 'endClipPlanes', None)

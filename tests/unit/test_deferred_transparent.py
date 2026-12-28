@@ -11,6 +11,7 @@ each shape's matrix through its backend's fixed-function verbs.  Both are
 replaced here by recorders, so the bookkeeping (record, replay, clear) is
 checked without a GL context.
 """
+import pytest
 from types import SimpleNamespace
 
 from OpenGLContext.passes._flat import FlatPass
@@ -82,6 +83,7 @@ class TestDrain:
         fp._renderDeferredTransparent()   # must not raise
         assert fp._deferredTransparent == []
 
+    @pytest.mark.tolerates_failures
     def test_one_failing_shape_does_not_abort_the_rest(self):
         drawn = []
 

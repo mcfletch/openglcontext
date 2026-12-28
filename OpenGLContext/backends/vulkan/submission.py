@@ -284,7 +284,7 @@ class Timeline:
         for destroy in done.retired:
             try:
                 destroy()
-            except Exception as err:  # every destroyer runs, or the ones after it leak
+            except Exception as err:  # noqa: BLE001 every destroyer runs, or the ones after it leak; the first failure is raised after them
                 failed = failed or err
         if failed is not None:
             raise failed

@@ -23,6 +23,7 @@ from OpenGLContext.scenegraph import light as light_module
 from OpenGLContext.passes import shadowcascades, shadowmath, shapestate
 from OpenGLContext.passes.shadowmath import SPOT_FOV_MARGIN, casts_shadow, light_depth_bias, per_light_shadow_resolution
 from vrml.vrml97 import nodetypes
+from OpenGLContext.strictfailures import reraise_if_strict
 
 if TYPE_CHECKING:
     from OpenGLContext.passes.shadowcaps import ShadowCapabilities
@@ -577,10 +578,7 @@ class ShadowPlanner:
         """
         rng = None
         if hasattr(light_node, 'effectiveRange'):
-            try:
-                rng = light_node.effectiveRange()
-            except Exception:
-                rng = None
+            rng = light_node.effectiveRange()
         if rng is None:
             return True
         frusta = self.shadowFrusta()
@@ -633,18 +631,16 @@ class ShadowPlanner:
         caster has to lie between the light and a lit surface to shadow it, so a box wholly past
         the radius is dropped.
         """
-        try:
-            mp = dot(np.asarray(light_view, dtype='d'), np.asarray(light_proj, dtype='d'))
-            frust = frustum_module.Frustum.fromViewingMatrix(mp.astype('f'), normalize=1)
-        except Exception:
-            return toRender
+        mp = dot(np.asarray(light_view, dtype='d'), np.asarray(light_proj, dtype='d'))
+        frust = frustum_module.Frustum.fromViewingMatrix(mp.astype('f'), normalize=1)
         boxes = self.casterBoxes(toRender)
         keep = np.ones(len(toRender), dtype=bool)
         for index in boxes.others:
             record = toRender[index]
             try:
                 keep[index] = bool(record[3].visible(frust, record[2].astype('f')))
-            except Exception:
+            except Exception:  # noqa: BLE001 a volume's own answer: one that fails is kept as a caster
+                reraise_if_strict()
                 keep[index] = True
         if boxes.boxed:
             gone = np.asarray(frustum_module.placed_boxes_outside(boxes.placed, np.asarray(frust.planes, dtype='d')), dtype=bool)
@@ -689,20 +685,17 @@ class ShadowPlanner:
             bvolume = record[3]
             if bvolume is None:
                 continue
-            try:
-                entry = known.get(id(bvolume))
-                if entry is None or entry[0] is not bvolume:
-                    entry = known[id(bvolume)] = (bvolume, _local_box(bvolume, box_visible))
-                box = entry[1]
-                if box is None:
-                    others.append(index)
-                    continue
-                boxed.append(index)
-                centres.append(box[0])
-                halves.append(box[1])
-                matrices.append(record[2])
-            except Exception:
+            entry = known.get(id(bvolume))
+            if entry is None or entry[0] is not bvolume:
+                entry = known[id(bvolume)] = (bvolume, _local_box(bvolume, box_visible))
+            box = entry[1]
+            if box is None:
+                others.append(index)
                 continue
+            boxed.append(index)
+            centres.append(box[0])
+            halves.append(box[1])
+            matrices.append(record[2])
         made = CasterBoxes(boxed, others, np.asarray(centres), np.asarray(halves),
                             np.asarray(matrices, dtype='d'))
         self._caster_boxes = [*self._caster_boxes[-(_MOST_BOX_LISTS - 1):], (toRender, made, [self._shadow_frames])]

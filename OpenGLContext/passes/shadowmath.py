@@ -20,6 +20,7 @@ from vrml.vrml97 import transformmatrix
 
 from OpenGLContext import nativecore
 from OpenGLContext.passes import shapestate
+from OpenGLContext.scenegraph.boundingvolume import UnboundedObject
 
 Vec3 = Sequence[float] | np.ndarray
 Matrix4 = np.ndarray
@@ -673,7 +674,7 @@ def caster_local_points(bvolume: Any) -> Optional[np.ndarray]:
         return None
     try:
         pts = bvolume.getPoints()
-    except Exception:
+    except UnboundedObject:
         return None
     if pts is None or len(pts) == 0:
         return None

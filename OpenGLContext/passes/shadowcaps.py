@@ -19,6 +19,7 @@ from OpenGLContext.render import backend as render_backend
 from OpenGLContext.render.capabilities import RenderCapabilities, reset_detected as _reset_device
 
 from OpenGLContext.passes.shadersource import CUBE_ARRAY_MAX_SHADOW_LIGHTS, HARD_MAX_SHADOW_LIGHTS
+from OpenGLContext.render.device import DeviceUnavailable
 
 log = logging.getLogger(__name__)
 
@@ -39,7 +40,7 @@ def _current_gl_context() -> Any:
     """
     try:
         return render_backend.current().context_key()
-    except Exception:
+    except DeviceUnavailable:
         return None
 
 

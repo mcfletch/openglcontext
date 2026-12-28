@@ -34,6 +34,7 @@ from OpenGLContext.scenegraph import zones
 from OpenGLContext.scenegraph.zone import (
     ENVIRONMENT, LIGHTS, REVERB, VISIBILITY, PlacedZone, ZoneEnvironment, ZoneVisibility,
 )
+from OpenGLContext.scenegraph.boundingvolume import UnboundedObject
 
 log = logging.getLogger(__name__)
 
@@ -100,7 +101,7 @@ def world_box(matrix: Any, bounds: Any) -> tuple[np.ndarray, np.ndarray]:
     """The box in the world round an object's ``bounds`` placed by the row-vector ``matrix``; a vast one for an object with none."""
     try:
         points = bounds.getPoints() if bounds is not None else ()
-    except Exception:  # noqa: BLE001 a volume with no points to give is an unbounded one
+    except UnboundedObject:
         points = ()
     if points is None or not len(points):
         big = np.full(3, UNBOUNDED)
@@ -128,7 +129,7 @@ def measure_objects(items: Sequence[tuple[Any, Any]]) -> tuple[np.ndarray, np.nd
     for index, (matrix, bounds) in enumerate(items):
         try:
             points = bounds.getPoints() if bounds is not None else ()
-        except Exception:  # noqa: BLE001 a volume with no points to give is an unbounded one
+        except UnboundedObject:
             points = ()
         if points is not None and len(points) == 8 and np.shape(points)[-1] == 4:
             corners.append(points)

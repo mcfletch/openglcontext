@@ -37,7 +37,7 @@ def _describe(value: Any, attribute: str) -> str:
     try:
         answer = getattr(value, attribute, None)
         return str(answer) if answer else UNKNOWN
-    except Exception:
+    except Exception:  # noqa: BLE001 a report that raised while describing a node would lose the report
         return UNKNOWN
 
 
@@ -51,7 +51,7 @@ def _message(err: BaseException) -> str:
     """
     try:
         text = str(err).strip()
-    except Exception:
+    except Exception:  # noqa: BLE001 as in _describe
         return UNKNOWN
     return text.splitlines()[0] if text else UNKNOWN
 

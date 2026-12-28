@@ -30,6 +30,7 @@ from OpenGLContext.render.device import (
 )
 from OpenGLContext.render.resources import TextureObject
 from OpenGLContext.render.targets import RenderTarget
+from OpenGLContext.strictfailures import release_or_log
 
 log = logging.getLogger(__name__)
 
@@ -147,8 +148,5 @@ class AmbientOcclusion:
             held = getattr(self, name)
             setattr(self, name, None)
             if held is not None:
-                try:
-                    held.delete()
-                except Exception:
-                    log.debug('deleting an ambient occlusion target failed', exc_info=True)
+                release_or_log('an ambient occlusion target', held.delete)
         self._size = None

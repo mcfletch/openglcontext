@@ -20,6 +20,7 @@ import numpy as np
 from OpenGLContext.render import resources
 from OpenGLContext.render.capabilities import RenderCapabilities
 from OpenGLContext.render.device import BufferHint, BufferUsage, TextureFormat, TextureKind
+from OpenGLContext.strictfailures import release_or_log
 
 __all__ = ['INSTANCE_MOTION_UNIT', 'InstanceMotionBuffer', 'instance_motion_supported']
 
@@ -100,7 +101,4 @@ class InstanceMotionBuffer:
     def release(self) -> None:
         """Delete the buffer and its texture. Needs the owning context current."""
         for held in (self._texture, self._buffer):
-            try:
-                held.delete()
-            except Exception as err:  # noqa: BLE001 a release goes on to the object after a failed one
-                log.debug('Deleting the instance motion buffer failed: %s', err)
+            release_or_log('the instance motion buffer', held.delete)

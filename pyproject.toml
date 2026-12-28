@@ -233,6 +233,7 @@ select = [
     "PGH003", "PGH004",  # a type: ignore or noqa names the codes it silences
     "PLE0604", "PLE0605",  # __all__ is a list or tuple of strings
     "TID251",  # the raw forms the engine has an API for (banned-api, below)
+    "BLE001",  # a broad except, in the render packages (per-file-ignores, below)
 ]
 ignore = [
     "E501",  # line too long (handled by formatter)
@@ -288,6 +289,12 @@ ignore = [
 "os.getenv".msg = "read through OpenGLContext.renderoptions (env_flag, env_number, env_choice, env_text, their _once forms)"
 
 [tool.ruff.lint.per-file-ignores]
+# BLE001 holds for the render path, where a handler that catches everything hides
+# the defect that raised: passes, render, backends and renderapi.  Each handler
+# that stays there gives its reason, and calls
+# OpenGLContext.strictfailures.reraise_if_strict unless its errors are expected.
+"!OpenGLContext/{passes,render,backends,renderapi}/**" = ["BLE001"]
+"OpenGLContext/passes/webgpupass.py" = ["BLE001"]
 # The modules that implement a replacement use the raw form, and the tests,
 # the scripts and the documentation build are programs that clean up after
 # themselves and end their own processes.

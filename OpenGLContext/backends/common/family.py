@@ -155,4 +155,4 @@ class FamilyBackend:
 
     def read_driver(self) -> DriverReport:
         """The current context's version, shading-language version, extensions and limits."""
-        return read_report(self._binding, self._report_kind)
+        return read_report(self._binding, self._report_kind, self.api_error)

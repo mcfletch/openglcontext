@@ -23,6 +23,8 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from OpenGLContext.strictfailures import release_or_log
+
 log = logging.getLogger(__name__)
 
 __all__ = ('PassResources', 'let_go')
@@ -55,8 +57,4 @@ def let_go(owner: Any, attribute: str, method: str = 'release') -> None:
     if held is None:
         return
     setattr(owner, attribute, None)
-    try:
-        getattr(held, method)()
-    except Exception:
-        log.debug('releasing %s.%s failed', type(owner).__name__, attribute,
-                  exc_info=True)
+    release_or_log('%s.%s' % (type(owner).__name__, attribute), getattr(held, method))

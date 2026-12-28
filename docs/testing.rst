@@ -290,8 +290,8 @@ names the context it switches to.
 Test markers
 ------------
 
-Five markers say what a test needs from the machine, so a run can select the
-tests the machine can run.
+The markers say what a test needs, so a run can select the tests the machine
+can run.
 
 ``gl_context(profile=..., backend=..., **options)``
    The test is about one kind of context. The options are set for the test,
@@ -334,6 +334,36 @@ tests the machine can run.
    The references are made on one renderer, and another renderer differs from
    them by more than the tolerance allows; see :ref:`Comparing pixels
    <pixels>`.
+``tolerates_failures``
+   The test makes a node, an optional layer or a teardown fail on purpose; see
+   :ref:`Failures the engine tolerates <testing-strict-failures>`.
+
+.. _testing-strict-failures:
+
+Failures the engine tolerates
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+An application keeps its window when a node fails to draw, an optional layer
+such as bloom or reflections fails, or a teardown cannot delete an object: the
+engine logs the failure and goes on. Under the plugin the same handlers raise
+it, so a defect fails the test that reached it. Nothing has to be configured.
+
+A test that makes something fail on purpose takes the marker, which covers its
+fixtures too, or wraps the part that fails::
+
+    @pytest.mark.tolerates_failures
+    def test_a_broken_node_leaves_the_rest_drawn(gl_context):
+        ...
+
+    from OpenGLContext.strictfailures import tolerating
+
+    with tolerating():
+        context.OnDraw(force=1)
+
+:func:`~OpenGLContext.testing.layers.check_failing_layer` does this for the
+frames it draws. A child process a test starts runs as an application does.
+Errors the engine expects, such as a driver refusing a query, are handled the
+same way in a test as in an application.
 
 .. _cost-per-object:
 

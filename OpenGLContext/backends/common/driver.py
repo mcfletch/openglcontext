@@ -29,12 +29,14 @@ def text(raw: Any) -> str:
     return '' if raw is None else str(raw)
 
 
-def extension_names(api: Any) -> list[str]:
-    """Every extension the current context lists, by the indexed query where it exists and the single string otherwise."""
+def extension_names(api: Any, api_error: type[Exception]) -> list[str]:
+    """Every extension the current context lists, by the indexed query where it exists and the single string otherwise.
+
+    ``api_error`` is the class the binding raises for an error in a call."""
     try:
         count = int(api.glGetIntegerv(api.GL_NUM_EXTENSIONS))
         listed = [text(api.glGetStringi(api.GL_EXTENSIONS, i)) for i in range(count)]
-    except Exception:  # noqa: BLE001 a context without indexed extension names lists them in one string
+    except api_error:
         listed = text(api.glGetString(api.GL_EXTENSIONS)).split()
     return [name for name in listed if name]
 
@@ -45,14 +47,14 @@ def software_renderer(renderer: str) -> bool:
     return 'llvmpipe' in name or 'softpipe' in name
 
 
-def video_memory_kb(api: Any, extensions: Any) -> int:
+def video_memory_kb(api: Any, extensions: Any, api_error: type[Exception]) -> int:
     """The driver's total video memory in kilobytes, or 0 where it has none to report.
 
     ``GL_NVX_gpu_memory_info`` and ``GL_ATI_meminfo`` answer it.  A CPU rasteriser has no video
     memory and is not asked: Mesa 26.2's llvmpipe lists both extensions and fills in only the
     staging fields of their answer, so the totals read back are whatever was on its stack.
     """
-    if software_renderer(_string(api, 'GL_RENDERER')):
+    if software_renderer(_string(api, 'GL_RENDERER', api_error)):
         return 0
     try:
         if 'GL_NVX_gpu_memory_info' in extensions:
@@ -64,15 +66,16 @@ def video_memory_kb(api: Any, extensions: Any) -> int:
             kilobytes = int(values[0]) if hasattr(values, '__len__') else int(values)
             if kilobytes > 0:
                 return kilobytes
-    except Exception:  # noqa: BLE001 a driver that lists the extension and fails the query reports no memory
+    except api_error:
         pass
     return 0
 
 
-def read_report(api: Any, label: str) -> DriverReport:
+def read_report(api: Any, label: str, api_error: type[Exception]) -> DriverReport:
     """What the current context of the binding ``api`` reports about itself.
 
-    ``label`` names the API in the error raised where no context is current.  The numeric limits
+    ``label`` names the API in the error raised where no context is current, and ``api_error``
+    is the class the binding raises for an error in a call.  The numeric limits
     are those of :data:`LIMITS`, with ``max_viewports`` where the context has viewport arrays and
     ``video_memory_kb`` where the driver reports its memory.
     """
@@ -83,14 +86,14 @@ def read_report(api: Any, label: str) -> DriverReport:
     for name, constant in LIMITS:
         try:
             limits[name] = int(api.glGetIntegerv(getattr(api, constant)))
-        except Exception:  # noqa: BLE001 a limit the API does not define stays unreported
+        except (api_error, AttributeError):
             continue
     try:
         glsl = api.glGetString(api.GL_SHADING_LANGUAGE_VERSION)
-    except Exception:  # noqa: BLE001 older contexts do not answer; the version implies it
+    except api_error:
         glsl = None
-    names = extension_names(api)
-    memory = video_memory_kb(api, names)
+    names = extension_names(api, api_error)
+    memory = video_memory_kb(api, names, api_error)
     if memory:
         limits['video_memory_kb'] = memory
     if hasattr(api, 'GL_MAX_VIEWPORTS') and (
@@ -98,11 +101,11 @@ def read_report(api: Any, label: str) -> DriverReport:
         limits['max_viewports'] = int(api.glGetIntegerv(api.GL_MAX_VIEWPORTS))
     return DriverReport(
         version, tuple(names), glsl, limits,
-        _string(api, 'GL_VENDOR'), _string(api, 'GL_RENDERER'))
+        _string(api, 'GL_VENDOR', api_error), _string(api, 'GL_RENDERER', api_error))
 
 
-def _string(api: Any, name: str) -> str:
+def _string(api: Any, name: str, api_error: type[Exception]) -> str:
     try:
         return text(api.glGetString(getattr(api, name)))
-    except Exception:  # noqa: BLE001 a context that cannot name its driver reports an empty string
+    except api_error:
         return ''

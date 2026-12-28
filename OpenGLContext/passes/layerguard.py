@@ -22,6 +22,8 @@ import logging
 from collections.abc import Callable
 from typing import Any, Optional, TypeVar
 
+from OpenGLContext.strictfailures import reraise_if_strict
+
 log = logging.getLogger(__name__)
 
 __all__ = ['LayerGuard']
@@ -57,7 +59,8 @@ class LayerGuard:
             return None
         try:
             return layer(*args, **named)
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 an optional layer: the frame is drawn without it
+            reraise_if_strict()
             self.fail(error)
             return None
 

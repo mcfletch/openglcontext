@@ -43,6 +43,7 @@ from OpenGLContext.render.device import (
 from OpenGLContext.render.resources import TextureObject
 from OpenGLContext.scenegraph.sampler import SMALL_IMAGE
 from OpenGLContext.scenegraph.textureprojector import projector_matrix
+from OpenGLContext.strictfailures import release_or_log
 
 log = logging.getLogger(__name__)
 
@@ -111,10 +112,7 @@ class FixedProjectorsMixin:
         self._factorTextures = None
         if held:
             for _signature, texture in held.values():
-                try:
-                    texture.delete()
-                except Exception:     # pragma: no cover - teardown after the context
-                    log.debug('projector factor teardown failed', exc_info=True)
+                release_or_log('a projector factor texture', texture.delete)
         super().disposeResources()  # type: ignore[misc]  # the pass's chain of mixins ends in one
 
     def setupFixedProjectors(self, light_paths: Sequence[Any], view: Any) -> None:

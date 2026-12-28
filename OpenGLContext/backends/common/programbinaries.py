@@ -62,19 +62,20 @@ class ProgramBinaries:
     driver of the current context.
     """
 
-    def __init__(self, api: Any, cache: diskcache.DiskCache) -> None:
+    def __init__(self, api: Any, cache: diskcache.DiskCache, api_error: type[Exception]) -> None:
         self.api = api
+        self.api_error = api_error
         self.cache = cache
 
     @classmethod
-    def for_api(cls, api: Any, where: Optional[str] = None) -> Optional[ProgramBinaries]:
+    def for_api(cls, api: Any, api_error: type[Exception], where: Optional[str] = None) -> Optional[ProgramBinaries]:
         """The binaries of the driver ``api`` reaches, kept in :func:`directory` of ``where``; None where the cache is off
         or the binding has no program binaries."""
         found = directory(where)
         if found is None or not all(
                 callable(getattr(api, name, None)) for name in ('glGetProgramBinary', 'glProgramBinary', 'glProgramParameteri')):
             return None
-        return cls(api, diskcache.DiskCache(found, LIMIT))
+        return cls(api, diskcache.DiskCache(found, LIMIT), api_error)
 
     def driver(self) -> tuple[str, ...]:
         """The vendor, renderer and version strings of the driver of the current context.
@@ -105,7 +106,7 @@ class ProgramBinaries:
         try:
             api.glProgramBinary(program, int(entry.meta['format']), binary, int(binary.size))
             linked = bool(int(api.glGetProgramiv(program, api.GL_LINK_STATUS)))
-        except Exception as error:
+        except (self.api_error, KeyError, ValueError) as error:
             log.info('a kept program binary was not loaded: %s', error)
             linked = False
         if not linked:
@@ -123,7 +124,7 @@ class ProgramBinaries:
             length = np.zeros(1, dtype=np.int32)
             kind = np.zeros(1, dtype=np.uint32)
             api.glGetProgramBinary(program, size, length, kind, binary)
-        except Exception as error:
+        except (self.api_error, TypeError, ValueError) as error:
             log.info('the driver gave no program binary: %s', error)
             return False
         if int(length[0]) <= 0:

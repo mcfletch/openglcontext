@@ -48,6 +48,7 @@ from OpenGLContext.render.device import (
 )
 from OpenGLContext.render.resources import TextureObject
 from OpenGLContext.render.targets import RenderPass, RenderTarget
+from OpenGLContext.strictfailures import release_or_log
 
 log = logging.getLogger(__name__)
 
@@ -346,14 +347,8 @@ class CaptureTarget:
 
     def release(self) -> None:
         """Let go of the GL objects; the next capture makes them again."""
-        try:
-            self._finish()
-            if self._target is not None:
-                self._target.delete()
-            if self._depth is not None:
-                self._depth.delete()
-            if self.cube is not None:
-                self.cube.delete()
-        except Exception as err:     # pragma: no cover - teardown after the context
-            log.debug('zone capture target teardown: %s', err)
+        release_or_log('a zone capture', self._finish)
+        for held in (self._target, self._depth, self.cube):
+            if held is not None:
+                release_or_log('a zone capture target', held.delete)
         self.cube = self._target = self._depth = None

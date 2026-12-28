@@ -30,6 +30,7 @@ from OpenGLContext.passes import temporalaa
 from OpenGLContext.passes.dynamicresolution import DynamicResolution
 from OpenGLContext.passes.layerguard import LayerGuard
 from OpenGLContext.passes.temporalaa import FramePlan, TemporalPlan
+from OpenGLContext.strictfailures import release_or_log
 
 log = logging.getLogger(__name__)
 
@@ -260,10 +261,7 @@ class TemporalDriver:
         """Give back the history's GL objects."""
         resolver, self._resolver = self._resolver, None
         if resolver is not None:
-            try:
-                resolver.release()
-            except Exception:
-                log.debug('releasing the temporal history failed', exc_info=True)
+            release_or_log('the temporal history', resolver.release)
 
     def _warn_once(self, key: str, message: str) -> None:
         if key not in self._warned:

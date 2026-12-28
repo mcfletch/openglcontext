@@ -17,6 +17,7 @@ from OpenGLContext.render import passhooks
 from vrml.x3d.scene import X3DScene
 import logging
 import weakref
+from OpenGLContext.strictfailures import release_or_log
 log = logging.getLogger( __name__ )
 
 
@@ -82,10 +83,7 @@ def _dispose( pass_: Any, why: str ) -> None:
     dispose = getattr( pass_, 'disposeResources', None )
     if dispose is None:
         return
-    try:
-        dispose()
-    except Exception as err:
-        log.debug( "disposing of a pass on %s failed: %s", why, err )
+    release_or_log('a pass on %s' % (why,), dispose)
 
 
 def _release( pass_: Any ) -> None:

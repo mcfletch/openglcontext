@@ -21,6 +21,7 @@ import numpy as np
 
 from OpenGLContext.passes.disposal import PassResources
 import logging
+from OpenGLContext.strictfailures import release_or_log
 
 if TYPE_CHECKING:
     from OpenGLContext.passes.selectionbuffers import SelectionBufferFBO
@@ -113,10 +114,7 @@ class _AsyncPickMixin(PassResources):
         """
         batches, self._async_batches = self._async_batches or [], None
         for batch in batches:
-            try:
-                batch['read'].release()
-            except Exception:
-                log.debug('releasing a pick read failed', exc_info=True)
+            release_or_log('a pick read', batch['read'].release)
         super().disposeResources()
 
     def submitAsyncPicks(self, mode: Any, events: dict, id_map: dict) -> None:

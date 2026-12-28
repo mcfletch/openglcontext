@@ -35,10 +35,11 @@ from OpenGLContext.passes.screenspacereflections import ScreenSpaceReflections
 from OpenGLContext.passes.temporaldriver import TemporalDriver
 from OpenGLContext.render import lodbias
 from OpenGLContext.passes.reflectionpass import ReflectionsMixin
-from OpenGLContext.debug.logs import getTraceback
 from OpenGLContext.passes import frameplan, localfog, shading, shapestate, tonemapping
 from OpenGLContext.passes.variantdraw import VariantSelection
 from OpenGLContext.scenegraph import fog as fognode
+from OpenGLContext.render.backend import current_gl
+from OpenGLContext.strictfailures import release_or_log
 
 if TYPE_CHECKING:
     from OpenGLContext.passes.bloom import BloomPass
@@ -517,9 +518,9 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
                         node.Render(mode=self)
                     if debugFrustum and bvolume:
                         bvolume.debugRender()
-                except Exception as err:
-                    log.error("Failure in shader transmissive render: %s",
-                              getTraceback(err))
+                except Exception as err:  # noqa: BLE001 one node's failure must not take the frame with it
+                    self.renderFailed('transmissive', node, err)
+                    self.recoverFromFailedDraw(shader)
                 finally:
                     self._restoreShapeId(masked)
         finally:
@@ -579,7 +580,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
                         shader.set_matrices(record[1], self.projection, program=depth_program)
                         try:
                             geometry.depthDraw(self)
-                        except Exception as err:
+                        except Exception as err:  # noqa: BLE001 one node's failure must not take the frame with it
                             self.renderFailed('transmission back faces', geometry, err)
                             self.recoverFromFailedDraw(shader)
                             shader.use_depth()
@@ -654,9 +655,9 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
                     self.applyZones(shader, path, tmatrix, bvolume, prog)
                     try:
                         node.Render(mode=self)
-                    except Exception as err:
-                        log.error('Failure drawing a shape into the scatter buffer: %s',
-                                  getTraceback(err))
+                    except Exception as err:  # noqa: BLE001 one node's failure must not take the frame with it
+                        self.renderFailed('scatter', node, err)
+                        self.recoverFromFailedDraw(shader)
         finally:
             render_state.set_viewport(x, y, width, height)
             shader.set_scatter_pass(False)
@@ -710,11 +711,8 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         self.endTemporalDraw()
         self._endTemporalTimer()
         self._leaveDrawingSize()
-        try:
-            if self._bloom_pass is not None:
-                self._bloom_pass.abandon()
-        except Exception:
-            log.debug('binding the framebuffer bloom drew over failed', exc_info=True)
+        if self._bloom_pass is not None:
+            release_or_log('the bloom pass', self._bloom_pass.abandon)
 
     def windowSize(self) -> tuple[int, int]:
         """The window's size in pixels, which the HUD, the overlay and the resolved image are drawn at."""
@@ -894,7 +892,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         """
         try:
             lodbias.apply(bias)
-        except Exception:
+        except (current_gl().api_error, RuntimeError):
             log.debug('setting the textures\' LOD bias failed', exc_info=True)
 
     def _litProgram(self) -> Any:

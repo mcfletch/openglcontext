@@ -23,6 +23,8 @@ import logging
 from OpenGLContext.passes.selectionbuffers import SelectionFBO, SelectionBufferFBO
 from OpenGLContext.passes.asyncpick import _AsyncPickMixin
 from OpenGLContext.passes.disposal import let_go
+from OpenGLContext.scenegraph.boundingvolume import UnboundedObject
+from OpenGLContext.strictfailures import release_or_log
 
 if TYPE_CHECKING:
     from OpenGLContext.passes.shaderpass import SceneShaderProgram
@@ -388,10 +390,7 @@ class SelectionMixin(_AsyncPickMixin):
             # Never leak the pick FBO binding or the scissor enable into the next
             # frame: an exception mid-pick-loop skips a point's own
             # cleanup, so restore both defensively here (idempotent).
-            try:
-                selection_fbo.unbind()
-            except Exception as err:
-                log.debug("pick-loop FBO restore failed: %s", err)
+            release_or_log('the pick pass', selection_fbo.unbind)
             render_state.set_scissor(None)
 
     def _computeScreenSpaceBBoxes(self, toRender: list, vp_w: float, vp_h: float) -> list:
@@ -455,7 +454,7 @@ class SelectionMixin(_AsyncPickMixin):
 
                 result.append((min_x, min_y, max_x, max_y))
 
-            except Exception:
+            except UnboundedObject:
                 result.append(None)
 
         return result

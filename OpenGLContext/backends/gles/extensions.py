@@ -5,6 +5,7 @@ from typing import Any
 
 from OpenGL import GLES3
 
+from OpenGL.error import Error
 from OpenGLContext.backends.common.driver import extension_names
 from OpenGLContext.render.device import DeviceUnavailable
 
@@ -13,7 +14,7 @@ __all__ = ['list_extensions', 'list_glu_extensions', 'read_state']
 
 def list_extensions() -> list[bytes]:
     """The names of the extensions the current context lists, as bytes."""
-    return [name.encode('latin-1') for name in extension_names(GLES3)]
+    return [name.encode('latin-1') for name in extension_names(GLES3, Error)]
 
 
 def read_state() -> dict[str, Any]:

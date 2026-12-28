@@ -32,6 +32,7 @@ from OpenGLContext.render.device import BufferHint, BufferUsage
 from OpenGLContext.render.resources import BufferObject
 from OpenGLContext.passes.disposal import PassResources
 import logging
+from OpenGLContext.strictfailures import release_or_log
 
 if TYPE_CHECKING:
     from OpenGLContext.multiview.strategy import ViewFrame
@@ -195,10 +196,7 @@ class MultiviewPassMixin( PassResources ):
         """Release the view table."""
         table, self._viewTable = self._viewTable, None
         if table is not None:
-            try:
-                table.delete()
-            except Exception:
-                log.debug( 'deleting the view table failed', exc_info=True )
+            release_or_log('the view table', table.delete)
         super().disposeResources()
 
     def uploadViewTable( self, frames: Sequence['ViewFrame'],

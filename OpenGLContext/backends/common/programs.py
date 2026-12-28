@@ -164,7 +164,7 @@ class ProgramKit:
         """The kept program binaries (:mod:`~OpenGLContext.backends.common.programbinaries`), or None where they are off."""
         where = programbinaries.directory()
         if where not in self._binaries:
-            self._binaries[where] = ProgramBinaries.for_api(self.api, where or 'off')
+            self._binaries[where] = ProgramBinaries.for_api(self.api, self._api_error, where or 'off')
         return self._binaries[where]
 
     def info_log(self, program: int) -> str:

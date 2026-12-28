@@ -28,6 +28,7 @@ from OpenGLContext.render.device import (
 )
 from OpenGLContext.render.resources import TextureObject
 from OpenGLContext.render.targets import RenderTarget
+from OpenGLContext.strictfailures import release_or_log
 
 log = logging.getLogger(__name__)
 
@@ -175,7 +176,4 @@ class TemporalResolve:
         self._previous = None
         for texture, target in held:
             for object_ in (target, texture):
-                try:
-                    object_.delete()
-                except Exception:
-                    log.debug('deleting a temporal history object failed', exc_info=True)
+                release_or_log('a temporal history object', object_.delete)

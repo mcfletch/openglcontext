@@ -76,6 +76,7 @@ def test_no_pass_overrides_the_entry_point(name, cls):
         '%s overrides __call__, which is where audio is driven' % (name,))
 
 
+@pytest.mark.tolerates_failures
 def test_a_failure_in_the_audio_update_never_costs_a_frame(monkeypatch, caplog):
     """A sound card that vanishes mid-session is a log line, not a black window."""
     def explode(*_args, **_named):

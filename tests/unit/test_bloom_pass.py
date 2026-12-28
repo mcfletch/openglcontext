@@ -104,6 +104,7 @@ def test_resize_reallocates_targets():
     assert bp._targets.scene_tex is not None
 
 
+@pytest.mark.tolerates_failures
 @pytest.mark.usefixtures('gl_context')
 def test_release_targets_swallows_delete_errors(monkeypatch):
     """A GL failure while freeing any target must not escape _release_targets."""
