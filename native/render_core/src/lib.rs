@@ -5,10 +5,8 @@
 //! run of the shape and the winding it has once placed.  The arithmetic is that of
 //! `OpenGLContext/passes/webgpustore.py`, which tests compare it with.
 
-mod boxes;
 mod lights;
 mod lod;
-mod particles;
 mod record;
 mod shadow;
 mod tape;
@@ -28,7 +26,7 @@ const HEAD: usize = 32;
 /// The interface the engine calls (`OpenGLContext.nativecore.INTERFACE`): raised, here and there together, whenever a
 /// function of this module is added, removed or changes its arguments or its answer, so the engine refuses a core built
 /// from older sources.
-const INTERFACE: u32 = 3;
+const INTERFACE: u32 = 4;
 
 #[pyfunction]
 fn version() -> &'static str {
@@ -282,10 +280,8 @@ fn opengl_render_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(record::held_plans, m)?)?;
     m.add_function(wrap_pyfunction!(record::forget_device, m)?)?;
     m.add_function(wrap_pyfunction!(record::loaded_devices, m)?)?;
-    boxes::register(m)?;
     lights::register(m)?;
     lod::register(m)?;
-    particles::register(m)?;
     shadow::register(m)?;
     walkers::register(m)?;
     Ok(())

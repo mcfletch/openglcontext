@@ -8,7 +8,6 @@ from OpenGLContext.testing.scaling import check_scaling, python_calls
 
 from OpenGLContext.passes import webgpulights as lights
 from OpenGLContext.passes import webgpuscene as scene
-from tests.unit.requirednative import use_core
 
 AREA = (0.0, 0.0, 640.0, 480.0)
 
@@ -176,41 +175,6 @@ class TestTiles:
     def test_a_light_off_the_side_that_cannot_reach_in_is_in_no_tile(self):
         tiles = lights.bin_lights([lamp(-20.0, 0.0, -5.0, intensity=1.0, light_range=1.0)], perspective(), AREA)
         assert not any(tiles.lights_of(x, y) for x in range(tiles.grid[0]) for y in range(tiles.grid[1]))
-
-
-class TestNativeTileLists:
-    """A native ``tile_lists`` answers the start of each tile's list and then the lists; the words made of it are the NumPy ones."""
-
-    @staticmethod
-    def native_like(rects, ranked, grid_width, tiles):
-        """What ``native/render_core``'s ``tile_lists`` answers: where each tile's list starts and ends, then the lists."""
-        per_tile = [[] for _ in range(tiles)]
-        for rect, light in zip(rects, ranked):
-            for y in range(rect[2], rect[3] + 1):
-                for x in range(rect[0], rect[1] + 1):
-                    per_tile[y * grid_width + x].append(int(light))
-        words = [tiles + 1]
-        for found in per_tile:
-            words.append(words[-1] + len(found))
-        return np.array(words + [light for found in per_tile for light in found], dtype=np.uint32)
-
-    def test_the_words_are_the_numpy_words(self, monkeypatch):
-        records = [lamp(0.5 * index - 6.0, 0.3 * (index % 7) - 1.0, -3.0 - index, intensity=2.0 + index, light_range=4.0) for index in range(30)]
-        records.append(scene.LightRecord(kind=1))
-        wanted = lights.bin_lights(records, perspective(), AREA)
-        assert len(wanted.words) > wanted.tiles
-        calls = []
-
-        class Native:
-            @staticmethod
-            def tile_lists(*arguments):
-                calls.append(arguments)
-                return TestNativeTileLists.native_like(*arguments)
-
-        use_core(monkeypatch, Native)
-        found = lights.bin_lights(records, perspective(), AREA)
-        assert calls
-        assert np.array_equal(found.words, wanted.words) and found.dropped == wanted.dropped
 
 
 class TestPointsAreInTheirTiles:

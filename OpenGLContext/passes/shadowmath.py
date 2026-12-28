@@ -197,12 +197,6 @@ def frustum_corners_world(camera_view: Matrix4, camera_projection: Matrix4,
     (8, 3) array. Used to fit cascade shadow frusta tightly to what the camera
     sees.
     """
-    core = nativecore.load()
-    if core is not None:
-        found = core.frustum_corners_world(
-            np.ascontiguousarray(camera_view, dtype='d'), np.ascontiguousarray(camera_projection, dtype='d'), float(near_frac), float(far_frac))
-        if found is not None:
-            return np.asarray(found)
     inv = np.linalg.inv((camera_view.astype('d') @ camera_projection.astype('d')))
     clip = _CLIP_CORNERS.copy()
     clip[:4, 2] = near_frac * 2.0 - 1.0

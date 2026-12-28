@@ -33,7 +33,7 @@ from typing import Any, Optional
 
 import numpy as np
 
-from OpenGLContext import entropy, nativecore
+from OpenGLContext import entropy
 
 __all__ = [
     'MAX_STEP', 'MIN_LIFETIME', 'WIND_PRESSURE', 'ParticlePool', 'ParticleSource',
@@ -212,9 +212,6 @@ class ParticlePool:
         self.random = np.zeros(size, dtype=np.float32)
         self._previous = np.zeros((size, 3), dtype=np.float32)
         self._instances = np.zeros((size, INSTANCE_FLOATS), dtype=np.float32)
-        #: The lowest and highest corner of the particles as the last step left them, and whether nothing has changed them since.
-        self._corners = np.zeros((2, 3), dtype=np.float32)
-        self._cornered = False
 
     def __len__(self) -> int:
         return self.live
@@ -227,7 +224,6 @@ class ParticlePool:
     def clear(self) -> None:
         """Kill every particle at once."""
         self.live = 0
-        self._cornered = False
 
     def adopt(self, other: 'ParticlePool') -> int:
         """Take the living particles of ``other`` into this pool, which leaves ``other`` empty; return how many fit."""
@@ -237,7 +233,6 @@ class ParticlePool:
             for name in _COLUMNS:
                 getattr(self, name)[self.live:end] = getattr(other, name)[:taken]
             self.live = end
-            self._cornered = False
         other.live = 0
         return max(taken, 0)
 
@@ -366,7 +361,6 @@ class ParticlePool:
         self.spin[start:end] = vary(rng, spin, spin_variation, count)
         self.random[start:end] = rng.random(count)
         self.live = end
-        self._cornered = False
         return count
 
     def step(self, dt: float, gravity: Vector = (0.0, 0.0, 0.0),
@@ -386,11 +380,6 @@ class ParticlePool:
         if dt <= 0.0 or self.live == 0:
             return
         live = self.live
-        self._cornered = False
-        core = nativecore.load()
-        if core is not None:
-            self._step_native(core, live, dt, gravity, drag, models)
-            return
         velocity = self.velocity[:live]
         if drag > 0.0:
             velocity *= math.exp(-drag * dt)
@@ -412,23 +401,6 @@ class ParticlePool:
         self.rotation[:live] += self.spin[:live] * dt
         self.age[:live] += dt
         self._bury()
-
-    def _step_native(self, core: Any, live: int, dt: float, gravity: Vector, drag: float, models: Sequence['ParticleModel']) -> None:
-        """:meth:`step` in the native loop, which makes the same float32 arithmetic and leaves the corners of what is left in :attr:`_corners`."""
-        pull = tuple(float(value) for value in gravity[:3]) if any(gravity) else None
-        core.pool_drift(self.velocity, live, dt, math.exp(-drag * dt) if drag > 0.0 else None, pull, self.scale)
-        if models:
-            velocity = self.velocity[:live]
-            for model in models:
-                model.accelerate(velocity, dt, self._random)
-        core.pool_move(self.position, self._previous, self.velocity, live, dt)
-        if models:
-            position, previous, velocity = self.position[:live], self._previous[:live], self.velocity[:live]
-            for model in models:
-                model.confine(previous, position, velocity)
-        self.live = core.pool_age(self.position, self.velocity, self.age, self.lifetime, self.size, self.scale, self.rotation, self.spin, self.random,
-                                    self._corners, live, dt)
-        self._cornered = self.live > 0
 
     def _bury(self) -> None:
         """Compact the survivors to the front of the arrays."""
@@ -462,15 +434,6 @@ class ParticlePool:
         """
         live = self.live
         rows = self._instances[:live]
-        core = nativecore.load()
-        if core is not None:
-            core.pool_instances(self._instances, self.position, self.velocity, self.size, self.rotation, self.age, self.lifetime,
-                                       self.random, live, colors is None)
-            if colors is not None:
-                rows[:, INSTANCE_COLOR:INSTANCE_COLOR + 4] = colors
-            if frames is not None:
-                rows[:, INSTANCE_FRAME] = frames
-            return np.asarray(rows)
         rows[:, INSTANCE_POSITION:INSTANCE_POSITION + 3] = self.position[:live]
         rows[:, INSTANCE_SIZE] = self.size[:live]
         rows[:, INSTANCE_ROTATION] = self.rotation[:live]
@@ -485,10 +448,10 @@ class ParticlePool:
         """The lowest and highest corner of the living particles; None for none."""
         if not self.live:
             return None
-        if self._cornered:
-            return self._corners[0].copy(), self._corners[1].copy()
-        live = self.position[:self.live]
-        return live.min(axis=0), live.max(axis=0)
+        # A column at a time: NumPy reduces a long column several times faster than many rows of three.
+        columns = self.position[:self.live].T
+        return (np.array([column.min() for column in columns], dtype=np.float32),
+                np.array([column.max() for column in columns], dtype=np.float32))
 
 
 # ---------------------------------------------------------------------------

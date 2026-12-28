@@ -1,6 +1,6 @@
 //! The fit of a directional light's cascade to a slice of the camera's frustum.
 //!
-//! The arithmetic of `OpenGLContext/passes/shadowmath.py` (`frustum_corners_world`, `enclosing_sphere`, `directional_cascade`
+//! The arithmetic of `OpenGLContext/passes/shadowmath.py` (`enclosing_sphere`, `directional_cascade`
 //! with a texel snap and caster boxes), which the tests compare it with.  A matrix is row-vector, a point `p` placed by
 //! `p * M`.
 
@@ -38,51 +38,6 @@ fn farthest(points: &[Vec3], from: Vec3) -> f64 {
     points.iter().map(|point| length(sub(*point, from))).fold(0.0, f64::max)
 }
 
-/// The inverse of a 4 by 4 matrix by Gauss-Jordan elimination with partial pivoting; None where it is singular.
-fn inverse(matrix: &Mat4) -> Option<Mat4> {
-    let mut work = *matrix;
-    let mut made = [0.0; 16];
-    for diagonal in 0..4 {
-        made[diagonal * 5] = 1.0;
-    }
-    for column in 0..4 {
-        let mut pivot = column;
-        for row in column + 1..4 {
-            if work[row * 4 + column].abs() > work[pivot * 4 + column].abs() {
-                pivot = row;
-            }
-        }
-        if work[pivot * 4 + column] == 0.0 {
-            return None;
-        }
-        if pivot != column {
-            for k in 0..4 {
-                work.swap(pivot * 4 + k, column * 4 + k);
-                made.swap(pivot * 4 + k, column * 4 + k);
-            }
-        }
-        let divisor = work[column * 4 + column];
-        for k in 0..4 {
-            work[column * 4 + k] /= divisor;
-            made[column * 4 + k] /= divisor;
-        }
-        for row in 0..4 {
-            if row == column {
-                continue;
-            }
-            let factor = work[row * 4 + column];
-            if factor == 0.0 {
-                continue;
-            }
-            for k in 0..4 {
-                work[row * 4 + k] -= factor * work[column * 4 + k];
-                made[row * 4 + k] -= factor * made[column * 4 + k];
-            }
-        }
-    }
-    Some(made)
-}
-
 fn multiply(a: &Mat4, b: &Mat4) -> Mat4 {
     let mut made = [0.0; 16];
     for row in 0..4 {
@@ -95,27 +50,6 @@ fn multiply(a: &Mat4, b: &Mat4) -> Mat4 {
         }
     }
     made
-}
-
-/// The world-space corners of the slice of the frustum of `camera_view` and `camera_projection` between the window depths
-/// `near_frac` and `far_frac`: the near face's four, then the far face's, x from -1 to 1 and y from -1 to 1 in each.
-fn frustum_corners(camera_view: &Mat4, camera_projection: &Mat4, near_frac: f64, far_frac: f64) -> Option<[Vec3; 8]> {
-    let inv = inverse(&multiply(camera_view, camera_projection))?;
-    let mut corners = [[0.0; 3]; 8];
-    for (number, corner) in corners.iter_mut().enumerate() {
-        let x = if number & 2 == 0 { -1.0 } else { 1.0 };
-        let y = if number & 1 == 0 { -1.0 } else { 1.0 };
-        let z = if number < 4 { near_frac * 2.0 - 1.0 } else { far_frac * 2.0 - 1.0 };
-        let clip = [x, y, z, 1.0];
-        let mut world = [0.0; 4];
-        for column in 0..4 {
-            for k in 0..4 {
-                world[column] += clip[k] * inv[k * 4 + column];
-            }
-        }
-        *corner = [world[0] / world[3], world[1] / world[3], world[2] / world[3]];
-    }
-    Some(corners)
 }
 
 /// `(centre, radius)` of the smallest sphere about the slice's axis that holds its corners, or the sphere about their mean where that is smaller.
@@ -288,31 +222,6 @@ fn cascade(corners: &[Vec3; 8], direction: Vec3, texel_snap: f64, boxes: &[f64])
     (view, ortho)
 }
 
-fn matrix_of(array: &PyReadonlyArray2<'_, f64>) -> PyResult<Mat4> {
-    let slice = array.as_slice()?;
-    slice
-        .try_into()
-        .map_err(|_| pyo3::exceptions::PyValueError::new_err("a matrix is 4 by 4 and contiguous"))
-}
-
-/// The eight corners, `(8, 3)`, of the slice of the camera's frustum between the window depths `near_frac` and `far_frac`; None where
-/// the camera's matrices have no inverse.
-#[pyfunction]
-fn frustum_corners_world<'py>(
-    py: Python<'py>,
-    camera_view: PyReadonlyArray2<'py, f64>,
-    camera_projection: PyReadonlyArray2<'py, f64>,
-    near_frac: f64,
-    far_frac: f64,
-) -> PyResult<Option<Bound<'py, PyArray2<f64>>>> {
-    let view = matrix_of(&camera_view)?;
-    let projection = matrix_of(&camera_projection)?;
-    Ok(frustum_corners(&view, &projection, near_frac, far_frac).map(|corners| {
-        let flat: Vec<f64> = corners.iter().flatten().copied().collect();
-        flat.into_pyarray(py).reshape([8, 3]).expect("24 floats make 8 corners")
-    }))
-}
-
 /// A light's view and projection matrices.
 type ViewAndProjection<'py> = (Bound<'py, PyArray2<f32>>, Bound<'py, PyArray2<f32>>);
 
@@ -347,7 +256,6 @@ fn directional_cascade<'py>(
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add_function(wrap_pyfunction!(frustum_corners_world, m)?)?;
     m.add_function(wrap_pyfunction!(directional_cascade, m)?)?;
     Ok(())
 }

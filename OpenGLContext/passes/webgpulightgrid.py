@@ -53,19 +53,20 @@ def shape_of(rows: np.ndarray) -> Optional[GridShape]:
         return None if found is None else GridShape(*(tuple(each) for each in found))
     kind = rows[:, _KIND]
     ends = (kind != _OFF) & (kind != _DIRECTIONAL) & ((rows[:, _RANGE] > 0.0) | (rows[:, _RADIUS] > 0.0))
-    centres = rows[ends][:, _POSITION].astype(np.float64)
-    centres = centres[np.isfinite(centres).all(axis=1)]
-    if not len(centres):
+    # An axis at a time: NumPy reduces a long column faster than many rows of three, and three numbers are quicker as Python's own.
+    places = rows[:, _POSITION].T
+    for axis in places:
+        ends &= np.isfinite(axis)
+    centres = places[:, ends].astype(np.float64)
+    if not centres.shape[1]:
         return None
-    low = centres.min(axis=0)
-    extent = np.maximum(centres.max(axis=0) - low, 1.0)
-    edge = float(np.prod(extent) / CELLS) ** (1.0 / 3.0)
-    dims = np.clip(extent / edge, 1, MOST_ALONG).astype(np.int64)
-    while int(np.prod(dims)) > CELLS:
-        dims[np.argmax(dims)] -= 1
-    cell = extent / dims
-    return GridShape((float(low[0]), float(low[1]), float(low[2])), (float(cell[0]), float(cell[1]), float(cell[2])),
-                     (int(dims[0]), int(dims[1]), int(dims[2])))
+    low = [float(axis.min()) for axis in centres]
+    extent = [max(float(axis.max()) - least, 1.0) for axis, least in zip(centres, low, strict=True)]
+    edge = (extent[0] * extent[1] * extent[2] / CELLS) ** (1.0 / 3.0)
+    dims = [int(min(max(length / edge, 1.0), MOST_ALONG)) for length in extent]
+    while dims[0] * dims[1] * dims[2] > CELLS:
+        dims[dims.index(max(dims))] -= 1
+    return GridShape((low[0], low[1], low[2]), (extent[0] / dims[0], extent[1] / dims[1], extent[2] / dims[2]), (dims[0], dims[1], dims[2]))
 
 
 def header_of(shape: Optional[GridShape], count: int, first: int) -> bytes:

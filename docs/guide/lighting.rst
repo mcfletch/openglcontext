@@ -248,7 +248,7 @@ A view's lists take at most ``TILE_WORDS`` = 4,194,304 words (16 MiB). Past that
 words a view's lists need (``webgpulights.listed_words``) before it leaves the lists to the device, and lists a view that would use more than nine
 tenths of the room itself, so the lights that are left out are the same in every frame.
 
-Two implementations make the same lists. ``bin_rows`` in NumPy (with a native loop where ``opengl_render_core`` is installed) is the path for a device with no compute
+Two implementations make the same lists. ``bin_rows`` in NumPy is the path for a device with no compute
 shaders. The Vulkan device runs a compute pass, ``light_bin.slang``, recorded by ``passes/webgpulightbin.py``. The work group is one tile, and its 64 lanes test 64 lights
 at a time. The group counts the lights that reach its tile, takes that many words from a shared counter, and writes the lights in the order of the light buffer:
 

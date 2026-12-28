@@ -23,7 +23,6 @@ from typing import Any, NamedTuple, Optional
 
 import numpy as np
 
-from OpenGLContext import nativecore
 from OpenGLContext.move import navigationinfo
 from OpenGLContext.passes import webgpulayers, webgpumaterial, webgpuweather
 from OpenGLContext.passes.drawrecords import DrawRecords
@@ -458,14 +457,7 @@ def box_corners(positions: Any) -> np.ndarray:
 def world_corners(local: Any, worlds: Any) -> np.ndarray:
     """``local`` corners, ``(8, 3)`` for all or ``(n, 8, 3)`` one box each, placed by ``(n, 4, 4)`` ``worlds``, as ``(n, 8, 3)``."""
     matrices = np.asarray(worlds, dtype=np.float64).reshape(-1, 4, 4)
-    core = nativecore.load()
-    if core is not None:
-        own = np.asarray(local, dtype=np.float64)
-        if own.shape == (8, 3) or own.shape == (len(matrices), 8, 3):
-            return np.asarray(core.world_corners(np.ascontiguousarray(own.reshape(-1, 8, 3)), np.ascontiguousarray(matrices)))
-    boxes = np.broadcast_to(np.asarray(local, dtype=np.float64), (len(matrices), 8, 3))
-    homogeneous = np.concatenate([boxes, np.ones((len(matrices), 8, 1))], axis=2)
-    return np.asarray(np.einsum('nki,nij->nkj', homogeneous, matrices)[..., :3])
+    return np.asarray(np.matmul(np.asarray(local, dtype=np.float64), matrices[:, :3, :3]) + matrices[:, 3:4, :3])
 
 
 def world_corners_of(parts: Sequence[tuple[Any, Any]]) -> list[np.ndarray]:

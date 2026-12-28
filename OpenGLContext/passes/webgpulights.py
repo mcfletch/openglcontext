@@ -22,7 +22,6 @@ from typing import Optional, Union
 
 import numpy as np
 
-from OpenGLContext import nativecore
 from OpenGLContext.passes.webgpuscene import NO_TILES, LightRecord
 
 __all__ = ['CUTOFF', 'DEVICE_FILL', 'DIRECTION', 'FACES', 'FLAGS', 'GLOWS', 'REACH', 'ROW_FLOATS', 'SCOPED_LIGHTS', 'SELECT_FROM', 'TILE', 'TILED_FROM', 'TILE_WORDS', 'DeviceTiles', 'LightTiles', 'ViewLights', 'bin_lights', 'bin_rows', 'device_tiles',
@@ -355,12 +354,6 @@ def bin_rows(rows: np.ndarray, clip: np.ndarray, area: tuple[float, float, float
     ranked, wide, high, sizes = ranked[fits], wide[fits], high[fits], sizes[fits]
     if len(ranked) == 0:
         return LightTiles(grid, empty.words, dropped)
-    core = nativecore.load()
-    if core is not None:
-        # The native function answers the start of each tile's list and then the lists; the words the shader reads are a counter and
-        # the first word and length of each tile's list.
-        made = core.tile_lists(np.ascontiguousarray(rects[ranked], dtype=np.int64), np.ascontiguousarray(ranked, dtype=np.uint32), grid[0], tiles)
-        return LightTiles(grid, _words_of(tiles, np.diff(made[:tiles + 1].astype(np.int64)), made[tiles + 1:]), dropped)
     # A light covers a rectangle of tiles: a run of consecutive tiles for each row of it.  The runs are made light by light in rank
     # order, so a stable sort of the tiles of every run keeps each tile's lights in rank order; a 16-bit key is sorted by radix.
     lights_in_rank = np.arange(len(ranked), dtype=np.int32)

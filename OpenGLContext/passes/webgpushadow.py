@@ -25,7 +25,6 @@ from typing import Any, NamedTuple, Optional
 import numpy as np
 from vrml import cache
 
-from OpenGLContext import nativecore
 from OpenGLContext.passes import glowlights, shadowmath, shapestate, webgpuscene, webgpustate
 from OpenGLContext.scenegraph import light as light_module
 
@@ -472,9 +471,6 @@ def inside_frusta(corners: Any, views: Sequence[Any], projections: Sequence[Any]
     matrices = np.stack([np.asarray(view, dtype=np.float64) @ np.asarray(projection, dtype=np.float64) @ _MARGINS
                          for view, projection in zip(views, projections, strict=True)]).reshape(count, 4, 5)
     linear = np.transpose(matrices[:, :3, :], (1, 0, 2)).reshape(3, count * 5)
-    core = nativecore.load()
-    if core is not None and count:
-        return np.asarray(core.boxes_inside(np.ascontiguousarray(boxes), np.ascontiguousarray(linear), np.ascontiguousarray(matrices[:, 3, :].reshape(count * 5))))
     margins = boxes[:, 0, :] @ linear
     for corner in range(1, 8):
         np.maximum(margins, boxes[:, corner, :] @ linear, out=margins)
