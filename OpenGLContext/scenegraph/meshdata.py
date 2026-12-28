@@ -5,7 +5,8 @@ Every geometry node that draws triangles answers `meshArrays()` with a
 arrays (``POSITION``, ``NORMAL``, ``TEXCOORD_0``, and ``TEXCOORD_1``, ``TANGENT`` and
 ``COLOR_0`` where the geometry has them) in the node's
 own frame, and the triangle corners as ``indices`` or, where that is None,
-every three vertices a triangle. :func:`geometry_arrays` asks a node for them;
+every three vertices a triangle. A triangle's corners go counterclockwise seen from
+its front: a node whose ``ccw`` is false turns them round itself. :func:`geometry_arrays` asks a node for them;
 a node of lines, points or text has none.
 
 :func:`merged_arrays` walks nodes as the render pass does (through

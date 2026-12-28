@@ -198,8 +198,9 @@ class _SurfaceRenderer(object):
             return None
         if found is None or not found.triangle_count:
             return None
-        return meshdata.arrays(found.positions, found.normals, found.texcoords, found.colors,
-                               indices=found.indices)
+        # The tessellation keeps the surface's own winding, which ccw false says is clockwise.
+        indices = found.indices if getattr(self, 'ccw', True) else np.asarray(found.indices).reshape(-1, 3)[:, ::-1]
+        return meshdata.arrays(found.positions, found.normals, found.texcoords, found.colors, indices=indices)
 
     def drawnFactors(self, factors: dict, attributes: Any) -> dict:
         """The material block a device pass draws the surface with

@@ -370,7 +370,7 @@ class DeviceStatics:
         sides = two_sided(appearance) and not getattr(geometry, 'solid', True)
         solid = bool(getattr(geometry, 'solid', True))
         static.cull = 'front' if back else ('back' if solid or sides else 'none')
-        static.front_face = 'ccw' if bool(getattr(geometry, 'ccw', True)) else 'cw'
+        static.front_face = 'ccw'  # whatever the node's ccw says, which its arrays follow (scenegraph.meshdata)
         fill = drawproperties.fill_style(getattr(appearance, 'fillProperties', None))
         static.mapping = framescene.mapping_bytes(
             mapping, glassdraws.glass_bytes(factors, routed.transmission),
