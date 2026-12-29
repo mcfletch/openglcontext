@@ -156,3 +156,12 @@ def test_what_a_pool_holds_is_its_blocks_and_what_of_them_no_resource_has(pool):
     assert pool.held() == (6000, 700)
     pool.release(first)
     assert pool.held() == (6000, 1000)
+
+
+def test_trimming_frees_the_empty_block_that_is_kept_and_no_other(pool, driver):
+    used = pool.allocate('used', 10, 1)
+    pool.release(pool.allocate('empty', 10, 1))
+    assert pool.blocks == 2
+    pool.trim()
+    assert pool.blocks == 1
+    pool.release(used)

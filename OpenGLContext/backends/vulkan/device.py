@@ -50,7 +50,7 @@ from OpenGLContext.backends.vulkan.adapters import (
 from OpenGLContext.backends.vulkan.frame import _VulkanFrame
 from OpenGLContext.backends.vulkan.memory import Allocation, MemoryPool
 from OpenGLContext.backends.vulkan.pipelines import VulkanPipelines, _VulkanBindGroup, _VulkanProgram
-from OpenGLContext.backends.vulkan.placement import Backing, HOST_VISIBLE, Kind, LAYOUTS, MemoryLayout, PLACEMENTS, choose
+from OpenGLContext.backends.vulkan.placement import Backing, HOST_VISIBLE, Kind, LAYOUTS, MemoryLayout, PLACEMENTS, choose, system_memory
 from OpenGLContext.backends.vulkan.queries import _VulkanOcclusion, _VulkanTimer
 from OpenGLContext.backends.vulkan.resources import VulkanBuffer, VulkanResources, VulkanTexture
 from OpenGLContext.backends.vulkan.submission import Timeline, noting_loss
@@ -168,6 +168,8 @@ class VulkanDevice(VulkanPipelines, VulkanResources):
         self._serials = itertools.count()
         self._live: dict[int, Callable[[], None]] = {}
         self._retired: collections.deque[int] = collections.deque()
+        #: Whether the log has said that a resource was placed in system memory for want of room.
+        self._spilled = False
         self._lost: Optional[str] = None
         self._closed = False
         self._leaked = False
@@ -632,7 +634,10 @@ class VulkanDevice(VulkanPipelines, VulkanResources):
 
     def reserve(self, requirements: Any, flags: int, content: str, device_address: bool = False,
                 kind: Optional[Kind] = None) -> Allocation:
-        """Memory meeting ``requirements``, for a ``content`` of ``buffer`` or ``image``: with the property ``flags``, or where ``kind`` says."""
+        """Memory meeting ``requirements``, for a ``content`` of ``buffer`` or ``image``: with the property ``flags``, or where ``kind`` says.
+
+        Where the driver has none left, what is no longer used is freed first (:meth:`reclaim`), and then system memory is used.
+        """
         bits = requirements.memoryTypeBits
         backing = self._backing
         try:
@@ -640,7 +645,44 @@ class VulkanDevice(VulkanPipelines, VulkanResources):
         except LookupError as err:
             raise DeviceUnavailable(str(err)) from err
         made = index if backing is None else backing.type_for(index, bits)
+        assert made is not None, 'a type of the layout that the bits allow has one of the device behind it'
+        try:
+            return self._take(index, requirements, content, device_address)
+        except vk.VkErrorOutOfDeviceMemory:
+            self.reclaim()
+        try:
+            return self._take(index, requirements, content, device_address)
+        except vk.VkErrorOutOfDeviceMemory:
+            report = self.memory_report(made, requirements.size)
+            other = system_memory(self.memory_layout, bits if backing is None else backing.bits(bits), mapped=kind is not None and kind.mapped)
+            if other is None or other == index:
+                log.error('%s', report)
+                raise
+        try:
+            place = self._take(other, requirements, content, device_address)
+        except vk.VkErrorOutOfDeviceMemory:
+            log.error('%s', report)
+            raise
+        if not self._spilled:
+            self._spilled = True
+            log.warning('%s. What does not fit is placed in system memory, which the GPU reads more slowly', report)
+        return place
+
+    def _take(self, index: int, requirements: Any, content: str, device_address: bool) -> Allocation:
+        """Memory meeting ``requirements`` of the type ``index`` of the layout."""
+        backing = self._backing
+        made = index if backing is None else backing.type_for(index, requirements.memoryTypeBits)
         return self.memory.allocate((index, content, device_address, made), requirements.size, requirements.alignment)
+
+    def reclaim(self) -> None:
+        """Wait for everything submitted, and destroy what Python has collected; nothing being recorded is submitted.
+
+        A frame and the uploads hold what they use while they are recorded, so what has been collected is in neither.
+        """
+        self.timeline.wait_for(self.timeline.submitted)
+        for destroy in self.take_retired():
+            destroy()
+        self.memory.trim()
 
     def _allocate_block(self, key: Any, size: int) -> _Block:
         index, _content, device_address, made = key
@@ -648,11 +690,7 @@ class VulkanDevice(VulkanPipelines, VulkanResources):
         audit = self.audit
         if device_address or audit is not None:
             info.pNext = vk.VkMemoryAllocateFlagsInfo(flags=vk.VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT)
-        try:
-            memory = vk.vkAllocateMemory(self.handle, info)
-        except vk.VkErrorOutOfDeviceMemory:
-            log.error('%s', self.memory_report(made, size))
-            raise
+        memory = vk.vkAllocateMemory(self.handle, info)
         visible = self.memory_layout.types[index].flags & HOST_VISIBLE
         block = _Block(memory, vk.map_memory(self.handle, memory, 0, size) if visible else None)
         if audit is not None:

@@ -2409,9 +2409,12 @@ to measure is free for the next frame; ``Frame.abandon()`` does the same at once
 Clip space is y up with depth 0 to 1.
 
 Where the driver refuses to list the adapters or to make a device, ``DeviceUnavailable`` is raised, so
-``apiFallback`` goes on to the next API. A buffer or texture that gets no memory is destroyed before the error
-is raised. The log then says how much memory the device holds, the size of the heap and, where the driver has
-``VK_EXT_memory_budget``, how much of it the process uses and may use beside the other programs on the GPU. A device is noted lost (``Device.lost``) where any call on a fence, the queue, the swapchain or a query
+``apiFallback`` goes on to the next API. Where the VRAM has no room for a buffer or texture, the
+device waits for what it has submitted, frees what is no longer used and asks again. What still does not fit is placed
+in system memory, which the GPU reads more slowly, and the log says so once. A buffer or texture that gets no memory there
+either is destroyed before the error is raised. Both messages say how much memory the device holds, the size of the heap
+and, where the driver has ``VK_EXT_memory_budget``, how much of it the process uses and may use beside the other programs on the GPU.
+A device is noted lost (``Device.lost``) where any call on a fence, the queue, the swapchain or a query
 reports ``VK_ERROR_DEVICE_LOST``, and where a submission runs past the wait for it (30 s, 120 s on a CPU rasteriser).
 Closing the surface or the device then waits as long again for what is still running, and destroys neither where
 a submission does not finish. A swapchain reported suboptimal is made again only where the surface's size or

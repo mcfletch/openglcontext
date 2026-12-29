@@ -148,6 +148,8 @@ class MemoryPool:
                         return Allocation(key, block.handle, at, size)
         length = self._next_shared(key, size) if shared else size
         block = _Block(self._allocate_block(key, length), length, shared)
+        if shared:
+            self._grown[key] = length
         blocks.append(block)
         at = block.ranges.take(size, alignment)
         assert at is not None, 'a new block has room for what it was made for'
@@ -159,7 +161,6 @@ class MemoryPool:
         length = self.first_block_size if before is None else min(self.block_size, 2 * before)
         while length < size:
             length = min(self.block_size, 2 * length)
-        self._grown[key] = length
         return length
 
     def release(self, allocation: Allocation) -> None:
@@ -173,6 +174,13 @@ class MemoryPool:
             return
         blocks.remove(block)
         self._free_block(block.handle)
+
+    def trim(self) -> None:
+        """Free the empty blocks that are kept for the next resource of their kind."""
+        for blocks in self._blocks.values():
+            for block in [each for each in blocks if each.ranges.empty]:
+                blocks.remove(block)
+                self._free_block(block.handle)
 
     def close(self) -> None:
         """Free every block."""

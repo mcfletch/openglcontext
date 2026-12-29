@@ -21,7 +21,7 @@ from typing import Any, NamedTuple, Optional
 from OpenGLContext.render.device import BufferHint, BufferUsage
 
 __all__ = ['DEVICE_LOCAL', 'DISCRETE_RESIZABLE', 'DISCRETE_WINDOW', 'HOST_CACHED', 'HOST_COHERENT', 'HOST_VISIBLE', 'LAYOUTS', 'Backing', 'MemoryLayout',
-           'MemoryType', 'PLACEMENTS', 'Kind', 'STREAM_HEAP_MINIMUM', 'choose', 'kind_of']
+           'MemoryType', 'PLACEMENTS', 'Kind', 'STREAM_HEAP_MINIMUM', 'choose', 'kind_of', 'system_memory']
 
 # VkMemoryPropertyFlagBits
 DEVICE_LOCAL = 0x1
@@ -184,3 +184,11 @@ def choose(layout: MemoryLayout, bits: int, kind: Kind, flags: Optional[int] = N
         if found is not None:
             return found
     raise LookupError('no memory type holds a buffer placed as %s' % (kind.value,))
+
+
+def system_memory(layout: MemoryLayout, bits: int, mapped: bool) -> Optional[int]:
+    """The index of the memory type, among those ``bits`` allows, that is not device-local, for a resource the VRAM has no room for.
+
+    None where there is none, as on a device that shares its memory.  ``mapped`` asks for one the host reads and writes in place.
+    """
+    return _first(layout, bits, HOST_VISIBLE | HOST_COHERENT if mapped else 0, DEVICE_LOCAL)
