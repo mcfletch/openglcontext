@@ -36,6 +36,8 @@ def test_a_validation_message_fails_the_test_that_used_the_device(pytester):
 
         def test_leaves_a_message(vulkan_device):
             said = SimpleNamespace(name='VUID-test', text='a complaint from the layer')
+            if vulkan_device._messenger is None:  # the validation layer is not installed
+                vulkan_device._messenger = SimpleNamespace(messages=[], close=lambda: None)
             vulkan_device._messenger.messages.append(said)
     """)
     result.assert_outcomes(passed=1, errors=1)

@@ -325,7 +325,19 @@ class TestReadIntoABuffer:
     def test_it_is_what_the_command_answers(self, device):
         answered = bytes(vk.vkGetPipelineCacheData(device.handle, device.pipeline_cache))
         assert pipelinecache.compiled(device.handle, device.pipeline_cache).tobytes() == answered
-        assert pipelinecache.compiled_size(device.handle, device.pipeline_cache) == len(answered)
+        assert pipelinecache.compiled_size(device.handle, device.pipeline_cache) >= len(answered)
+
+    def test_a_driver_that_writes_less_than_the_size_it_gave_is_read_to_what_it_wrote(self, monkeypatch):
+        def command(handle, cache, size, data):
+            if data is None:
+                size.value = 32
+            else:
+                size.value = 20
+                data[:20] = 7
+            return vk.VK_SUCCESS
+
+        monkeypatch.setattr(vk, 'vkGetPipelineCacheData', command)
+        assert pipelinecache.compiled(None, None).tolist() == [7] * 20
 
     def test_a_cache_that_grew_since_its_size_was_asked_for_is_read_again(self, monkeypatch):
         sizes = iter([3, 5])

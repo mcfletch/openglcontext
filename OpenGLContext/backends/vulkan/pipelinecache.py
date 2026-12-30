@@ -48,7 +48,10 @@ def entry_key(properties: Any) -> str:
 
 
 def compiled_size(device: Any, cache: Any) -> int:
-    """The bytes the driver has for the ``VkPipelineCache`` ``cache`` of the ``VkDevice`` ``device``."""
+    """The most bytes the driver has for the ``VkPipelineCache`` ``cache`` of the ``VkDevice`` ``device``.
+
+    :func:`compiled` can be shorter: Mesa's lavapipe gives 32 for an empty cache and writes 20.
+    """
     size = ctypes.c_size_t(0)
     vk.vkGetPipelineCacheData(device, cache, size, None)
     return int(size.value)
