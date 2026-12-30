@@ -60,7 +60,8 @@ def emission_of(shape: Any) -> Optional[np.ndarray]:
     emissive = getattr(material, 'emissiveColor', None)
     if emissive is None or float(getattr(material, 'transparency', 0.0) or 0.0) > 0.0:
         return None
-    emission = np.asarray(emissive, dtype=np.float64)[:3] * float(getattr(material, 'emissiveStrength', 1.0))
+    strength = float(getattr(material, 'emissiveStrength', 1.0))
+    emission: np.ndarray = np.asarray(emissive, dtype=np.float64)[:3] * strength
     if emission.shape != (3,) or not np.isfinite(emission).all():
         return None
     return emission

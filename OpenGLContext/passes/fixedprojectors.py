@@ -71,7 +71,8 @@ def cast_factor(pixels: np.ndarray, color: Sequence[float], intensity: float) ->
     alpha = values[..., -1:] if channels in (2, 4) else np.ones(values.shape[:-1] + (1,))
     weight = np.clip(alpha * float(intensity), 0.0, 1.0)
     found = 1.0 - weight + weight * rgb * np.asarray(color, np.float64)[:3]
-    return np.round(np.clip(found, 0.0, 1.0) * 255.0).astype(np.uint8)
+    factor: np.ndarray = np.round(np.clip(found, 0.0, 1.0) * 255.0).astype(np.uint8)
+    return factor
 
 
 def picture_image(texture: Any) -> Any:

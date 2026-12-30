@@ -197,7 +197,8 @@ def pixels_per_unit_stack(modelviews: Any, projection: Any, viewport_height: flo
     screen = points[:, :, :2] / w[:, :, None]
     steps = np.hypot(*np.moveaxis(screen[:, 1:] - screen[:, :1], -1, 0)) * viewport_height / 2.0
     steps = np.where(behind[:, 1:], 0.0, steps)
-    return np.where(behind[:, 0], 0.0, steps.max(axis=1))
+    found: np.ndarray = np.where(behind[:, 0], 0.0, steps.max(axis=1))
+    return found
 
 
 #: A node's origin and the ends of its x and y axes, as homogeneous row vectors, placed in one product.

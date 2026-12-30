@@ -186,7 +186,8 @@ def _mask_format(bits: int, masks: Sequence[int], flags: int) -> _Format:
             top = mask >> shift
             out.append(((values & np.uint32(mask)) >> np.uint32(shift)).astype(np.float64)
                        * (255.0 / top))
-        return np.round(np.stack(out, -1)).astype(np.uint8).reshape(height, width, len(wanted))
+        texels: np.ndarray = np.round(np.stack(out, -1)).astype(np.uint8).reshape(height, width, len(wanted))
+        return texels
     return _Format(len(wanted), decode, size)
 
 

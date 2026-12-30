@@ -105,7 +105,7 @@ class RegionBV:
         pts = np.asarray(corners, dtype="d")
         if rotation is not None:
             pts = pts @ np.asarray(rotation, dtype="d")[:3, :3].T
-        self.center = pts.mean(axis=0)
+        self.center: np.ndarray = pts.mean(axis=0)
         self.radius = float(np.linalg.norm(pts - self.center, axis=1).max())
 
     def distance_to(self, point: Any) -> float:

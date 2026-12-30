@@ -159,7 +159,7 @@ def _accessor_base(g: "pygltflib.GLTF2", acc: "pygltflib.Accessor", resolver: Re
     against the real buffer length so a malformed asset raises a located error
     instead of an opaque numpy read past the end.
     """
-    dtype = np.dtype(_component_dtype(acc.componentType))
+    dtype: np.dtype[Any] = np.dtype(_component_dtype(acc.componentType))
     ncomp = _type_count(acc.type)
     count = _checked_count(acc.count, _acc_label(index))
     if acc.bufferView is None:
@@ -267,7 +267,7 @@ def _read_accessor(g: "pygltflib.GLTF2", index: int, resolver: Resolver) -> np.n
     if shared is not None:
         return shared
     acc = g.accessors[index]
-    dtype = np.dtype(_component_dtype(acc.componentType))
+    dtype: np.dtype[Any] = np.dtype(_component_dtype(acc.componentType))
     ncomp = _type_count(acc.type)
     sparse = getattr(acc, 'sparse', None)
     if acc.bufferView is None and sparse is None:
@@ -287,7 +287,7 @@ def _apply_sparse(g: "pygltflib.GLTF2", acc: "pygltflib.Accessor", sparse: "pygl
     """Scatter a sparse accessor's index->value overrides onto the base array."""
     n = _checked_count(sparse.count, "sparse accessor")
     si, sv = sparse.indices, sparse.values
-    idx_dtype = np.dtype(_component_dtype(si.componentType))
+    idx_dtype: np.dtype[Any] = np.dtype(_component_dtype(si.componentType))
     idata = view_bytes(g, si.bufferView, resolver)
     ioff = getattr(si, 'byteOffset', 0) or 0
     indices = np.frombuffer(idata, dtype=idx_dtype, count=n, offset=ioff)

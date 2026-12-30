@@ -424,7 +424,8 @@ def composed_arrays(
         if len(array) < len(triangles):
             short.append(name)
             return None
-        return array[:len(triangles)][valid]
+        kept: np.ndarray = array[:len(triangles)][valid]
+        return kept
 
     given_normals = per_vertex(normals, 'normal', 3) if normal_per_vertex else None
     face_normals = per_face(normals, 'normal') if not normal_per_vertex else None

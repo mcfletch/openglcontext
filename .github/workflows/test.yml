@@ -327,6 +327,9 @@ jobs:
             -e .[dev]
           python -m pip install 'setuptools>=77' wheel
 
+      - name: Build the Slang modules
+        uses: ./.github/actions/shaders
+
       - name: Report the OpenGL ES context under test
         # A suite with no ES context skips its way to green, so refuse to go on
         # without one.

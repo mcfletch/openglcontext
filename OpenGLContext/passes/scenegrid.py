@@ -114,7 +114,7 @@ class SceneGrid:
             reach = max(float(np.abs(held).max()), 1.0)
             if np.allclose(corners, held, rtol=0.0, atol=_SAME_BOX * reach):
                 return self._node
-        layout = grid_layout(corners[0], corners[1], SPACING, MOST_PROBES)
+        layout = grid_layout(corners[0].tolist(), corners[1].tolist(), SPACING, MOST_PROBES)
         self._box = corners
         self._node = None if layout is None else LightProbeGrid(
             center=list(layout.center), size=list(layout.size), resolution=[float(n) for n in layout.resolution],

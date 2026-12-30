@@ -125,7 +125,8 @@ def reaches(rows: np.ndarray, cutoff: float = CUTOFF) -> np.ndarray:
         limit = rows[:, column].astype(np.float64)
         distance = np.where(limit > 0.0, np.minimum(distance, limit), distance)
     distance = np.where(rows[:, KIND] == _KIND_DIRECTIONAL, np.inf, np.where(peak <= 0.0, 0.0, distance))
-    return np.maximum(distance, 0.0)
+    reached: np.ndarray = np.maximum(distance, 0.0)
+    return reached
 
 
 def importance(record: LightRecord) -> float:

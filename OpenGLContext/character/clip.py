@@ -400,7 +400,8 @@ def _narrow(store: _PathChannels, width: int, wanted: np.ndarray,
     # Rows are renumbered into the narrowed order, which is the order of the
     # kept slots because ``keep`` comes back sorted.
     renumbered = {int(old): new for new, old in enumerate(keep)}
-    constant_rows, constant_values = [], []
+    constant_rows: list[int] = []
+    constant_values: list[np.ndarray] = []
     for old, new in sorted(renumbered.items(), key=lambda pair: pair[1]):
         where = np.flatnonzero(store.constant_rows == old)
         if len(where):

@@ -20,7 +20,8 @@ def placed_at(matrix: Any, origin: Any) -> np.ndarray:
     double precision."""
     move = np.identity(4)
     move[3, :3] = origin
-    return move @ np.asarray(matrix, dtype=np.float64)
+    placed: np.ndarray = move @ np.asarray(matrix, dtype=np.float64)
+    return placed
 
 
 class TextMode:
