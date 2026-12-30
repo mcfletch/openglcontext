@@ -183,7 +183,7 @@ jobs:
         # A process per logical core, with each `xdist_group` kept in one of
         # them: the suite is over 30,000 tests.
         run: >
-          xvfb-run -a python -m pytest -v -n logical --dist loadgroup
+          xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' python -m pytest -v -n logical --dist loadgroup
           -m "not serial and not visual and not performance"
           ${{ matrix.tests }}
         env:
@@ -276,7 +276,7 @@ jobs:
 
       - name: Draw the scripts and views
         run: >
-          xvfb-run -a python -m pytest -v -rs -n logical --dist loadgroup -m visual
+          xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' python -m pytest -v -rs -n logical --dist loadgroup -m visual
           tests/test_all_scripts.py tests/unit/gltf/test_gltf_conformance.py
           tests/unit/tooling/test_scene_sweep.py
 
@@ -441,7 +441,7 @@ jobs:
         # A process per logical core: in one process the suite outlasts the
         # job's time limit.
         run: >
-          xvfb-run -a python -m pytest -v -rs -n logical --dist loadgroup
+          xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' python -m pytest -v -rs -n logical --dist loadgroup
           --junitxml=webgpu-junit.xml
           -m "not serial and not visual and not performance"
           tests/unit/backends/webgpu
